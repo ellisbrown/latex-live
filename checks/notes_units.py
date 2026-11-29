@@ -127,10 +127,11 @@ def declared_checks():
         put(os.path.join(root, "main.tex"), "\\documentclass{article}\n\\newcommand{\\ab}[1]{\\textcolor{blue}{[AB: #1]}}\n"
             "\\newcommand{\\cd}[1]{{\\color{red} [CD]: #1}}\\newcommand{\\blue}[1]{\\textcolor{blue}{#1}}\n"
             "\\newcommand{\\TODO}[1]{\\textbf{\\color{red}[TODO: #1]}}\\newcommand{\\note}[1]{\\textcolor{red}{#1}}\n"
+            "\\newcommand{\\figref}[1]{Fig.~\\ref{fig:#1}}\\newcommand{\\secref}[1]{Sec.: \\ref{#1}}\\newcommand{\\ef}[1]{{\\bfseries EF: #1}}\n"
             "\\begin{document}\\ab{one}\\blue{1.5}\\end{document}\n")
         put(os.path.join(root, config.BUILD, "main-live.fls"), f"PWD {root}\nINPUT main.tex\n")
         hint = notes.note_hint(root, "main.pdf")
-        if hint != {"suggest": "% latex-live: notes \\ab \\cd \\TODO \\note", "ignored": []} or notes.notes(root, "main.pdf"):
+        if hint != {"suggest": "% latex-live: notes \\ab \\cd \\TODO \\note \\ef", "ignored": []} or notes.notes(root, "main.pdf"):
             fail(f"the Notes tab's hint for a paper with note-like macros and no note macros: {hint}")
     ok("declared note macros (letters only, at most 64) count as notes beside \\todotxt's, labelled from their tags; the"
        " notes-free build blanks them and todonotes' boxes; the Notes tab's hint suggests the declaration for note-like"
