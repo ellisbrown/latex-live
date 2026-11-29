@@ -26,7 +26,7 @@ def note_label(body):
     """A declared note macro's author label, from its body: the bold "XX:" (\\textbf{XX:}), else the tag before the
     note ([XX: #1], [XX]: #1, XX: #1), or None."""
     label = re.search(r"\\textbf\{\s*([A-Za-z][\w.\- ]{0,30}?)\s*:?\s*\}", body) \
-        or re.search(r"([A-Za-z][\w.\- ]{0,30}?)\s*\]?\s*:\s*(?:\}\s*)?#1", body)
+        or re.search(r"(?<![\\A-Za-z])([A-Za-z][\w.\- ]{0,30}?)\s*\]?\s*:\s*(?:\}\s*)?#1", body)
     return label.group(1).strip() if label else None
 
 
@@ -432,9 +432,9 @@ def note_authors(paper_root, pdf_name):
             for macro, author in kinds.items()]
 
 
-# What makes a one-argument macro look like a note (note_hint): a tag before its argument ([XX: #1], XX: #1,
-# \textbf{XX:} #1), or a color and a name that says note.
-NOTE_TAG_RE = re.compile(r"[A-Za-z][\w.\- ]{0,30}?\s*\]?\s*:\s*(?:\}\s*)?#1")
+# What makes a one-argument macro look like a note (note_hint): a tag before its argument, set apart from it ([XX: #1],
+# XX: #1, \textbf{XX:} #1, not a label's prefix as in \ref{sec:#1}), or a color and a name that says note.
+NOTE_TAG_RE = re.compile(r"(?<![\\A-Za-z])[A-Za-z][\w.\- ]{0,30}?\s*\]?\s*:(?:\s+|\s*\}\s*)#1")
 NOTE_NAME_RE = re.compile(r"(?i)todo|note|notes|fixme|comment|xxx|tbd")
 
 
@@ -458,8 +458,9 @@ def note_hint(paper_root, pdf_name):
     suggest = ""
     if not kinds:
         bodies = {macro: body for text in texts for macro, body in note_definitions(text)}
+        tagged = lambda body: NOTE_TAG_RE.search(body) and not re.search(r"\\(?:[a-zA-Z]*ref|label)(?![a-zA-Z])", body)
         looks = [macro for macro, body in bodies.items() if macro != "todotxt" and (
-            NOTE_TAG_RE.search(body) or NOTE_NAME_RE.fullmatch(macro) and re.search(r"\\(?:text)?color(?![a-zA-Z])", body))]
+            tagged(body) or NOTE_NAME_RE.fullmatch(macro) and re.search(r"\\(?:text)?color(?![a-zA-Z])", body))]
         suggest = "% latex-live: notes " + " ".join(f"\\{macro}" for macro in looks[:latex_report.MAX_DECLARED]) if looks else ""
     return {"suggest": suggest, "ignored": [*rejected[:20], *(f"\\{name}" for name in names if name not in kinds)][:40]}
 
