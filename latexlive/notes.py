@@ -76,8 +76,9 @@ def direct_notes(texts, declared):
 
 
 def note_use_re(kinds):
-    """A use of a note macro of kinds (not its name in \\NewDocumentCommand\\ab{m}, whose argument is no note)."""
-    return re.compile(r"(?<!DocumentCommand)(?<!DocumentCommand )\\(%s)\s*(?=\{)" % "|".join(sorted(kinds, key=len, reverse=True)))
+    """A use of a note macro of kinds (not its name in \\NewDocumentCommand\\ab{m}, whose argument spec is no note)."""
+    return re.compile(r"(?<!DocumentCommand)(?<!DocumentCommand )\\(%s)\s*(?=\{)(?!\{\s*\+?m\s*\})"
+                      % "|".join(sorted(kinds, key=len, reverse=True)))
 
 
 def blank_notes(text, kinds):
