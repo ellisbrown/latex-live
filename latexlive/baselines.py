@@ -14,7 +14,7 @@ import time
 from . import config
 from .files import build_folder, copy_output, create_output, job_file, mtime, pdf_path, read_capped, too_big, within
 from .git import POLL_TIMEOUT, SHA_RE, commit_sha, git_text, pushed_commit, ref_stamp, run_git
-from .latex import first_error
+from .latex import first_error, source_tree
 from .tools import container_argv, failure, image_pulled, run_tool, tex_argv
 
 
@@ -336,9 +336,10 @@ def build_base(server, kind, sha, pdf_name):
         if os.path.isfile(pdf_path(root, f"{doc}-clean.pdf")):
             for ext in (".aux", ".bbl", ".brf", ".out", ".toc"):
                 copy_output(os.path.join(out, job + ext), os.path.join(out, f"{job}-clean{ext}"))
-            clean_pdf = tex(f"{job}-clean", f"{latex_report.NOTES_OFF}\\input{{{doc}}}")
+            off = latex_report.notes_off(latex_report.read_sources(sorted(source_tree(src, doc))))  # (the commit's files)
+            clean_pdf = tex(f"{job}-clean", f"{off}\\input{{{doc}}}")
             if latex_report.uses_lineno(os.path.join(out, f"{job}-clean.aux")):
-                clean_pdf = tex(f"{job}-clean", f"{latex_report.NOTES_OFF}\\input{{{doc}}}")
+                clean_pdf = tex(f"{job}-clean", f"{off}\\input{{{doc}}}")
         os.replace(pdf, os.path.join(root, config.BUILD, f"{job}.pdf"))
         if clean_pdf and os.path.isfile(clean_pdf):
             os.replace(clean_pdf, os.path.join(root, config.BUILD, f"{job}-clean.pdf"))

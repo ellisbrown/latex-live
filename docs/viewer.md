@@ -122,13 +122,41 @@ notes runs again after it, and the view updates a little later.
 
 ## Notes
 
-Notes are the paper's note macros: one-argument commands that go through
-`\todotxt`, which the paper defines too, e.g. in its preamble:
+Notes are the paper's note macros: commands of one argument, in either of two
+styles.
 
-```latex
-\newcommand{\todotxt}[1]{\textcolor{red}{#1}}   % (with xcolor)
-\newcommand{\ab}[1]{\todotxt{[AB: #1]}}
-```
+- **Through `\todotxt`:** the note macros go through one inner macro,
+  `\todotxt`, which the paper defines too, e.g. in its preamble:
+
+  ```latex
+  \newcommand{\todotxt}[1]{\textcolor{red}{#1}}   % (with xcolor)
+  \newcommand{\ab}[1]{\todotxt{[AB: #1]}}
+  ```
+
+- **Declared:** any other one-argument macros, named in a comment line of
+  their own in any of the paper's `.tex` files (`macros.tex`, say):
+
+  ```latex
+  % latex-live: notes \ab \cd \TODO
+  \newcommand{\ab}[1]{\textcolor{blue}{[AB: #1]}}
+  \newcommand{\cd}[1]{{\color{teal}[CD]: #1}}
+  \newcommand{\TODO}[1]{\textbf{\color{red}[TODO: #1]}}
+  ```
+
+  A wrapper of todonotes' `\todo` works too, e.g.
+  `\newcommand{\todoAB}[1]{\todo[color=green!40]{AB: #1}}`. When the paper
+  has no note macros but defines some that look like notes, the Notes tab shows
+  editors the line to add. Nothing becomes a note unless it is declared: a
+  macro that colors numbers in a table looks the same.
+
+A note macro may be defined with `\newcommand` (and `\renewcommand`,
+`\providecommand`), `\DeclareRobustCommand`, `\def\ab#1{...}`, or
+`\NewDocumentCommand` with one `m` argument. The author's label is the bold
+`XX:` in the definition, or for a declared macro its `[XX: #1]` or `XX: #1`
+tag, else the macro's name. Not notes: macros with an optional or a second
+argument (`\note{AB}{text}`), todonotes' own `\todo` and `\missingfigure`
+(whose boxes the notes-free view leaves out all the same), fixme, changes,
+bare `\marginpar`, and colored text with no note macro.
 
 Each author's notes take the color their macro's definition gives them (with
 `\newcommand{\ab}[1]{\todotxt{\textcolor{teal}{[AB: #1]}}}`, teal), lightened

@@ -1,5 +1,5 @@
-"""The paper's inline notes: the note macros (the one-argument commands that go through \\todotxt),
-the notes in the sources, where they landed in the notes-free PDF (for the margin bubbles), and which of
+"""The paper's inline notes: the note macros (the one-argument commands that go through \\todotxt, and those the paper
+declares), the notes in the sources, where they landed in the notes-free PDF (for the margin bubbles), and which of
 them the PDF shows (for viewers and commenters)."""
 
 import collections
@@ -10,27 +10,74 @@ import re
 from . import config
 from .document import layout
 from .files import fls_file, pdf_path, project_tex_files, shown_synctex
-from .latex import blank_comments, brace_group, project_macros, read_tex, tex_to_text
+from .latex import blank_comments, brace_group, parsed_file, project_macros, read_tex, tex_to_text
 from .synctex import page_turns, shown_point, synctex_points
 
 
-NOTE_DEF_RE = re.compile(r"\\(?:re|provide)?newcommand\*?\s*\{?\\([a-zA-Z]+)\}?\s*\[1\]\s*(?=\{)")
+def note_definitions(text):
+    """(macro, body) of each one-argument macro that text (comments blanked) defines, in order (latex_report.NOTE_DEF_RE:
+    \\newcommand and its kin, \\DeclareRobustCommand, document commands of one m argument, \\def)."""
+    import latex_report  # (here: it reads LATEX_LIVE_BUILD when imported, which main sets)
+    for m in latex_report.NOTE_DEF_RE.finditer(text):
+        yield next(name for name in m.groups() if name), brace_group(text, m.end())[0]
 
 
-def note_kinds(texts):
-    """{note macro: author label} from the macro definitions in texts."""
+def note_label(body):
+    """A declared note macro's author label, from its body: the bold "XX:" (\\textbf{XX:}), else the tag before the
+    note ([XX: #1], [XX]: #1, XX: #1), or None."""
+    label = re.search(r"\\textbf\{\s*([A-Za-z][\w.\- ]{0,30}?)\s*:?\s*\}", body) \
+        or re.search(r"([A-Za-z][\w.\- ]{0,30}?)\s*\]?\s*:\s*(?:\}\s*)?#1", body)
+    return label.group(1).strip() if label else None
+
+
+def note_kinds(texts, declared=()):
+    """{note macro: author label} from the macro definitions in texts (comments blanked): the one-argument macros
+    whose body goes through \\todotxt (label: the bold "XX:" in it, else the macro's name), and those of declared
+    (declared_notes) whatever their body (note_label, else the macro's name)."""
     kinds = {}
     for text in texts:
-        for m in NOTE_DEF_RE.finditer(text):
-            body, _ = brace_group(text, m.end())
+        for macro, body in note_definitions(text):
             if "\\todotxt" in body:
                 label = re.search(r"\\textbf\{([^}:]+):?\}", body)
-                kinds[m.group(1)] = label.group(1) if label else m.group(1)
+                kinds[macro] = label.group(1) if label else macro
+            elif macro in declared:
+                kinds[macro] = note_label(body) or macro
     return kinds
 
 
+def declared_in(text):
+    """The note macros that one file's text declares (latex_report.declared_notes)."""
+    import latex_report
+    return latex_report.declared_notes([text])
+
+
+def declared_notes(paths):
+    """The note macros that the files at paths declare (latex_report.declared_notes), in order, at most
+    latex_report.MAX_DECLARED; read again only when a file changes."""
+    import latex_report
+    names = []
+    for path in paths:
+        try:
+            names += [name for name in parsed_file(path, declared_in)[0] if name not in names]
+        except OSError:  # (gone since the build read it)
+            pass
+    return names[:latex_report.MAX_DECLARED]
+
+
+def direct_notes(texts, declared):
+    """The declared note macros (of note_kinds(texts, declared)) whose last definition doesn't go through \\todotxt,
+    which shown_tex wraps (those that do record through \\todotxt), with their bodies: {macro: body}."""
+    bodies = {}
+    for text in texts:
+        for macro, body in note_definitions(text):
+            if macro in declared:
+                bodies[macro] = body
+    return {macro: body for macro, body in bodies.items() if "\\todotxt" not in body}
+
+
 def note_use_re(kinds):
-    return re.compile(r"\\(%s)\s*(?=\{)" % "|".join(sorted(kinds, key=len, reverse=True)))
+    """A use of a note macro of kinds (not its name in \\NewDocumentCommand\\ab{m}, whose argument is no note)."""
+    return re.compile(r"(?<!DocumentCommand)(?<!DocumentCommand )\\(%s)\s*(?=\{)" % "|".join(sorted(kinds, key=len, reverse=True)))
 
 
 def blank_notes(text, kinds):
@@ -41,60 +88,68 @@ def blank_notes(text, kinds):
     return text
 
 
-# Put before the document by shared mode's builds (shown_tex), for shown_notes: from \begin{document} on, \todotxt
-# hands the note macro's text on with a record in front of it (in a group of its own, which soul's \hl takes as one
-# piece), which writes a line into the log when its page is shipped out (a \write that isn't \immediate):
-# latex-live|shown|<key>|<folder>|<file>|<line>|<MD5 of the text without its spaces>. So a note that isn't typeset,
-# in \iffalse or a switch that is off, dropped by \todotxt (\showtodosfalse) or only measured (a box thrown away),
-# records nothing. In what is written to files (moving arguments, a running head), \todotxt is the paper's as it
-# was, and the record vanishes. Only a \todotxt of one argument (a robust one: its inner command; a document command
-# of one m argument, from \NewDocumentCommand and the like: its body, which the kernel names "\todotxt code") gets the
-# record, \protected if the paper's was; without one, no note counts. key, new for each run, keeps the paper's text
-# from passing for a record (a commenter's note in a box TeX shows in the log, say).
-SHOWN_TEX = (r"\makeatletter\protected\long\def\latexlive@record#1{\edef\latexlive@w{\write-1{latex-live|shown|<KEY>|"
+# Put before the document by shared mode's builds (shown_tex), for shown_notes: from \begin{document} on, \todotxt (and
+# each declared note macro that doesn't go through it, direct_notes) hands its text on with a record in front of it (in
+# a group of its own, which soul's \hl takes as one piece), which writes a line into the log when its page is shipped
+# out (a \write that isn't \immediate):
+# latex-live|shown|<key>|<macro>|<folder>|<file>|<line>|<MD5 of the text without its spaces>. So a note that isn't
+# typeset, in \iffalse or a switch that is off, dropped by its macro (\showtodosfalse, a macro redefined to drop its
+# argument) or only measured (a box thrown away), records nothing. In what is written to files (moving arguments, a
+# running head), the macro is the paper's as it was, and the record vanishes. Only a macro of one argument (a robust
+# one: its inner command; a document command of one m argument, from \NewDocumentCommand and the like: its body, which
+# the kernel names "\todotxt code") gets the record, \protected if the paper's was, each with its own saved original;
+# without one, none of its notes counts. key, new for each run, keeps the paper's text from passing for a record (a
+# commenter's note in a box TeX shows in the log, say).
+SHOWN_TEX = (r"\makeatletter\protected\long\def\latexlive@record#1#2{\edef\latexlive@w{\write-1{latex-live|shown|<KEY>|#1|"
              r"\ifdefined\CurrentFile\detokenize\expandafter{\CurrentFilePath}|\detokenize\expandafter{\CurrentFile}\else|\fi"
-             r"|\the\inputlineno|\pdfmdfivesum{\expandafter\zap@space\detokenize{#1} \@empty}}}\latexlive@w}"
-             r"\def\latexlive@shown{\ifx\protect\@typeset@protect\expandafter\latexlive@record\else\expandafter\@gobble\fi}"
-             r"\long\def\latexlive@todotxt#1{\ifx\protect\@typeset@protect\expandafter\@firstoftwo\else\expandafter\@secondoftwo"
-             r"\fi{\latexlive@orig@todotxt{{\latexlive@shown{#1}}#1}}{\latexlive@orig@todotxt{#1}}}"
-             r"\def\latexlive@wrap#1{\expandafter\let\expandafter\latexlive@orig@todotxt\csname#1\endcsname"
-             r"\ifnum\pdfmatch{^(\string\\protected)?(\string\\long)? ?macro:\string##1->}{\meaning\latexlive@orig@todotxt}=1 "
-             r"\ifnum\pdfmatch{^\string\\protected}{\meaning\latexlive@orig@todotxt}=1 "
-             r"\expandafter\protected\expandafter\long\expandafter\def\csname#1\endcsname##1{\latexlive@todotxt{##1}}"
-             r"\else\expandafter\let\csname#1\endcsname\latexlive@todotxt\fi"
-             r"\ifdefined\pdfstringdefDisableCommands\pdfstringdefDisableCommands{\let\latexlive@shown\@gobble}\fi\fi}"
-             r"\def\latexlive@notes{\ifdefined\todotxt\ifdefined\pdfmdfivesum"
-             r"\ifnum\pdfmatch{^macro:->\string\\protect \string\\todotxt }{\meaning\todotxt}=1 \latexlive@wrap{todotxt }"
+             r"|\the\inputlineno|\pdfmdfivesum{\expandafter\zap@space\detokenize{#2} \@empty}}}\latexlive@w}"
+             r"\def\latexlive@shown{\ifx\protect\@typeset@protect\expandafter\latexlive@record\else\expandafter\@gobbletwo\fi}"
+             r"\long\def\latexlive@call#1#2{\ifx\protect\@typeset@protect\expandafter\@firstoftwo\else\expandafter\@secondoftwo"
+             r"\fi{\csname latexlive@orig@#1\endcsname{{\latexlive@shown{#1}{#2}}#2}}{\csname latexlive@orig@#1\endcsname{#2}}}"
+             r"\def\latexlive@wrap#1#2{\expandafter\let\expandafter\latexlive@orig\csname#1\endcsname"
+             r"\ifnum\pdfmatch{^(\string\\protected)?(\string\\long)? ?macro:\string##1->}{\meaning\latexlive@orig}=1 "
+             r"\expandafter\let\csname latexlive@orig@#2\endcsname\latexlive@orig"
+             r"\ifnum\pdfmatch{^\string\\protected}{\meaning\latexlive@orig}=1 "
+             r"\expandafter\protected\expandafter\long\expandafter\def\csname#1\endcsname##1{\latexlive@call{#2}{##1}}"
+             r"\else\expandafter\long\expandafter\def\csname#1\endcsname##1{\latexlive@call{#2}{##1}}\fi"
+             r"\ifdefined\pdfstringdefDisableCommands\pdfstringdefDisableCommands{\let\latexlive@shown\@gobbletwo}\fi\fi}"
+             r"\def\latexlive@try#1{\ifcsname#1\endcsname"
+             r"\ifnum\pdfmatch{^macro:->\string\\protect \string\\#1 }{\expandafter\meaning\csname#1\endcsname}=1 \latexlive@wrap{#1 }{#1}"
              r"\else\ifnum\pdfmatch{^(\string\\protected )?macro:->\string\\__[a-z]+_start(_optimized: |[a-z_]*:[a-zA-Z]+ "
-             r"\string\{ *\string\+? *m *\string\})}{\meaning\todotxt}=1 "
-             r"\ifcsname todotxt code\endcsname\latexlive@wrap{todotxt code}\fi"
-             r"\else\latexlive@wrap{todotxt}\fi\fi\fi\fi}"
+             r"\string\{ *\string\+? *m *\string\})}{\expandafter\meaning\csname#1\endcsname}=1 "
+             r"\ifcsname #1 code\endcsname\latexlive@wrap{#1 code}{#1}\fi"
+             r"\else\latexlive@wrap{#1}{#1}\fi\fi\fi}"
+             r"\def\latexlive@notes{\ifdefined\pdfmdfivesum\latexlive@try{todotxt}<MACROS>\fi}"
              r"\ifdefined\AddToHook\AddToHook{begindocument/end}{\latexlive@notes}\else\AtBeginDocument{\latexlive@notes}\fi"
              r"\makeatother")
 
 
-def shown_tex(key):
-    """SHOWN_TEX with its records keyed key (letters and digits)."""
-    return SHOWN_TEX.replace("<KEY>", key)
+def shown_tex(key, macros=()):
+    """SHOWN_TEX with its records keyed key (letters and digits), wrapping \\todotxt and the note macros macros
+    (direct_notes: names of letters) too."""
+    tries = "".join(rf"\latexlive@try{{{m}}}" for m in macros if re.fullmatch(r"[a-zA-Z]+", m) and m != "todotxt")
+    return SHOWN_TEX.replace("<KEY>", key).replace("<MACROS>", tries)
 
 
 def note_records(log, key):
-    """The notes a pass typeset, from its log (shown_tex(key)): [(file, line, digest)], file as TeX named it (relative
-    to the paper root, or absolute), line where TeX was reading then."""
-    pattern = r"^latex-live\|shown\|%s\|([^|\n]*)\|([^|\n]*)\|(\d+)\|([0-9A-F]{32})$" % re.escape(key)
-    return [(os.path.normpath(os.path.join(m.group(1), m.group(2))) if m.group(2) else "", int(m.group(3)), m.group(4).lower())
-            for m in re.finditer(pattern, log or "", re.M)] if key else []
+    """The notes a pass typeset, from its log (shown_tex(key)): [(file, line, macro, digest)], file as TeX named it
+    (relative to the paper root, or absolute), line where TeX was reading then, macro the one that recorded it
+    (\\todotxt, or a declared note macro of direct_notes)."""
+    pattern = r"^latex-live\|shown\|%s\|([a-zA-Z]+)\|([^|\n]*)\|([^|\n]*)\|(\d+)\|([0-9A-F]{32})$" % re.escape(key)
+    return [(os.path.normpath(os.path.join(m.group(2), m.group(3))) if m.group(3) else "", int(m.group(4)), m.group(1),
+             m.group(5).lower()) for m in re.finditer(pattern, log or "", re.M)] if key else []
 
 
 def typeset_digest(tex):
-    """The digest SHOWN_TEX records for tex, what a note macro hands \\todotxt, as written in the source (comments
-    blanked by blank_comments): as TeX reads it (a blank line is \\par), without its spaces."""
+    """The digest SHOWN_TEX records for tex, what a note macro hands \\todotxt (or a declared one its own original), as
+    written in the source (comments blanked by blank_comments): as TeX reads it (a blank line is \\par), without its
+    spaces."""
     tex = re.sub(r"\n[ \t]*\n\s*", r"\\par ", tex).replace("\x7f", "")
     return hashlib.md5(re.sub(r"[ \t\n\r\f\v]+", "", tex).encode("utf-8")).hexdigest()
 
 
 # A macro's definition, up to its body's brace: a note in one is typeset where the macro is used.
-DEFINITION_RE = re.compile(r"\\(?:(?:(?:re|provide)?newcommand|DeclareRobustCommand)\*?\s*\{?\\[a-zA-Z@]+\}?(?:\s*\[\d\])?"
+DEFINITION_RE = re.compile(r"\\(?:(?:(?:re)?newcommand|providecommand|DeclareRobustCommand)\*?\s*\{?\\[a-zA-Z@]+\}?(?:\s*\[\d\])?"
                            r"(?:\s*\[[^\]]*\])?|(?:New|Renew|Provide|Declare)DocumentCommand\s*\{?\\[a-zA-Z@]+\}?\s*\{[^{}]*\}"
                            r"|[gex]?def\s*\\[a-zA-Z@]+[^{%\n]*)\s*(?=\{)")
 
@@ -113,13 +168,16 @@ def source_digests(paper_root, pdf_name):
 
 def recorded_notes(paper_root, pdf_name, records, sources):
     """The notes of the build's files that records (note_records) are of, as {(file, line, macro, tex)} (note
-    fields: tex squeezed): notes that hand \\todotxt exactly what a record recorded. A note is recorded at its last
-    line, or later in an argument read whole (a caption), so a record is of the nearest such note above it in its
-    file; failing that (a macro's use), of one in a macro's definition elsewhere, one per record. Another record (a
-    list of contents, a running head) shows no note, so that a note in a false branch with the text of one shown
-    stays hidden. None unless those files are as the pass read them (sources: source_digests), as what the notes
-    say (their text, a macro in it, the words around them) may not be what the PDF shows otherwise."""
-    texts = {}
+    fields: tex squeezed): notes whose macro hands what a record recorded to the macro that recorded it (\\todotxt,
+    or the declared note macro itself). A note is recorded at its last line, or later in an argument read whole (a
+    caption), so a record is of the nearest such note above it in its file; failing that (a macro's use), of one in a
+    macro's definition elsewhere, one per record. Another record (a list of contents, a running head) shows no note,
+    so that a note in a false branch with the text of one shown stays hidden, and a declared macro's record shows only
+    notes of that macro (two authors' notes of the same text hash alike). None unless those files are as the pass read
+    them (sources: source_digests), as what the notes say (their text, a macro in it, the words around them) may not
+    be what the PDF shows otherwise."""
+    import latex_report
+    texts, raw = {}, []
     for path in project_tex_files(paper_root, fls_file(paper_root, pdf_name)):
         try:
             with open(path, "rb") as f:
@@ -128,15 +186,19 @@ def recorded_notes(paper_root, pdf_name, records, sources):
             return None
         if not sources or sources.get(path) != hashlib.sha256(data).hexdigest():
             return None
-        texts[path] = blank_comments(data.decode("utf-8", errors="replace"))
-    kinds = note_kinds(texts.values())
-    templates = {}  # (note macro: the argument it gives \todotxt, with #1 in it; the last definition, as note_kinds)
+        raw.append(data.decode("utf-8", errors="replace"))
+        texts[path] = blank_comments(raw[-1])
+    declared = latex_report.declared_notes(raw)[0]
+    kinds, direct = note_kinds(texts.values(), declared), direct_notes(texts.values(), declared)
+    templates = {}  # (note macro: (the macro that records its notes, what it hands that one, with #1 in it); the last definition)
     for text in texts.values():
-        for m in NOTE_DEF_RE.finditer(text):
-            at = re.search(r"\\todotxt\s*(?=\{)", body := brace_group(text, m.end())[0])
-            if m.group(1) in kinds and at:
-                templates[m.group(1)] = brace_group(body, at.end())[0]
-    by_digest = {}  # (digest: [(note, its last line, whether it is in a macro's definition)])
+        for macro, body in note_definitions(text):
+            at = re.search(r"\\todotxt\s*(?=\{)", body)
+            if macro in kinds and at:
+                templates[macro] = ("todotxt", brace_group(body, at.end())[0])
+            elif macro in direct and "\\todotxt" not in body:
+                templates[macro] = (macro, "#1")
+    by_digest = {}  # ((recording macro, digest): [(note, its last line, whether it is in a macro's definition)])
     for path, text in texts.items() if kinds else ():
         rel = os.path.relpath(path, paper_root)
         defined = [(m.end(), brace_group(text, m.end())[1]) for m in DEFINITION_RE.finditer(text)]
@@ -145,18 +207,19 @@ def recorded_notes(paper_root, pdf_name, records, sources):
                 continue
             body, end = brace_group(text, m.end())
             note = (rel, text.count("\n", 0, m.start()) + 1, m.group(1), " ".join(body.replace("\x7f", " ").split()))
-            by_digest.setdefault(typeset_digest(templates[m.group(1)].replace("#1", body)), []).append(
+            recorder, template = templates[m.group(1)]
+            by_digest.setdefault((recorder, typeset_digest(template.replace("#1", body))), []).append(
                 (note, text.count("\n", 0, end) + 1, any(start < m.start() < stop for start, stop in defined)))
     shown, elsewhere = set(), []
-    for path, line, digest in records:
+    for path, line, macro, digest in records:
         path = os.path.relpath(path, paper_root) if os.path.isabs(path) else path
-        above = [(last, note) for note, last, _ in by_digest.get(digest, []) if note[0] == path and last <= line]
+        above = [(last, note) for note, last, _ in by_digest.get((macro, digest), []) if note[0] == path and last <= line]
         if above:
             shown.add(max(above)[1])
         else:
-            elsewhere.append(digest)
-    for digest in elsewhere:
-        note = next((note for note, _, in_macro in by_digest.get(digest, []) if in_macro and note not in shown), None)
+            elsewhere.append((macro, digest))
+    for key in elsewhere:
+        note = next((note for note, _, in_macro in by_digest.get(key, []) if in_macro and note not in shown), None)
         if note:
             shown.add(note)
     return shown
@@ -187,12 +250,12 @@ def notes(paper_root, pdf_name):
     (plus note_fields, for editing them from the viewer).
 
     Note macros are the one-argument commands whose body goes through \\todotxt (the
-    paper's switch for showing them), e.g. \\todo and per-author macros such as \\eb; the author
-    label is the bold "XX:" in the body.
+    paper's switch for showing them), e.g. \\todo and per-author macros such as \\eb, and those the paper
+    declares (declared_notes); the author label is the bold "XX:" in the body (note_kinds).
     """
     files = project_tex_files(paper_root, fls_file(paper_root, pdf_name))
     texts = {path: read_tex(path) for path in files}
-    kinds = note_kinds(texts.values())
+    kinds = note_kinds(texts.values(), declared_notes(files))
     if not kinds:
         return []
     macros = project_macros(paper_root, fls_file(paper_root, pdf_name))
@@ -228,7 +291,7 @@ def margin_notes(paper_root, pdf_name):
         return []
     points, turns = synctex_points(synctex_gz), page_turns(synctex_gz)
     texts = {path: read_tex(path) for path in project_tex_files(paper_root, fls)}
-    kinds = note_kinds(texts.values())
+    kinds = note_kinds(texts.values(), declared_notes(texts))
     if not kinds:
         return []
     macros = project_macros(paper_root, fls)
@@ -357,7 +420,8 @@ def note_fields(text, m, end):
 def paper_note_kinds(paper_root, pdf_name):
     """{note macro: author label} of the document's note macros (note_kinds), from the files its last
     successful build read."""
-    return note_kinds(read_tex(p) for p in project_tex_files(paper_root, fls_file(paper_root, pdf_name)))
+    files = project_tex_files(paper_root, fls_file(paper_root, pdf_name))
+    return note_kinds((read_tex(p) for p in files), declared_notes(files))
 
 def note_authors(paper_root, pdf_name):
     """[{macro, author, color}]: the note macros the viewer can write, from their definitions, with the color each
@@ -368,16 +432,47 @@ def note_authors(paper_root, pdf_name):
             for macro, author in kinds.items()]
 
 
+# What makes a one-argument macro look like a note (note_hint): a tag before its argument ([XX: #1], XX: #1,
+# \textbf{XX:} #1), or a color and a name that says note.
+NOTE_TAG_RE = re.compile(r"[A-Za-z][\w.\- ]{0,30}?\s*\]?\s*:\s*(?:\}\s*)?#1")
+NOTE_NAME_RE = re.compile(r"(?i)todo|note|notes|fixme|comment|xxx|tbd")
+
+
+def note_hint(paper_root, pdf_name):
+    """For the Notes tab (editors): {suggest, ignored}. suggest, while the paper has no note macros: the comment line
+    that would declare the one-argument macros it defines that look like notes (NOTE_TAG_RE, NOTE_NAME_RE), else "";
+    they are never taken for notes unasked (a macro that colors entries of a table looks the same). ignored: what its
+    declarations name that is no note macro: words that aren't a macro's name, and macros it doesn't define with one
+    argument."""
+    import latex_report
+    files = project_tex_files(paper_root, fls_file(paper_root, pdf_name))
+    texts, names, rejected = [read_tex(p) for p in files], [], []
+    for path in files:
+        try:
+            found, words = parsed_file(path, declared_in)
+        except OSError:  # (gone since the build read it)
+            continue
+        names += [name for name in found if name not in names]
+        rejected += words
+    kinds = note_kinds(texts, names)
+    suggest = ""
+    if not kinds:
+        bodies = {macro: body for text in texts for macro, body in note_definitions(text)}
+        looks = [macro for macro, body in bodies.items() if macro != "todotxt" and (
+            NOTE_TAG_RE.search(body) or NOTE_NAME_RE.fullmatch(macro) and re.search(r"\\(?:text)?color(?![a-zA-Z])", body))]
+        suggest = "% latex-live: notes " + " ".join(f"\\{macro}" for macro in looks[:latex_report.MAX_DECLARED]) if looks else ""
+    return {"suggest": suggest, "ignored": [*rejected[:20], *(f"\\{name}" for name in names if name not in kinds)][:40]}
+
+
 def note_colors(paper_root, pdf_name, macros):
     """{note macro: (model, color)}: the first color its definition sets (\\color or \\textcolor),
     e.g. ("", "Emerald") or ("rgb", "0.1,0.5,0.2"), for its number and wire."""
     found = {}
     for path in project_tex_files(paper_root, fls_file(paper_root, pdf_name)):
-        text = read_tex(path)
-        for m in NOTE_DEF_RE.finditer(text):
-            color = re.search(r"\\(?:text)?color\s*(?:\[([^\]]*)\])?\s*\{([^{}]*)\}", brace_group(text, m.end())[0])
-            if m.group(1) in macros and m.group(1) not in found and color:
-                found[m.group(1)] = (color.group(1) or "", color.group(2))
+        for macro, body in note_definitions(read_tex(path)):
+            color = re.search(r"\\(?:text)?color\s*(?:\[([^\]]*)\])?\s*\{([^{}]*)\}", body)
+            if macro in macros and macro not in found and color:
+                found[macro] = (color.group(1) or "", color.group(2))
     return found
 
 

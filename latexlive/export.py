@@ -10,7 +10,7 @@ import time
 
 from . import config
 from .build import build_running
-from .files import aux_tree, build_folder, copy_output, job_file, mtime, pdf_path, read_output
+from .files import aux_tree, build_folder, copy_output, fls_file, job_file, mtime, pdf_path, project_tex_files, read_output
 from .latex import RERUN_RE, first_error
 from .tools import failure, image_pulled, run_tool, tex_argv
 
@@ -116,8 +116,9 @@ def exact_export(server, pdf, keep=None):
                 build_folder(root, os.path.join("export", doc), fresh=True)  # (never through a link in build/)
                 for ext in (".aux", ".bbl", ".brf", ".out", ".toc"):  # (a head start; bibtex and the passes correct them)
                     copy_output(job_file(root, pdf, ext), os.path.join(out, job + ext))
+                off = latex_report.notes_off(latex_report.read_sources(project_tex_files(root, fls_file(root, pdf))))
                 tex = ["pdflatex", "-interaction=batchmode", "-halt-on-error", "-file-line-error", "-synctex=1",
-                       "-recorder", f"-output-directory={out}", f"-jobname={job}", f"{latex_report.NOTES_OFF}\\input{{{doc}}}"]
+                       "-recorder", f"-output-directory={out}", f"-jobname={job}", f"{off}\\input{{{doc}}}"]
                 for passes in range(1, 7):
                     build_folder(root, os.path.join("export", doc))  # (again after each pass's container)
                     keep_inputs(out)

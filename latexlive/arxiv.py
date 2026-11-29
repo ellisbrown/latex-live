@@ -21,7 +21,7 @@ from .export import exact_export, waiting_for_build
 from .files import (
     build_folder, copy_output, create_output, fls_file, mtime, open_output, pdf_path, project_inputs, project_tex_files, read_output)
 from .latex import DOCCLASS_RE, RERUN_RE, brace_group, false_blocks, first_error, read_tex, root_docs, source_tree
-from .notes import note_kinds, note_use_re
+from .notes import declared_notes, note_kinds, note_use_re
 from .standby import DATE_RES
 from .tools import failure, pdf_pages_text, pdf_tool, run_tool, tex_argv
 
@@ -204,7 +204,10 @@ def arxiv_source(paper_root, pdf_name):
         found["large"].append({"text": f"the package holds {total / 1e6:.0f} MB of files (arXiv's limit is 50 MB)"})
 
     # Comments, notes, and hidden blocks in the .tex files.
-    kinds = {**note_kinds(blanked[name] for name in tex), **note_kinds(read_tex(p) for p in sources), "todo": "todo"}
+    import latex_report
+    declared = [*latex_report.declared_notes(texts[name] for name in tex)[0], *declared_notes(sources)]
+    kinds = {**note_kinds((blanked[name] for name in tex), declared), **note_kinds((read_tex(p) for p in sources), declared),
+             "todo": "todo"}
     comments = []
     for name in tex:
         text, blank = texts[name], blanked[name]
@@ -433,7 +436,7 @@ def make_package(server, pdf, step):
     export (exact_export), in build/arxiv/<doc>/. Its files are those the export's last pass read in the
     paper (its recorder file; the live build's before an export had one), with the .tex files' comments,
     hidden blocks and notes taken out (strip_source), the notes switched off where the main file starts
-    (NOTES_OFF, as the export does), and the export's .bbl (arXiv doesn't run BibTeX) and .ind as
+    (latex_report.notes_off, as the export does), and the export's .bbl (arXiv doesn't run BibTeX) and .ind as
     <doc>.bbl and <doc>.ind. Then it builds alone in build/arxiv/<doc>/test/, as arXiv would (pdflatex
     until the references settle, no BibTeX, nothing from the paper's folder: in the TeX Live image, and
     in shared mode confined), and its PDF is compared with the export's, dates and IDs aside
@@ -468,15 +471,18 @@ def make_package(server, pdf, step):
             if total > PACKAGE_LIMIT:
                 raise RuntimeError(f"the build reads more than {PACKAGE_LIMIT / 1e6:.0f} MB of files (arXiv takes 50 MB)")
         tex = {name: data.decode("utf-8", "surrogateescape") for name, data in files.items() if name.endswith(TEX_SOURCE_EXTS)}
-        kinds = note_kinds(tex.values())
-        comment_env = not any(OWN_COMMENT_ENV_RE.search(COMMENT_RE.sub("", t)) for t in tex.values())
+        code = [COMMENT_RE.sub("", t) for t in tex.values()]
+        kinds = note_kinds(code, latex_report.declared_notes(tex.values())[0])
+        off = latex_report.notes_off(tex.values())  # (from the files as they are: the package loses the declarations' comments)
+        switches = any("showtodos" in t or "todonotes" in t for t in code)
+        comment_env = not any(OWN_COMMENT_ENV_RE.search(t) for t in code)
         found = collections.Counter()
         for name, text in tex.items():
             text, counts = strip_source(text, kinds, comment_env)
             found.update(counts)
-            if name == f"{doc}.tex" and (m := DOCCLASS_RE.search(text)) and (kinds or "showtodos" in text):
+            if name == f"{doc}.tex" and (m := DOCCLASS_RE.search(text)) and (kinds or switches):
                 at = m.end() - len("\\documentclass")  # (on the same line: \pdfoutput=1 stays where arXiv looks for it)
-                text = text[:at] + latex_report.NOTES_OFF + text[at:]
+                text = text[:at] + off + text[at:]
             files[name] = text.encode("utf-8", "surrogateescape")
         for ext in (".bbl", ".ind"):
             path = os.path.join(out, "export", job + ext)

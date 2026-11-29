@@ -290,7 +290,8 @@ def role_checks(sh):
                   ("GET", "/arxiv.tar.gz", None))
     editor_up = (("GET", "/files", None), ("GET", "/file?path=body.tex", None), ("POST", "/file", probe), ("POST", "/rebuild", {}),
                  ("GET", "/commits", None), ("POST", "/diff", {"rev": "HEAD"}), ("GET", "/completions", None),
-                 ("GET", "/search?q=quokka", None), ("GET", "/logs/main.pdf", None), ("GET", "/bib/index", None), ("GET", "/papers/index", None),
+                 ("GET", "/search?q=quokka", None), ("GET", "/logs/main.pdf", None), ("GET", "/notehint/main.pdf", None),
+                 ("GET", "/bib/index", None), ("GET", "/papers/index", None),
                  ("GET", "/bib/verify", None), ("POST", "/bib/lookup", {"query": "@misc{x, title={X}}"}),
                  ("POST", "/bib/add", {"bibtex": "@misc{x, title={X}}"}), ("POST", "/bib/verify", {}),
                  ("POST", "/presence", {"tab": "probe", "open": "body.tex", "line": 3}),
@@ -314,8 +315,11 @@ def role_checks(sh):
     for method, path, body, status in (("GET", "/files", None, 200), ("GET", "/file?path=body.tex", None, 200),
                                        ("GET", "/commits", None, 200), ("POST", "/file", probe, 409), ("GET", "/completions", None, 200),
                                        ("GET", "/search?q=quokka", None, 200), ("GET", "/logs/main.pdf", None, 200),
-                                       ("GET", "/logs/appendix.pdf", None, 403)):
+                                       ("GET", "/logs/appendix.pdf", None, 403), ("GET", "/notehint/appendix.pdf", None, 403)):
         expect(via_proxy("ed", path, method, body), status, f"{method} {path} for the editor")
+    hint = expect_dict(via_proxy("ed", "/notehint/main.pdf"), 200, "GET notehint for the editor")
+    if hint != {"suggest": "", "ignored": []}:  # (the paper's notes go through \todotxt: nothing to suggest)
+        fail(f"GET notehint for the editor of a paper with note macros: {hint}")
     logs = expect_dict(via_proxy("ed", "/logs/main.pdf"), 200, "GET logs for the editor")
     if not isinstance(logs.get("raw"), str) or not logs["raw"].strip() or not isinstance(logs.get("warnings"), list):
         fail(f"GET logs for the editor: {str(logs)[:300]}")

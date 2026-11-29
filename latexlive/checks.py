@@ -14,7 +14,7 @@ from .git import git_user
 from .latex import find_bib_entry, read_tex
 from .lints import bib_consistency, float_placement, lint, stale_outputs
 from .logs import read_log
-from .notes import notes
+from .notes import notes, paper_note_kinds
 from .synctex import bib_span
 from .tools import pdf_pages_text, pdf_tool
 
@@ -61,10 +61,12 @@ def checks(server, pdf_name):
                       root_tex, re.M)
     if pages and re.search(r"\banonymous\b", pages[0], re.I):
         names = set()  # people named in the note-macro comments, e.g. "\eb ... % Ellis Brown"
+        macros = "|".join(["todotxt", *sorted(paper_note_kinds(root, pdf_name), key=len, reverse=True)])
         for path in project_tex_files(root, fls_file(root, pdf_name)):
             try:
                 with open(path, errors="replace") as fh:
-                    names |= {m.strip() for m in re.findall(r"\\todotxt.*%\s*([A-Z][a-z]+(?: [A-Z][a-z]+)+)\s*$", fh.read(), re.M)}
+                    names |= {m.strip() for m in re.findall(r"\\(?:%s)(?![a-zA-Z]).*%%\s*([A-Z][a-z]+(?: [A-Z][a-z]+)+)\s*$" % macros,
+                                                            fh.read(), re.M)}
             except OSError:  # (gone since the build read it)
                 pass
         if git_name := git_user(root):

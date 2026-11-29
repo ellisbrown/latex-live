@@ -216,7 +216,7 @@ its top what it checks; each `ok` line says what passed.
 | Foundation | `base` (where the checks run: the checkout, 25 ports, the instances' environment; `ok`, `fail`, `wait_for`, `in_thread`), `helpers` (files, git, instances and requests to them, `fake_server`, `patched`, stand-ins, the image probe), `papers` (the scratch paper) |
 | Building blocks | `access` (who reaches the owner's preview), `browser` (the viewer in headless Chromium, with Playwright) |
 | The checkout as it is | `static` (the checkout as it is: the Python compiles, also with 3.9; the import map; the viewer's modules parse and link, through `link.mjs` in Node; every setting documented) |
-| The server's parts | `shared_units`, `perf_units`, `bib_units`, `files_units`, `history_units`, `agent_units`, and `units`, which runs them (the server's parts without an instance; also that every route has a role case and `CAPS` is complete) |
+| The server's parts | `shared_units`, `perf_units`, `bib_units`, `files_units`, `history_units`, `agent_units`, `notes_units`, and `units`, which runs them (the server's parts without an instance; also that every route has a role case and `CAPS` is complete) |
 | Threads beside the instance checks | `standby`, `early`, `clean_standby`, `landscape` |
 | Shared mode | `shared_helpers`, `shared_setup`, `shared_access`, `shared_sessions`, `shared_sandbox`, `shared_downloads`, `shared_notes`, `shared_editor`, `shared_rebuild`, `shared_commits`, `shared_files`, `shared_browser`, and `shared`, which runs them in two threads of their own |
 | The instance checks | `preview` (an instance on the scratch paper behind the hub; it starts the threads), then `main` |

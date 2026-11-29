@@ -21,7 +21,7 @@ from .files import (
     build_folder, copy_output, create_output, fls_file, job_file, mtime, open_output, pdf_path, project_tex_files, read_output,
     too_big)
 from .latex import blank_comments, brace_group, false_blocks, first_error, project_macros, read_tex
-from .notes import NOTE_DEF_RE, escape_note, note_colors, note_kinds, note_use_re
+from .notes import declared_notes, direct_notes, escape_note, note_colors, note_definitions, note_kinds, note_use_re
 from .review_anchors import BP, note_source, review_anchors, squeeze, synctex_pages
 from .review_layout import comments_tex, review_geometry, review_layout, review_tex
 from .synctex import page_rotations, shown_point, shown_size
@@ -29,8 +29,9 @@ from .tools import failure, image_pulled, run_tool, tex_argv
 
 
 # Where the notes go comes from a probe: the last pass of the export again, with the same inputs,
-# where \todotxt records the spot of each note it typesets (\pdfsavepos, written at shipout) instead
-# of nothing. So that TeX finds the same line breaks, glue and margin kerning, the spaces, kerns and
+# where \todotxt (and each declared note macro that doesn't go through it: notes.direct_notes) records the spot of
+# each note it typesets (\pdfsavepos, written at shipout) instead of nothing (todonotes' boxes are off, as in the
+# export). So that TeX finds the same line breaks, glue and margin kerning, the spaces, kerns and
 # penalties before a note in a paragraph come off and go back after the record (in math, a record
 # changes no spacing). A record counts only where its line (the innermost hbox) is typeset exactly as
 # in the export, by their SyncTeX; other notes, and notes between paragraphs, are placed from the
@@ -112,11 +113,11 @@ REVIEW_PROBE = r"""% latex-live: the review copy's probe (build_review in latexl
   \convertcolorspec\latexlive@m\latexlive@s{rgb}\latexlive@rgb\latexlive@log{color|#1|\latexlive@rgb}\endgroup\fi}
 \def\latexlive@notes{\begingroup
   \latexlive@log{pages|\the\ReadonlyShipoutCounter}\global\latexlive@page\ReadonlyShipoutCounter
-  \long\def\todotxt##1{##1}\ifdefined\showtodostrue\showtodostrue\fi
+  \long\def\todotxt##1{##1}\ifdefined\showtodostrue\showtodostrue\fi<RESTORE>
   \let\latexlivesnippet\latexlive@snippet\let\latexlivecolor\latexlive@color\let\latexlivecite\latexlive@cite
   \input{<NOTES>}\endgroup}
 \AddToHook{enddocument/afterlastpage}{\latexlive@notes}
-\AtBeginDocument{\ifdefined\todotxt\let\todotxt\latexlive@todotxt\fi\ifdefined\showtodosfalse\showtodosfalse\fi
+\AtBeginDocument{\ifdefined\todotxt\let\todotxt\latexlive@todotxt\fi\ifdefined\showtodosfalse\showtodosfalse\fi<REPLACE>
   \ifdefined\xspaceaddexceptions\xspaceaddexceptions{\latexlive@mark}\fi}% (\xspace looks past a note it expands to nothing)
 \makeatother
 """
@@ -235,19 +236,21 @@ def review_notes(paper_root, pdf_name):
     call, body, typeset}]: not resolved notes (commented out), notes in \\iffalse blocks, notes inside
     another note (they show in it), or LATEX_LIVE_PROTECTED markers. call is the note as written and
     body its argument, as Latin-1 (the file's bytes as they are); typeset is what its macro hands to
-    \\todotxt, squeezed (to tell apart notes of two authors with the same text), or None."""
+    \\todotxt (a declared one that doesn't go through it: its argument), squeezed (to tell apart notes of two
+    authors with the same text), or None."""
     files = project_tex_files(paper_root, fls_file(paper_root, pdf_name))
-    texts = [read_tex(p) for p in files]
-    kinds = note_kinds(texts)
+    texts, declared = [read_tex(p) for p in files], declared_notes(files)
+    kinds, direct = note_kinds(texts, declared), direct_notes(texts, declared)
     if not kinds:
         return []
-    templates = {}  # (note macro: the argument it gives \todotxt, with #1 in it)
+    templates = {}  # (note macro: what it hands \todotxt, or a declared one its own original, with #1 in it)
     for text in texts:
-        for m in NOTE_DEF_RE.finditer(text):
-            body = brace_group(text, m.end())[0]
+        for macro, body in note_definitions(text):
             at = re.search(r"\\todotxt\s*(?=\{)", body)
             if at:
-                templates[m.group(1)] = brace_group(body, at.end())[0]
+                templates[macro] = brace_group(body, at.end())[0]
+            elif macro in direct:
+                templates[macro] = "#1"
     use, found = note_use_re(kinds), []
     for path in files:
         try:
@@ -284,7 +287,11 @@ def run_probe(server, out, job, doc, notes, geo):
     RuntimeError for a log past OUTPUT_LIMIT."""
     rel = os.path.relpath(out, server.paper_root)
     with create_output(os.path.join(out, "probe.tex")) as f:  # (never through a link in build/)
-        f.write(REVIEW_PROBE.replace("<WIDTH>", f"{geo['snippet']:.2f}").replace("<NOTES>", f"{rel}/notes").encode())
+        files = project_tex_files(server.paper_root, fls_file(server.paper_root, f"{doc}.pdf"))
+        direct = direct_notes([read_tex(p) for p in files], declared_notes(files))  # (letters only: latex_report.declared_notes)
+        f.write(REVIEW_PROBE.replace("<WIDTH>", f"{geo['snippet']:.2f}").replace("<NOTES>", f"{rel}/notes").replace(
+            "<REPLACE>", "".join(rf"\ifdefined\{m}\let\latexlive@orig@{m}\{m}\let\{m}\latexlive@todotxt\fi" for m in direct)).replace(
+            "<RESTORE>", "".join(rf"\ifdefined\latexlive@orig@{m}\let\{m}\latexlive@orig@{m}\fi" for m in direct)).encode())
     with io.TextIOWrapper(create_output(os.path.join(out, "notes.tex")), encoding="latin-1") as f:
         for macro, (model, spec) in note_colors(server.paper_root, f"{doc}.pdf", {n["macro"] for n in notes}).items():
             f.write(f"\\latexlivecolor{{{macro}}}{{{model}}}{{{spec}}}\n")
@@ -293,7 +300,8 @@ def run_probe(server, out, job, doc, notes, geo):
         for n in notes:
             f.write(f"\\latexlivesnippet{{{n['id']}}}{{{n['call']}}}\n")
     code, _ = run_tool(tex_argv(server, "pdflatex", "-interaction=batchmode", "-file-line-error", "-synctex=1",
-                                f"-output-directory={out}", f"-jobname={job}", f"\\input{{{rel}/probe}}\\input{{{doc}}}"),
+                                f"-output-directory={out}", f"-jobname={job}",
+                                f"\\PassOptionsToPackage{{disable}}{{todonotes}}\\input{{{rel}/probe}}\\input{{{doc}}}"),
                        server.paper_root, kind="probe", env={**os.environ, "max_print_line": "1000000"})
     if code is None:
         return {}

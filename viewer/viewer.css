@@ -414,6 +414,10 @@ body.pdf-invert .float .crop { background: #1f1f1f; } /* (white, as the filter t
 .thumb.last-allowed .img { box-shadow: var(--shadow-page), 0 4px 0 -1px var(--err); }
 .thumb .tag { color: var(--err); }
 
+#notes .hint { padding: 2px 14px 10px; color: var(--ink-3); font-size: 12px; }
+#notes .hint code {
+  display: block; margin-top: 4px; font-family: var(--font-mono); color: var(--ink); overflow-wrap: anywhere; user-select: all;
+}
 #notes .filters, #figures .filters {
   display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 10px 8px; align-items: center;
   border-bottom: 1px solid var(--hairline);

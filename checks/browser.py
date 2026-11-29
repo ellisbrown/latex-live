@@ -4,7 +4,8 @@ list, the palette and (for an editor) the source pane, and no page error or cons
 anything the page's Content-Security-Policy refuses; and the keyboard gets around (the sidebar's tabs, the shortcuts'
 dialog, which keeps the viewer's other keys from acting behind it, the palette's box, the Compare panel opened from the
 palette, a file's row in the Files tab), with the tabs in one row; looking again in the Files tab with nothing changed
-draws no row anew; and a request whose answer's body is cut off, or JSON null, is no success (net.js). Optional: without the playwright
+draws no row anew; a request whose answer's body is cut off, or JSON null, is no success (net.js); and a declared note
+macro's note is written, listed, shown as a bubble and resolved (declared_note_checks). Optional: without the playwright
 package or a Chromium for it, it says so
 and checks nothing (pip install playwright, then playwright install chromium; or LATEX_LIVE_CHECK_CHROMIUM, a
 Chromium's path). Only the checks use Playwright: latex-live itself needs nothing beyond Python's standard library."""
@@ -114,6 +115,67 @@ def browser_checks(url, editor=True, answer=None, who="the viewer"):
        " error, nor anything its CSP refuses; a cut-off or null answer is no success"
        + ("; where to cut fails quietly when drawing a page is cancelled, and two looks at once mark each spot once"
           if not answer else ""))
+
+
+def declared_note_checks(url, shots=None):
+    """A declared note macro (\\ab, which the scratch paper declares and defines for this check) in the viewer: written
+    from the PDF as AB, its note shows in the Notes tab and as a bubble in the notes-free view, and resolving it from the
+    sidebar takes it out of the list. shots: a folder for screenshots of each step. Skipped as browser_checks is."""
+    try:
+        from playwright.sync_api import Error, sync_playwright
+    except ImportError:
+        return print("skip: no playwright, so a declared note macro is not checked in a browser", flush=True)
+    errors = []
+    with sync_playwright() as p:
+        try:
+            browser = p.chromium.launch(executable_path=os.environ.get("LATEX_LIVE_CHECK_CHROMIUM") or None)
+        except Error as e:
+            return print(f"skip: no Chromium for playwright ({str(e).strip().splitlines()[0]}), so a declared note macro is not"
+                         " checked in a browser", flush=True)
+        try:
+            page = browser.new_page(viewport={"width": 1500, "height": 950})
+            page.on("pageerror", lambda e: errors.append(f"page error: {e}"))
+            page.goto(url)
+            page.wait_for_selector(".page canvas", timeout=30_000)
+            if page.locator("#side").is_hidden():
+                page.click("#toggleSide")
+            page.wait_for_selector('#whoPick option[value="ab"]', state="attached", timeout=10_000)
+            page.select_option("#whoPick", "ab")
+            word = page.locator(".page[data-page-number='1'] .textLayer span", has_text="Quokka").first
+            word.wait_for(timeout=30_000)
+            box = word.bounding_box()  # (a drag selects: a double-click would open the source there)
+            page.mouse.move(box["x"] + 1, box["y"] + box["height"] / 2)
+            page.mouse.down()
+            page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, steps=5)
+            page.mouse.up()
+            page.wait_for_selector("#commentBtn:not([hidden])", timeout=10_000)
+            page.click("#commentBtn")
+            page.fill("#notePop textarea", "A declared note from the browser")
+            page.keyboard.press("Enter")
+            page.click('#tabs [data-tab="notes"]')
+            row = page.locator("#notes .note", has_text="A declared note from the browser").first
+            row.wait_for(timeout=60_000)  # (the rebuild)
+            if row.locator(".chip.who").inner_text().strip() != "AB":
+                errors.append(f"the declared macro's note is labelled {row.locator('.chip.who').inner_text()!r}, not AB")
+            page.locator(".ll-bubble", has_text="A declared note from the browser").wait_for(timeout=60_000)  # (the notes-free pass)
+            if shots:
+                page.screenshot(path=os.path.join(shots, "notestyles-declared-note.png"))
+            row.hover()  # (a note's tools show on hover)
+            row.locator("button", has_text="✓").click()
+            page.fill("#notePop textarea", "checked")
+            page.keyboard.press("Enter")
+            row.wait_for(state="detached", timeout=60_000)
+            if shots:
+                page.screenshot(path=os.path.join(shots, "notestyles-resolved.png"))
+        except Error as e:
+            lines = str(e).strip().splitlines()
+            errors.append(f"{type(e).__name__}: {lines[0]}{''.join(f' ({l.strip()})' for l in lines if l.strip().startswith('waiting for'))}")
+        finally:
+            browser.close()
+    if errors:
+        fail("a declared note macro in a browser:\n" + "\n".join(errors))
+    ok("in a browser, a note of a declared note macro is written from the PDF, listed in the Notes tab under its label and"
+       " shown as a margin bubble, and resolving it from the sidebar takes it out")
 
 
 def cut_checks(page, url, errors):

@@ -11,7 +11,7 @@ from .document import GRAPHIC_EXTS, floats, include_sites, layout
 from .files import fls_file, in_paper, job_file, project_tex_files, read_capped, shown_synctex
 from .git import run_git
 from .latex import bib_entries, parsed_file, project_macros, read_tex, tex_to_text
-from .notes import blank_notes, note_kinds
+from .notes import blank_notes, declared_notes, note_kinds
 from .synctex import synctex_points
 from .tools import pdf_pages_text
 
@@ -185,7 +185,7 @@ def prose_lines(paper_root, pdf_name):
     fls = fls_file(paper_root, pdf_name)
     macros = project_macros(paper_root, fls)
     texts = {path: read_tex(path) for path in project_tex_files(paper_root, fls)}
-    kinds = note_kinds(texts.values())
+    kinds = note_kinds(texts.values(), declared_notes(texts))
     blank = lambda m: re.sub(r"[^\n]", " ", m.group(0))
     out = []
     for path, text in texts.items():
@@ -301,7 +301,7 @@ def float_placement(paper_root, pdf_name, clean=False):
     points = synctex_points(shown_synctex(paper_root, pdf_name, clean))
     area = layout(paper_root, pdf_name) or {"H": 792, "left": 72, "width": 468, "top": 72, "bottom": 720}
     texts = {path: read_tex(path) for path in project_tex_files(paper_root, fls)}
-    kinds = note_kinds(texts.values())
+    kinds = note_kinds(texts.values(), declared_notes(texts))
     sites = include_sites(paper_root, pdf_name)
 
     def at(path, line):
