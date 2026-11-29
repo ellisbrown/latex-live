@@ -35,13 +35,14 @@ jobs:
 
   full:
     # The TeX image: Debian's TeX Live 2024, with TeX Live's latexdiff 1.3.4 (an older one writes in the read-only
-    # paper), built here and cached until this file changes. On the host: TeX Live's latexmk 4.88 (Ubuntu's has no hooks
-    # for latexmkrc), poppler, Playwright's Chromium, and the image's pdflatex and kpsewhich for checks that run them.
+    # paper) and latex-extra (todonotes, for the note styles' checks), built here and cached until this file changes. On
+    # the host: TeX Live's latexmk 4.88 (Ubuntu's has no hooks for latexmkrc), poppler, Playwright's Chromium, and the
+    # image's pdflatex and kpsewhich for checks that run them.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       LATEX_LIVE_IMAGE: localhost/latex-live-ci-tex
-      TEX_PACKAGES: texlive-latex-base texlive-latex-recommended texlive-plain-generic texlive-pictures texlive-bibtex-extra biber libalgorithm-diff-perl lmodern
+      TEX_PACKAGES: texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-plain-generic texlive-pictures texlive-bibtex-extra biber libalgorithm-diff-perl lmodern
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6

@@ -70,7 +70,8 @@ def note_definition_checks():
                  r"\NewDocumentCommand{\bi}{mm}{A}", r"\NewDocumentCommand{\bj}{s m}{A}", r"\newcommand{\b1}[1]{A}"):
         if list(notes.note_definitions(text)):
             fail(f"{text} is no one-argument macro, but note_definitions found {list(notes.note_definitions(text))}")
-    uses = [m.group(1) for m in notes.note_use_re({"ab": "AB"}).finditer(r"\NewDocumentCommand\ab{m}{x} \ab{note} \ab {two}")]
+    uses = [m.group(1) for m in notes.note_use_re({"ab": "AB"}).finditer("\\NewDocumentCommand\\ab{m}{x} \\ab{note} \\ab {two}"
+                                                                        "\\RenewDocumentCommand\n\t\\ab{ +m }{x}")]
     if uses != ["ab", "ab"]:
         fail(f"note_use_re takes \\NewDocumentCommand\\ab{{m}}'s argument spec for a note, or misses a use: {uses}")
     ok("a note macro is one of one argument: \\newcommand and its kin, \\DeclareRobustCommand, \\def with #1 right before"
@@ -250,10 +251,14 @@ def todonotes_checks():
                            env={**os.environ, "max_print_line": "10000"}, capture_output=True, timeout=300)
             with open(os.path.join(build, f"{job}.log"), errors="replace") as f:
                 log = f.read()
+            if "File `todonotes.sty' not found" in log:
+                return None, None
             if not os.path.isfile(os.path.join(build, f"{job}.pdf")) or "Emergency stop" in log or re.search(r"^! ", log, re.M):
                 fail(f"the todonotes paper ({job}) doesn't build: {log[-1500:]}")
             return paper, log
         paper, _ = run("main-plain", "", "")
+        if paper is None:
+            return print(f"skip: {image} has no todonotes, so todonotes is not checked", flush=True)
         direct = notes.direct_notes([latex_report.TEX_COMMENT_RE.sub("", paper)], latex_report.declared_notes([paper])[0])
         if sorted(direct) != ["todoAB", "todoABi"]:
             fail(f"the todonotes paper's declared note macros: {sorted(direct)}")

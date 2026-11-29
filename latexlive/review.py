@@ -31,7 +31,7 @@ from .tools import failure, image_pulled, run_tool, tex_argv
 # Where the notes go comes from a probe: the last pass of the export again, with the same inputs,
 # where \todotxt (and each declared note macro that doesn't go through it: notes.direct_notes) records the spot of
 # each note it typesets (\pdfsavepos, written at shipout) instead of nothing (todonotes' boxes are off, as in the
-# export). So that TeX finds the same line breaks, glue and margin kerning, the spaces, kerns and
+# export; a declared macro that wraps todonotes' \todo shows its note as plain text in the gutter). So that TeX finds the same line breaks, glue and margin kerning, the spaces, kerns and
 # penalties before a note in a paragraph come off and go back after the record (in math, a record
 # changes no spacing). A record counts only where its line (the innermost hbox) is typeset exactly as
 # in the export, by their SyncTeX; other notes, and notes between paragraphs, are placed from the
@@ -114,6 +114,7 @@ REVIEW_PROBE = r"""% latex-live: the review copy's probe (build_review in latexl
 \def\latexlive@notes{\begingroup
   \latexlive@log{pages|\the\ReadonlyShipoutCounter}\global\latexlive@page\ReadonlyShipoutCounter
   \long\def\todotxt##1{##1}\ifdefined\showtodostrue\showtodostrue\fi<RESTORE>
+  \@ifpackageloaded{todonotes}{\renewcommand\todo[2][]{##2}}{}% (off in the probe: a wrapper's note as plain text)
   \let\latexlivesnippet\latexlive@snippet\let\latexlivecolor\latexlive@color\let\latexlivecite\latexlive@cite
   \input{<NOTES>}\endgroup}
 \AddToHook{enddocument/afterlastpage}{\latexlive@notes}
