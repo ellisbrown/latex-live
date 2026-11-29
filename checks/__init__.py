@@ -8,7 +8,7 @@ and podman with the TeX Live image for shared mode's part; python3 check.py unit
 
 Each module says what it checks, and each ok line what passed; it exits non-zero on the first failure. CONTRIBUTING.md
 maps the modules. From the bottom up (each imports only from those before it): base, helpers, papers, access, browser,
-static, shared_units, perf_units, bib_units, files_units, history_units, agent_units, units, standby, early,
+static, shared_units, perf_units, bib_units, files_units, history_units, agent_units, notes_units, units, standby, early,
 clean_standby, landscape, shared_helpers, shared_setup, shared_access, shared_sessions, shared_sandbox,
 shared_downloads, shared_notes, shared_editor, shared_rebuild, shared_commits, shared_files, shared_browser, shared,
 preview, main.

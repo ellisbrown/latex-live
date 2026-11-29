@@ -1,6 +1,6 @@
 """The instance checks (live_checks): a live.py instance on the scratch paper, behind the hub, with the threads that
 run beside it (the warm standbys, the early notes-free pass, shared mode); the hub, the endpoints, SyncTeX, the
-baselines, the viewer in a browser (browser_checks, if Playwright is there), a rebuild, the downloads (review_checks, arxiv_checks), the owner's own preview (owner_checks), switching documents
+baselines, the viewer in a browser (browser_checks, if Playwright is there; a declared note macro: declared_note_run), a rebuild, the downloads (review_checks, arxiv_checks), the owner's own preview (owner_checks), switching documents
 (switch_checks), a second document, a second instance, --replace, and instances and hubs that no longer answer."""
 
 import base64
@@ -24,7 +24,7 @@ from latexlive.navigation import source_words  # (check.py puts the checkout on 
 
 from .access import BRIDGE, EXTRA, access_checks
 from .base import ENV, HERE, PORT, TOKEN, _quiet, fail, hub, in_thread, ok, wait_for
-from .browser import browser_checks
+from .browser import browser_checks, declared_note_checks
 from .clean_standby import clean_standby_run
 from .early import early_run
 from .helpers import (
@@ -35,6 +35,31 @@ from .papers import composed, make_paper
 from .shared import shared_checks
 from .shared_setup import shared_setup
 from .standby import standby_left, standby_run
+
+
+def declared_note_run(paper, token):
+    """declared_note_checks on the scratch paper, with a declared note macro (\\ab) added to people.tex for it, and the
+    paper put back as it was after, once rebuilt (with its notes-free pass), as the checks after it expect."""
+    names = ("main.tex", "people.tex", "body.tex")
+    kept = {name: read_text(os.path.join(paper, name)) for name in names}
+
+    def settled(since):
+        info = get("/status/main.pdf", token)
+        return info if info["version"] != since["version"] and not info["building"] and info.get("clean") \
+            and info["clean"].get("version") != (since.get("clean") or {}).get("version") else None
+    before = get("/status/main.pdf", token)
+    put(os.path.join(paper, "people.tex"), kept["people.tex"] + "% latex-live: notes \\ab\n\\newcommand{\\ab}[1]{\\textcolor{blue}{[AB: #1]}}\n")
+    wait_for("the build with a declared note macro", lambda: _quiet(lambda: settled(before)), timeout=120)
+    if not any(a.get("macro") == "ab" for a in get("/authors/main.pdf", token)):
+        fail(f"/authors doesn't list the declared note macro \\ab: {get('/authors/main.pdf', token)}")
+    try:
+        declared_note_checks(f"http://127.0.0.1:{PORT}{hub['base']}main/?t={token}")
+    finally:
+        before = get("/status/main.pdf", token)
+        for name in names:
+            if read_text(os.path.join(paper, name)) != kept[name]:
+                put(os.path.join(paper, name), kept[name])
+        wait_for("the build of the scratch paper as it was", lambda: _quiet(lambda: settled(before)), timeout=120)
 
 
 def ln_records(path):
@@ -199,6 +224,7 @@ def live_checks(tmp):
             fail("the notes-free HEAD baseline's line numbers differ from the live notes-free build's")
         ok("the notes-free baseline's line numbers match the live notes-free build's")
         browser_checks(f"http://127.0.0.1:{PORT}{hub['base']}main/?t={token}")  # (after the checks that the page's requests would disturb)
+        declared_note_run(paper, token)
         before = get("/status/main.pdf", token)
         status, _, data = request(f"{hub['base']}main/rebuild", method="POST", body={}, cookie=token)
         if status != 202:

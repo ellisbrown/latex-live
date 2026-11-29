@@ -53,7 +53,10 @@ Viewers and commenters see the current PDF and what it shows, nothing more:
   `\todotxt` of one argument made with `\newcommand`, `\def`,
   `\DeclareRobustCommand` or `\NewDocumentCommand` (with one `m` argument;
   `\DeclareDocumentCommand` and `\NewExpandableDocumentCommand` too); with any
-  other (one with an optional argument, say), they see no notes at all;
+  other (one with an optional argument, say), they see no notes at all.
+  [Declared note macros](viewer.md#notes) get the same guarantee, each on its
+  own: one redefined to drop its argument, or with an optional one, shows
+  them none of its notes;
 - whether the build failed and how many errors it had, not the messages, which
   quote the sources;
 - the figures without their labels and source lines, and not the list of
@@ -154,7 +157,8 @@ latex-live warns while others can read it).
 - **Roles:** give each person the least role they need, and treat editors as
   trusted coauthors (see [Security model](#security-model)).
 - **Note macros:** `macro` must be a note macro that the paper defines, the
-  way it defines the others, e.g. `\newcommand{\cy}[1]{\todotxt{[CY: #1]}}`.
+  way it defines the others, e.g. `\newcommand{\cy}[1]{\todotxt{[CY: #1]}}`
+  (or [declared](viewer.md#notes)).
   Add the missing ones to the paper, in the copy too, before you start the
   instance. Without one, a coauthor can read but is told "your note macro \cy
   is not defined in the paper" when commenting.

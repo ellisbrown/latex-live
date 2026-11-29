@@ -31,7 +31,7 @@ from .latex import root_docs
 from .logs import build_logs
 from .navigation import editor_cli, forward_request, open_source, synctex_edit, synctex_lookup
 from .note_writer import note_request
-from .notes import margin_notes, note_authors, notes, paper_note_kinds, shown_notes
+from .notes import margin_notes, note_authors, note_hint, notes, paper_note_kinds, shown_notes
 from .review import start_review
 from .roles import READ_PATHS, STATIC_DIRS, allowed, at_least, least_role, shared_pdfs, viewer_status
 from .shared_build import shared_rebuild_request
@@ -190,6 +190,8 @@ class Handler(BaseHandler):
                 value = shown_notes(self.server, doc_pdf, found) if below_editor else found
             elif path.startswith("/authors/"):
                 value = note_authors(self.server.paper_root, doc_pdf)
+            elif path.startswith("/notehint/"):  # (editors: least_role)
+                value = note_hint(self.server.paper_root, doc_pdf)
             elif path.startswith("/check/"):
                 value = cached_checks(self.server, doc_pdf)
             elif path.startswith("/logs/"):

@@ -45,6 +45,9 @@ export function recolorNotes() {
 }
 const hiddenAuthors = new Set(JSON.parse(localStorage.getItem(`latex-live:${hubBase}hiddenAuthors`) || "[]"));
 let noteList = [];
+// For editors (/notehint): the comment line that would make the paper's note-like macros note macros, while it has
+// none, and what its declarations name that is no note macro.
+let noteHint = null;
 // A list of notes that live.py sends (getJSON); a failure throws, which keeps what is shown (the callers carry on).
 async function listOf(path) {
   const got = await getJSON(path);
@@ -54,6 +57,10 @@ async function listOf(path) {
 export async function loadNotes() {
   noteList = await listOf(`notes/${encodeURIComponent(file)}`);
   document.querySelector("#tabs [data-tab=notes] .n").textContent = noteList.length || "";
+  if (editorAllowed()) {
+    const got = await getJSON(`notehint/${encodeURIComponent(file)}`);
+    noteHint = got.ok && got.body && typeof got.body === "object" ? got.body : null;
+  }
   renderNotes();
   if (editorAllowed()) markNotes();
 }
@@ -92,7 +99,16 @@ function renderNotes() {
     row.onclick = () => showSource(n.file, n.line);
     return row;
   });
-  panel.replaceChildren(...(noteList.length ? [filters, ...items] : [el("div", { className: "empty", textContent: "No inline notes in the source." })]));
+  const hints = [];
+  if (!noteList.length && typeof noteHint?.suggest === "string" && noteHint.suggest)
+    hints.push(el("div", { className: "hint" },
+                  "This paper defines macros that look like notes. To list them here, add this line to its preamble:",
+                  el("code", { textContent: noteHint.suggest })));
+  if (Array.isArray(noteHint?.ignored) && noteHint.ignored.length)
+    hints.push(el("div", { className: "hint" }, "Not note macros (no one-argument definition, or not a name): ",
+                  el("code", { textContent: noteHint.ignored.map(String).join(" ") })));
+  const empty = el("div", { className: "empty", textContent: "No inline notes in the source." });
+  panel.replaceChildren(...(noteList.length ? [filters, ...items] : [empty]), ...hints);
   panel.scrollTop = scroll;
 }
 

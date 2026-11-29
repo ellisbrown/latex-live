@@ -568,9 +568,9 @@ def shown_notes_checks():
         st = os.stat(os.path.join(root, "main.pdf"))
         published = {"mtime": st.st_mtime_ns, "size": st.st_size}
         digest = {text: hashlib.md5(text.encode()).hexdigest().upper() for _, text in SHOWN_RECORDS}
-        log = "".join(f"latex-live|shown|k3y||main.tex|{line}|{digest[text]}\n" for line, text in SHOWN_RECORDS)
-        log += f"latex-live|shown|k3y||main.tex|1|{digest['[EB:inatitle]']}\nlatex-live|shown|k3y||other.tex|40|{digest['[EB:inatitle]']}\n"
-        log += "latex-live|shown|k3y||main.tex|9|0123\nlatex-live|shown|k3y|x\n  latex-live|shown|k3y||main.tex|9|" + "A" * 32 + "\n"
+        log = "".join(f"latex-live|shown|k3y|todotxt||main.tex|{line}|{digest[text]}\n" for line, text in SHOWN_RECORDS)
+        log += f"latex-live|shown|k3y|todotxt||main.tex|1|{digest['[EB:inatitle]']}\nlatex-live|shown|k3y|todotxt||other.tex|40|{digest['[EB:inatitle]']}\n"
+        log += "latex-live|shown|k3y|todotxt||main.tex|9|0123\nlatex-live|shown|k3y|x\n  latex-live|shown|k3y|todotxt||main.tex|9|" + "A" * 32 + "\n"
         records = notes.note_records(log, "k3y")
         if notes.note_records(log.replace("k3y", "other"), "k3y") or notes.note_records(log, ""):
             fail("note_records takes records of another key, or of none")
@@ -606,9 +606,9 @@ def shown_notes_checks():
             fail("viewers would see notes of a PDF replaced since its records")
         st = os.stat(os.path.join(root, "main.pdf"))
         published = {"mtime": st.st_mtime_ns, "size": st.st_size}
-        parsed = notes.note_records(f"latex-live|shown|k|sub|x.tex|3|{'B' * 32}\nlatex-live|shown|k|/abs/dir|y.tex|4|{'C' * 32}\n"
-                                    f"latex-live|shown|k|||5|{'D' * 32}\n", "k")
-        if parsed != [("sub/x.tex", 3, "b" * 32), ("/abs/dir/y.tex", 4, "c" * 32), ("", 5, "d" * 32)]:
+        parsed = notes.note_records(f"latex-live|shown|k|todotxt|sub|x.tex|3|{'B' * 32}\nlatex-live|shown|k|ab|/abs/dir|y.tex|4|{'C' * 32}\n"
+                                    f"latex-live|shown|k|todotxt|||5|{'D' * 32}\nlatex-live|shown|k|a1|x|y.tex|6|{'E' * 32}\n", "k")
+        if parsed != [("sub/x.tex", 3, "todotxt", "b" * 32), ("/abs/dir/y.tex", 4, "ab", "c" * 32), ("", 5, "todotxt", "d" * 32)]:
             fail(f"note_records: {parsed}")
         tex_checks(root, published)
     ok("viewers and commenters see the notes whose typesetting the PDF's pass recorded: not those in \\iffalse or a switch"
@@ -659,7 +659,7 @@ def tex_checks(root, published):
         log, before = run("main-live", notes.shown_tex(key)), run("main-plain", "")
         records = notes.note_records(log, key)
         texts = {hashlib.md5(text.encode()).hexdigest(): text for _, text in SHOWN_RECORDS}
-        got = sorted((line, texts.get(digest, digest)) for _, line, digest in records)
+        got = sorted((line, texts.get(digest, digest)) for _, line, _, digest in records)
         server = fake_server(root, shared={"published": published, "shown": {"published": published, "records": records,
                                                                              "sources": notes.source_digests(root, "main.pdf")}})
         seen = {n["text"] for n in notes.shown_notes(server, "main.pdf", notes.notes(root, "main.pdf"))}
@@ -676,7 +676,7 @@ def tex_checks(root, published):
                 fail(f"shown_tex changes the {ext} of a paper with a {name} \\todotxt")
         if name.endswith("document command") and pulled:  # (whose kernel defines document commands its own way)
             log = run("main-image", notes.shown_tex(key), in_image=True)
-            if sorted((line, texts.get(digest, digest)) for _, line, digest in notes.note_records(log, key)) != want:
+            if sorted((line, texts.get(digest, digest)) for _, line, _, digest in notes.note_records(log, key)) != want:
                 fail(f"shown_tex with a {name} \\todotxt, in the TeX Live image: {log[-1500:]}")
         if shutil.which("pdftotext"):
             text = [subprocess.run(["pdftotext", os.path.join(build, f"{job}.pdf"), "-"], capture_output=True).stdout
@@ -693,12 +693,12 @@ def tex_checks(root, published):
         "\\newcommand{\\eb}[1]{\\todotxt{[EB: #1]}}\n\\begin{document}\\tableofcontents\nWords \\eb{one note} more.\n\\end{document}\n")
     log = run("main-live", notes.shown_tex(key))
     written = read_text(os.path.join(build, "main-live.aux")) + read_text(os.path.join(build, "main-live.toc"))
-    if [(line, digest) for _, line, digest in notes.note_records(log, key)] != [(5, hashlib.md5(b"[EB:onenote]").hexdigest())] \
+    if [(line, digest) for _, line, _, digest in notes.note_records(log, key)] != [(5, hashlib.md5(b"[EB:onenote]").hexdigest())] \
             or "latexlive" in written or "[EB: one note]" not in written:
         fail(f"shown_tex with a \\todotxt that writes its argument into the contents: {written} {log[-1500:]}")
     if subprocess.run(["kpsewhich", "soul.sty"], capture_output=True).returncode == 0:  # (\\hl takes a group as one piece)
         put(os.path.join(root, "main.tex"), "\\documentclass{article}\\usepackage{xcolor,soul}\\newcommand{\\todotxt}[1]{\\hl{#1}}\n"
             "\\newcommand{\\eb}[1]{\\todotxt{[EB: #1]}}\n\\begin{document}\nWords \\eb{one note} more.\\iffalse\\eb{hidden}\\fi\n\\end{document}\n")
         log = run("main-live", notes.shown_tex(key))
-        if [(line, digest) for _, line, digest in notes.note_records(log, key)] != [(4, hashlib.md5(b"[EB:onenote]").hexdigest())]:
+        if [(line, digest) for _, line, _, digest in notes.note_records(log, key)] != [(4, hashlib.md5(b"[EB:onenote]").hexdigest())]:
             fail(f"shown_tex with a \\todotxt that highlights with soul: {log[-1500:]}")

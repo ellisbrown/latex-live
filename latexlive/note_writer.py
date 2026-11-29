@@ -14,7 +14,7 @@ from . import config
 from .commits import charge, commit_others, paused, remember_write, source_budget, updating
 from .files import fls_file, project_tex_files, within
 from .latex import blank_comments, brace_group, read_tex
-from .notes import escape_note, note_kinds
+from .notes import declared_notes, escape_note, note_kinds
 from .roles import at_least
 from .sources import EDITABLE_SIZE, NOTE_LOCK, SourceChanged, SourceTooBig, read_source, write_source, wrote
 from .synctex import inverse_search
@@ -219,7 +219,7 @@ def note_request(server, req, user):
         if coauthor and "latex" in req and user["role"] == "commenter":
             return 403, {"error": "commenters write notes as plain text (LaTeX takes the editor role)"}
         files = {os.path.realpath(p): p for p in project_tex_files(root, fls_file(root, pdf))}
-        kinds = note_kinds(read_tex(p) for p in files.values())
+        kinds = note_kinds((read_tex(p) for p in files.values()), declared_notes(files.values()))
         if coauthor and user["macro"] not in kinds:
             return 403, {"error": f"your note macro \\{user['macro']} is not defined in the paper" if user["macro"]
                          else "the users file gives you no note macro, so you can't write notes"}

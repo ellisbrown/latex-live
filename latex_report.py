@@ -18,8 +18,8 @@ for the browser viewer's build-status banner, and after each successful pass kee
 the list of files it read (build/<root>.fls.done), from which live.py lists the
 browser editor's files.
 
-When the sources have inline notes (macros that go through \todotxt), a
-successful run also starts a background pass without them
+When the sources have inline notes (macros that go through \todotxt, or that
+they declare: notes_off), a successful run also starts a background pass without them
 (build/<doc>-clean.pdf), for the viewer's notes-free view and its page count as
 it would be for submission, from a warm standby of its own when it can
 (latexlive/standby.py run_tex). That pass records its result in
@@ -46,6 +46,7 @@ ERROR_RE = re.compile(r"^(\S+?\.(?:tex|sty|cls|bbl)):(\d+): (.*)$")
 UNDEF_RE = re.compile(r"(Reference|Citation) [`'](.+?)' on page \S+ undefined")
 MULTI_RE = re.compile(r"Label [`'](.+?)' multiply defined")
 COMMENT_RE = re.compile(r"(?<!\\)%.*")
+TEX_COMMENT_RE = re.compile(r"(?<!\\)(?:\\\\)*%.*")  # (also right after a \\ line break)
 BOX_RE = re.compile(r"^Overfull \\hbox \((.+?)\) (?:in paragraph|in alignment|detected) at lines? (?:\d+--)?(\d+)")
 FILE_TOKEN_RE = re.compile(r"[^\s()]+")
 LOG_LIMIT = 64_000_000  # (the most of a log read: the paper decides how much TeX writes)
@@ -257,8 +258,69 @@ def write_status(root, status, directory=BUILD):
 
 
 # Blank the inline notes, for a paper whose preamble routes its note macros (\todo and the per-author ones) through
-# \todotxt (gated by \ifshowtodos): redefine both once the preamble has run.
-NOTES_OFF = r"\AtBeginDocument{\ifdefined\todotxt\renewcommand\todotxt[1]{}\fi\ifdefined\showtodosfalse\showtodosfalse\fi}"
+# \todotxt (gated by \ifshowtodos): redefine both once the preamble has run. todonotes' boxes go too (its disable
+# option, given before the paper loads it). notes_off adds the macros a paper declares.
+NOTES_OFF = (r"\PassOptionsToPackage{disable}{todonotes}"
+             r"\AtBeginDocument{\ifdefined\todotxt\renewcommand\todotxt[1]{}\fi\ifdefined\showtodosfalse\showtodosfalse\fi}")
+
+# A one-argument macro's definition, up to its body's brace (the group that names the macro is the form's): \newcommand
+# and its kin or \DeclareRobustCommand with [1], a document command of one m argument, or \def with #1 right before the
+# body. A note macro is one of these (latexlive/notes.py note_definitions).
+NOTE_DEF_RE = re.compile(r"\\(?:(?:re)?newcommand|providecommand|DeclareRobustCommand)\*?\s*(?:\{\s*\\([a-zA-Z]+)\s*\}|\\([a-zA-Z]+))\s*\[1\]\s*(?=\{)"
+                         r"|\\(?:New|Renew|Provide|Declare)DocumentCommand\s*(?:\{\s*\\([a-zA-Z]+)\s*\}|\\([a-zA-Z]+))\s*\{\s*\+?m\s*\}\s*(?=\{)"
+                         r"|\\g?def\s*\\([a-zA-Z]+)#1(?=\{)")
+# The note macros a paper declares, beyond those that go through \todotxt: a comment line of its own in any of its .tex
+# files, "% latex-live: notes \ab \cd \TODO" (to a further %).
+DECLARED_RE = re.compile(r"^[ \t]*%[ \t]*latex-live:[ \t]*notes(?![a-zA-Z])([^%\n]*)", re.M)
+MAX_DECLARED = 64  # (the most note macros a paper declares that count)
+
+
+def declared_notes(texts):
+    """The note macros that texts (the paper's .tex files, comments and all) declare (DECLARED_RE), by name, in order:
+    (names, rejected), names only of letters (not \\todotxt, which the others go through) and at most MAX_DECLARED;
+    rejected, the declarations' other words (at most 20, cut short)."""
+    names, rejected = [], []
+    for text in texts:
+        for m in DECLARED_RE.finditer(text):
+            for word in m.group(1).replace(",", " ").split():
+                name = re.fullmatch(r"\\([a-zA-Z]+)", word)
+                if name and name.group(1) != "todotxt" and (name.group(1) in names or len(names) < MAX_DECLARED):
+                    names += [] if name.group(1) in names else [name.group(1)]
+                elif len(rejected) < 20:
+                    rejected.append(word[:40])
+    return names, rejected
+
+
+def blanked_notes(texts):
+    """The declared note macros (declared_notes) that texts define with one argument (NOTE_DEF_RE), which the notes-free
+    build blanks."""
+    defined = {name for text in texts for m in NOTE_DEF_RE.finditer(TEX_COMMENT_RE.sub("", text)) for name in m.groups() if name}
+    return [name for name in declared_notes(texts)[0] if name in defined]
+
+
+def read_sources(files):
+    """The texts of the files that can be read (their bytes that don't decode replaced)."""
+    texts = []
+    for path in files:
+        try:
+            with open(path, errors="replace") as f:
+                texts.append(f.read())
+        except OSError:
+            pass
+    return texts
+
+
+def notes_off(texts):
+    """NOTES_OFF for the paper whose .tex files' texts are texts (comments and all): also blanking its declared note
+    macros (blanked_notes) once the preamble has run, whatever defined them (a macro of one argument that typesets
+    nothing), and only those that are defined then."""
+    names = [name for name in blanked_notes(texts) if re.fullmatch(r"[a-zA-Z]+", name)]
+    if not names:
+        return NOTES_OFF
+    blank = "".join(rf"\ifdefined\{name}\long\def\{name}##1{{}}\fi" for name in names)
+    return (NOTES_OFF + rf"\makeatletter\def\latexlive@notesoff{{{blank}}}\makeatother"
+            r"\ifdefined\AddToHook\AddToHook{begindocument/end}{\csname latexlive@notesoff\endcsname}"
+            r"\else\AtBeginDocument{\csname latexlive@notesoff\endcsname}\fi")
 
 
 # Files a run writes for the next one to read. A run killed while writing one leaves it cut off,
@@ -279,15 +341,10 @@ def rebuild_from_scratch(root):
 
 
 def has_notes(files):
-    """Whether any of the sources defines notes that NOTES_OFF can blank."""
-    for path in files:
-        try:
-            with open(path, errors="replace") as f:
-                if "\\todotxt" in f.read():
-                    return True
-        except OSError:
-            pass
-    return False
+    """Whether any of the sources defines notes that notes_off can blank: through \\todotxt, or declared (not
+    todonotes' alone, which the notes views don't list)."""
+    texts = read_sources(files)
+    return any("\\todotxt" in text for text in texts) or bool(blanked_notes(texts))
 
 
 def start_notes_free_build(root, doc):
@@ -542,7 +599,8 @@ def run_early(root, doc, seed, began, owner):
                 early = "ended"  # (the run ended before this got here: nothing to do)
         except OSError:
             pass
-        if early == "ended" or not has_notes(input_tex_files(root, doc)):
+        files = input_tex_files(root, doc)
+        if early == "ended" or not has_notes(files):
             shutil.rmtree(seed_dir, ignore_errors=True)
             return None
         if early and early.get("state") == "running":
@@ -568,7 +626,7 @@ def run_early(root, doc, seed, began, owner):
         label = f"{os.getpid()}-{started}"  # (its TeX run's container: stop_early)
         write_json(os.path.join(EARLY, "names.json"), names)
         write_json(os.path.join(EARLY, "early.json"), {"pid": os.getpid(), "seed": seed, "started": started, "label": label,
-                                                       "state": "running"})
+                                                       "state": "running", "off": notes_off(read_sources(files))})
         with open(os.path.join(out, "pid"), "w") as f:
             f.write(str(os.getpid()))
     note_time(root, "clean-early")
@@ -600,7 +658,7 @@ def run_early(root, doc, seed, began, owner):
         os.utime(dest)
         return True
 
-    notes_free_pass(root, doc, env={**os.environ, "LATEX_LIVE_EARLY_LABEL": label}, publish=publish, decide=kept)
+    notes_free_pass(root, doc, env={**os.environ, "LATEX_LIVE_EARLY_LABEL": label}, publish=publish, decide=kept, files=files)
 
 
 def process_alive(pid):
@@ -628,8 +686,9 @@ def running_notes_free(doc, pid=None):
 def keep_early(root, doc, drop=False):
     """The end-of-run report: keep the early notes-free pass of the run's last pass, so that it publishes, if it
     read what the pass that the report would start reads: the files of the main build it was started from are the
-    ones the run ended with (SEED_EXTS), no file of the paper that the build read changed after it started, and no
-    name appeared or went in the paper's folders. Returns whether it kept one; else (and with drop) stops any early
+    ones the run ended with (SEED_EXTS), no file of the paper that the build read changed after it started, no
+    name appeared or went in the paper's folders, and the notes it blanked are those of the files the run read
+    (notes_off). Returns whether it kept one; else (and with drop) stops any early
     pass, putting build/clean/ back as it was."""
     with early_lock():
         early = read_early()
@@ -651,6 +710,8 @@ def keep_early(root, doc, drop=False):
                 why = f"{changed} changed after it started"
         if why is None and paper_names() != read_json(os.path.join(EARLY, "names.json")):
             why = "a file appeared or went in the paper's folders"
+        if why is None and early.get("off") != notes_off(read_sources(input_tex_files(root, doc))):
+            why = "the run read files that declare other note macros"  # (a file it started to read: \input{macros}, say)
         if why is None:
             early["state"] = "kept"
             write_json(os.path.join(EARLY, "early.json"), early)
@@ -712,7 +773,7 @@ def standby_module():
     return sys.modules["latexlive_standby"]
 
 
-def notes_free_pass(root, doc, env=None, out=None, publish=None, decide=None):
+def notes_free_pass(root, doc, env=None, out=None, publish=None, decide=None, files=None):
     """The notes-free pass (start_notes_free_build): publish build/<doc>-clean.pdf, and record the
     result, with the first errors on failure, in build/clean/<doc>-clean.status.json; also returns it.
     env: the TeX runs' environment (default: this process's), LATEX_LIVE_EXEC included; each run stops
@@ -721,7 +782,8 @@ def notes_free_pass(root, doc, env=None, out=None, publish=None, decide=None):
     whether it did (live.py's shared mode: only for the newest pass). decide(): called once the TeX runs
     have ended, whether to go on and record the result (an early pass, run_early: whether it was kept);
     if not, nothing is published or recorded, and None returned. In build/clean/, each TeX run takes a
-    warm standby when it can (use_standby), and is otherwise run as before.
+    warm standby when it can (use_standby), and is otherwise run as before. files: the paper's .tex files,
+    whose notes it blanks (notes_off; default: those the main build's last run read, input_tex_files).
 
     The pass reads the main build's .aux. If that came from another TeX installation (e.g. the
     host's, while the TeX Live image was missing), its package data may not load here: then the
@@ -736,7 +798,7 @@ def notes_free_pass(root, doc, env=None, out=None, publish=None, decide=None):
     # preamble fails.)
     tex = ["pdflatex", "-interaction=batchmode", "-halt-on-error", "-file-line-error", "-synctex=1",
            *(["-recorder"] if standby else []), f"-output-directory={out}", f"-jobname={job}",
-           f"{NOTES_OFF}\\input{{{doc}{'.tex' if standby else ''}}}"]
+           notes_off(read_sources(input_tex_files(root, doc) if files is None else files)) + f"\\input{{{doc}{'.tex' if standby else ''}}}"]
     argv = [*shlex.split(env.get("LATEX_LIVE_EXEC", "")), *tex]
 
     def run():

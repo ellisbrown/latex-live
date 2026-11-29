@@ -2,8 +2,9 @@
 order unit_checks runs them: the review copy's layout and matching, shared mode's (shared_units), the downloads'
 bounds, failures and waits, tool timeouts, the warm standby's snapshot, the
 timing lines, the restart prompt, the static files the server sends, what the status poll and the viewer ask for over
-and over (perf_units), the bibliography (bib_units), the Files tab (files_units), the History tab (history_units) and
-the agent hook (agent_units); and the guards that every route has a role case and CAPS is complete (guard_checks)."""
+and over (perf_units), the bibliography (bib_units), the Files tab (files_units), the History tab (history_units), the
+agent hook (agent_units) and the note styles beyond \\todotxt's (notes_units); and the guards that every route has a
+role case and CAPS is complete (guard_checks)."""
 
 import contextlib
 import glob
@@ -28,6 +29,7 @@ from .bib_units import bib_checks
 from .files_units import files_checks
 from .history_units import history_checks
 from .agent_units import agent_checks
+from .notes_units import notes_checks
 
 
 def unit_checks():
@@ -36,7 +38,8 @@ def unit_checks():
                   waiting_download_checks, tool_timeout_checks, runner_checks, settings_checks, guard_checks, open_request_checks, standby_snapshot_checks, timing_checks,
                   code_updated_checks, static_file_checks, source_swap_checks, forward_cache_checks, forward_script_checks, link_checks, completion_checks, assets_checks, search_checks, logs_checks, presence_checks, word_column_checks, venue_checks, diff_retry_checks,
                   arxiv_strip_checks, graphics_synctex_checks, turned_page_checks, shown_synctex_checks, baseline_failure_checks, connection_cap_checks,
-                  header_deadline_checks, tex_text_checks, note_display_checks, failed_answer_checks, missing_source_checks, in_flight_checks, note_limit_checks, perf_checks, bib_checks, files_checks, history_checks, agent_checks):
+                  header_deadline_checks, tex_text_checks, note_display_checks, failed_answer_checks, missing_source_checks, in_flight_checks, note_limit_checks, perf_checks, bib_checks, files_checks, history_checks, agent_checks,
+                  notes_checks):
         check()
 
 

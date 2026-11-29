@@ -16,7 +16,8 @@ def least_role(method, path):
     (base_status); each starts only with a POST, whose Origin says it comes from the viewer's own page.
     Anyone signed in may sign
     out (logout). The checks quote the sources' comments and the text in their false branches, the build's log
-    quotes the sources, and the baselines show earlier versions of the text, which only editors see (shared_pdfs,
+    quotes the sources, the Notes tab's hint names macros they define and declare (notehint), and the baselines
+    show earlier versions of the text, which only editors see (shared_pdfs,
     viewer_status). The bibliography is the editors' too (bib): it adds to the .bib files and, with
     LATEX_LIVE_LOOKUPS, asks arXiv and Crossref. So is who has the paper open, and which file and line
     (presence): viewers and commenters neither say so nor see it. So is the Files tab: the figures (asset) and making,
@@ -25,7 +26,7 @@ def least_role(method, path):
     source back as a commit left it (history/restore), which is an edit."""
     if path == "/agent/revise":  # (in any method)
         return None
-    if method == "GET" and path.startswith(("/check/", "/logs/")):  # (the checks and the log quote the sources)
+    if method == "GET" and path.startswith(("/check/", "/logs/", "/notehint/")):  # (they quote the sources)
         return "editor"
     if method == "GET" and path.startswith(READ_PATHS + STATIC_DIRS):
         return "viewer"
@@ -83,5 +84,6 @@ def viewer_status(info):
             "cleanBuild": build(info.get("cleanBuild"))}
 
 
-READ_PATHS = ("/pdf/", "/status/", "/outline/", "/notes/", "/check/", "/logs/", "/graphics/", "/margin/", "/floats/", "/authors/")
+READ_PATHS = ("/pdf/", "/status/", "/outline/", "/notes/", "/check/", "/logs/", "/graphics/", "/margin/", "/floats/", "/authors/",
+              "/notehint/")
 STATIC_DIRS = ("/pdfjs/", "/codemirror/", "/viewer/")  # (the folders of the viewer's own files: handler.static_file)

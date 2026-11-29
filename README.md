@@ -73,7 +73,8 @@ latex-live is at 0.x (see `VERSION`): no stability promise yet. Releases are
 tagged `v<VERSION>`; track `main` to follow development. It is used on Linux;
 macOS with MacTeX should work, though only the static and unit checks run on it (in CI). Known limits:
 
-- Notes are the paper's note macros that go through `\todotxt`.
+- Notes are the paper's one-argument note macros: those that go through `\todotxt`,
+  and those it [declares](docs/viewer.md#notes) in a comment.
 - Page limits are built in for [ten venues](docs/viewer.md#page-limit-and-space);
   pass `--page-limit` for others.
 - The token is required even on a laptop, where only localhost reaches the port.

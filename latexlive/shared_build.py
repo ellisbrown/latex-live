@@ -24,7 +24,7 @@ import traceback
 from . import config
 from .files import aux_tree, build_folder, create_output, fls_file, open_output, pdf_path, project_tex_files, read_build, read_capped
 from .latex import RERUN_RE
-from .notes import note_records, shown_tex, source_digests
+from .notes import declared_notes, direct_notes, note_records, shown_tex, source_digests
 from .shared_watch import shared_deps, shared_inputs, shared_missing
 from .timing import note
 from .tools import LIVE_SPAWN, SPAWNS, container_argv, image_pulled, run_tool, stop_containers
@@ -187,8 +187,6 @@ def shared_run(server):
         if server.shared["no_image"]:
             raise RuntimeError(f"{config.IMAGE_MISSING}; until then nothing builds (never the host's TeX here)")
         key = secrets.token_hex(8)  # (the notes' records: notes.shown_tex)
-        tex = ["pdflatex", "-recorder", "-synctex=1", "-file-line-error", "-halt-on-error", "-interaction=batchmode",
-               f"-output-directory={config.BUILD}", f"-jobname={job}", f"{shown_tex(key)}{LAYOUT_TEX}\\input{{{doc}}}"]
         ok = False
 
         def tool(name, state_key, state, argv, log_ext, **where):
@@ -203,6 +201,13 @@ def shared_run(server):
             before = read_build(out(".aux"))
             note(server, "pass")
             read = source_digests(root, pdf)  # (the sources as the pass reads them, if the same after it: notes.shown_notes)
+            # (its declared note macros, from the files the last pass read: the first pass of a paper that declares them in
+            # a file it hasn't read yet records none of their notes, and reads a file new to the build, so another comes)
+            sources = project_tex_files(root, fls_file(root, pdf))
+            direct = direct_notes([latex_report.TEX_COMMENT_RE.sub("", t) for t in latex_report.read_sources(sources)],
+                                  declared_notes(sources))
+            tex = ["pdflatex", "-recorder", "-synctex=1", "-file-line-error", "-halt-on-error", "-interaction=batchmode",
+                   f"-output-directory={config.BUILD}", f"-jobname={job}", f"{shown_tex(key, direct)}{LAYOUT_TEX}\\input{{{doc}}}"]
             ok = shared_tool(server, tex)
             note(server, "pass-end")
             if server.shared["force"]:  # (a rebuild stopped it: shared_build starts again)
@@ -267,7 +272,7 @@ def shared_run(server):
         print(f"=== latex-live: published {pdf} at {stamp}" if ok else f"=== latex-live: BUILD FAILED at {stamp}; kept the previous {pdf}",
               flush=True)
         if ok and latex_report.has_notes(files):
-            shared_notes_free(server, job, doc)
+            shared_notes_free(server, job, doc, files)
     except RuntimeError as e:
         server.shared["status"] = {"ok": False, "time": time.strftime("%H:%M:%S"), "began": began,
                                    "errors": [{"file": None, "line": None, "msg": str(e)}]}
@@ -296,11 +301,12 @@ def shared_publish(server, job, records, sources):
     server.shared["shown"] = {"published": server.shared["published"], "records": records, "sources": sources}
 
 
-def shared_notes_free(server, job, doc):
+def shared_notes_free(server, job, doc, files):
     """The notes-free pass after a successful run (latex_report.notes_free_pass), in a thread, in a SPAWNS
     slot and a container labelled "clean", in a folder of its own (build/clean-<n>/): a newer run's pass
     stops an older one's, and only the newest publishes, under clean_lock (its PDF to build/, its SyncTeX
-    and .aux to build/clean/, where the viewer's lookups read them)."""
+    and .aux to build/clean/, where the viewer's lookups read them). files: the run's .tex files, whose notes it
+    blanks."""
     import latex_report
     stop_containers(kind="clean")
     with server.shared["clean_lock"]:
@@ -339,7 +345,7 @@ def shared_notes_free(server, job, doc):
                 return
             try:
                 status = latex_report.notes_free_pass(job, doc, env={**server.env, "LATEX_LIVE_RUN": f"clean-{seq}"}, out=out,
-                                                      publish=publish)
+                                                      publish=publish, files=files)
             except OSError as e:  # (its folder emptied under it: a newer pass's, or watch_build_size)
                 status = {"ok": False, "time": time.strftime("%H:%M:%S"),
                           "errors": [{"file": None, "line": None, "msg": f"its files went missing ({e.strerror})"}]}
