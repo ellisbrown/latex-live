@@ -316,8 +316,9 @@ body.pdf-invert .float .crop { background: #1f1f1f; } /* (white, as the filter t
   overflow: hidden;
 }
 
-/* The sidebar: its tabs (sidebar.js addTab: an icon, a label and a count each), in one row; where they don't fit with
-   their labels, icons alone (.compact). */
+/* The sidebar: its tabs (sidebar.js addTab: an icon with its count beside it, and a label, each), in one row; where they
+   don't fit with their labels, icons alone (.compact), each count under its icon. A count never sits on an icon, nor
+   leaves its tab, down to the narrowest sidebar (page.js setTabCount shows 99+ past 99). */
 #side {
   flex: none; width: var(--side-w);
   background: var(--bg-panel); color: var(--ink);
@@ -327,22 +328,24 @@ body.pdf-invert .float .crop { background: #1f1f1f; } /* (white, as the filter t
   display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 5px 6px;
   border-bottom: 1px solid var(--border); flex: none;
 }
-#tabs.compact button { padding: 7px 0; }
+#tabs.compact button { padding: 5px 0; justify-content: flex-start; } /* (icons in line whether a tab has a count or not) */
 #tabs.compact .label { display: none; }
 #tabs button {
   display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   min-width: 0; padding: 5px 3px; border: 0; border-radius: 6px;
   background: transparent; color: var(--ink-3); cursor: pointer; font-size: 10px; font-weight: 500;
-  position: relative; transition: background 0.12s, color 0.12s;
+  transition: background 0.12s, color 0.12s;
 }
 #tabs button:hover { background: var(--bg-hover); color: var(--ink); }
 #tabs button:focus-visible { outline-offset: -2px; }
 #tabs button.on { background: var(--bg-surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.07); }
+#tabs .tab-ic { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; }
+#tabs.compact .tab-ic { flex-direction: column; gap: 1px; }
 #tabs .n {
-  position: absolute; top: 2px; right: 2px; font-size: 9px; font-weight: 700;
-  padding: 0 3px; border-radius: 99px; background: var(--accent-soft); color: var(--accent-ink);
-  line-height: 13px;
+  font-size: 9px; font-weight: 700; padding: 0 2px; border-radius: 99px;
+  background: var(--accent-soft); color: var(--accent-ink); line-height: 13px; white-space: nowrap; letter-spacing: -0.2px;
 }
+#tabs.compact .n { padding: 0 2px; font-size: 8px; line-height: 12px; }
 #tabs .n:empty { display: none; }
 
 .panel { flex: 1; min-height: 0; overflow: auto; padding: 6px 0; }

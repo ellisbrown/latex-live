@@ -7,7 +7,7 @@
 // The panel's controls (the search, the add box) are made once: a build or an added entry redraws only the list and the
 // check's findings, so whatever is being typed in them keeps its text and the focus.
 
-import { editorShown, el, isPopout, panelError, plural, refreshButton, setStatus } from "./page.js";
+import { editorShown, el, isPopout, panelError, plural, refreshButton, setStatus, setTabCount } from "./page.js";
 import { getJSON, sendJSON } from "./net.js";
 import { editorAllowed } from "./role.js";
 import { insertText, showEditor } from "./editor.js";
@@ -49,8 +49,7 @@ async function loadRefs() {
   loadError = got.ok && Array.isArray(got.body.entries) ? "" : `The bibliography did not load: ${got.error || "no entries in the answer"}`;
   if (loadError) return renderList();
   index = got.body;
-  const n = document.querySelector("#tabs [data-tab=refs] .n");
-  if (n) n.textContent = index.entries.length || "";
+  setTabCount("refs", index.entries.length);
   showLookups();
   renderList();
 }

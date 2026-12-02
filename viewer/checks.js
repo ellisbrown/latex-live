@@ -1,6 +1,6 @@
 // The sidebar's pre-submission check.
 
-import { $, el, file, panelError, plural, refreshButton } from "./page.js";
+import { $, el, file, panelError, plural, refreshButton, setTabCount } from "./page.js";
 import { getJSON } from "./net.js";
 import { canOpenFile, opensAt } from "./role.js";
 import { doc, shownVariant } from "./pdfview.js";
@@ -51,7 +51,7 @@ function renderChecks(results) {
   const panel = $("checks");
   const open = new Set([...panel.querySelectorAll("details[open]")].map((d) => d.dataset.title));
   const bad = results.filter((r) => r.level === "fail" || r.level === "warn").length;
-  document.querySelector("#tabs [data-tab=checks] .n").textContent = bad || "";
+  setTabCount("checks", bad);
   const rows = results.map((r) => {
     const details = el("details", { className: "check" });
     details.dataset.title = r.title;
