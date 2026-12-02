@@ -1,6 +1,6 @@
 // The notes: listed in the sidebar, and as bubbles in the margin of the notes-free view.
 
-import { $, cleanFile, el, file, hubBase, isDiff } from "./page.js";
+import { $, cleanFile, el, file, hubBase, isDiff, setTabCount } from "./page.js";
 import { authors, canOpenFile, editorAllowed, opensAt, setWho, who } from "./role.js";
 import { doc, eventBus, pageFrame, shownVariant, viewer } from "./pdfview.js";
 import { GUTTER, gutters, onGutters, setGutter } from "./layout.js";
@@ -56,7 +56,7 @@ async function listOf(path) {
 }
 export async function loadNotes() {
   noteList = await listOf(`notes/${encodeURIComponent(file)}`);
-  document.querySelector("#tabs [data-tab=notes] .n").textContent = noteList.length || "";
+  setTabCount("notes", noteList.length);
   if (editorAllowed()) {
     const got = await getJSON(`notehint/${encodeURIComponent(file)}`);
     noteHint = got.ok && got.body && typeof got.body === "object" ? got.body : null;

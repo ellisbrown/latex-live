@@ -1,6 +1,6 @@
 // The sidebar and its tabs: a tab's panel is filled when it shows, and again after each build.
 
-import { $, el, isDiff, rovingTabs, tabKeys } from "./page.js";
+import { $, el, isDiff, rovingTabs, setTabCount, tabKeys } from "./page.js";
 import { doc } from "./pdfview.js";
 import { buildVersion, shown } from "./build.js";
 import { setSide, setTab, sideOpen, tab } from "./layout.js";
@@ -21,10 +21,11 @@ const tabs = new Map();
 export function addTab(name, { label, icon: iconName, title = label, refresh = null, inDiff = false, every = 0, onHead = false,
                                early = false }) {
   const button = $("tabs").querySelector(`[data-tab=${name}]`);
-  button.replaceChildren(icon(iconName, 14), el("span", { className: "label", textContent: label }), el("span", { className: "n" }));
-  button.title = title;
-  button.dataset.icon = iconName;
-  button.setAttribute("aria-label", label);
+  button.replaceChildren(el("span", { className: "tab-ic" }, icon(iconName, 14), el("span", { className: "n" })),
+                         el("span", { className: "label", textContent: label }));
+  Object.assign(button.dataset, { icon: iconName, label, title });
+  button.querySelector(".n").setAttribute("aria-hidden", "true"); // (the count is in the tab's name: setTabCount)
+  setTabCount(name, 0);
   button.onclick = () => showTab(name);
   tabs.set(name, { button, refresh, onHead, early: early && refresh });
   if (every && refresh) setInterval(() => { if (sideOpen(name) && !document.hidden) refresh(); }, every);

@@ -19,6 +19,18 @@ export const el = (tag, { dataset, ...props } = {}, ...children) => {
   return e;
 };
 
+// A sidebar tab's count (its notes, the checks that fail, its references), beside or under its icon: 99+ past 99, with
+// the count itself in the tab's tooltip and in its name for screen readers; none for 0. (sidebar.js addTab keeps the
+// tab's own name and tooltip in its dataset.)
+export function setTabCount(name, count) {
+  const button = document.querySelector(`#tabs [data-tab=${name}]`);
+  const n = button?.querySelector(".n");
+  if (!n) return;
+  n.textContent = !count ? "" : count > 99 ? "99+" : String(count);
+  button.title = count ? `${button.dataset.title} (${count})` : button.dataset.title;
+  button.setAttribute("aria-label", count ? `${button.dataset.label} (${count})` : button.dataset.label);
+}
+
 // What the status line says when the server can't be asked: it refused (403: the access ended), a
 // page came back instead of an answer (a proxy's sign-in page), or nothing came back (offline, or the
 // server, proxy or hub can't reach the preview just now).

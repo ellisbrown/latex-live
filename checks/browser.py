@@ -60,6 +60,7 @@ def browser_checks(url, editor=True, answer=None, who="the viewer"):
             for tab in tabs:
                 page.click(f'#tabs [data-tab="{tab}"]')
                 page.wait_for_selector(f"#side #{tab}.panel:not([hidden])", timeout=10_000)
+            tab_count_checks(page, errors)
             # The keyboard: the tabs are one stop, and the arrow keys move along them.
             page.focus(f'#tabs [data-tab="{(tabs or ["outline"])[-1]}"]')
             page.keyboard.press("Home")
@@ -218,6 +219,50 @@ def cut_checks(page, url, errors):
     elif not got["spots"] or got["marked"] != got["spots"]:
         errors.append(f"where to cut, looked for twice at once: {got['marked']} marks for {got['spots']} spots")
     page.close()
+
+
+# The tabs' counts at the sidebar's narrowest, default and widest, icons alone and with labels: each count stays clear
+# of its tab's icon and inside its tab, the icons stay in line, and 128 shows as 99+ (the count itself in the tab's
+# tooltip and name). The real counts come back after.
+TAB_COUNTS = """async (widths) => {
+  const { setTabCount } = await import(new URL("viewer/page.js", document.baseURI).href);
+  const tabs = [...document.querySelectorAll("#tabs [data-tab]")].filter((t) => !t.hidden);
+  const counted = tabs.filter((t) => t.querySelector(".n"));
+  const before = counted.map((t) => [t.dataset.tab, +((t.getAttribute("aria-label") || "").match(/\\((\\d+)\\)$/)?.[1] || 0)]);
+  const fake = [128, 0, 12, 1]; // (and tabs with none: the icons stay in line)
+  counted.forEach((t, i) => setTabCount(t.dataset.tab, fake[i % fake.length]));
+  const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const problems = [];
+  const side = document.documentElement.style.getPropertyValue("--side-w");
+  for (const w of widths) {
+    document.documentElement.style.setProperty("--side-w", `${w}px`);
+    await frame();
+    const mode = document.getElementById("tabs").classList.contains("compact") ? "icons alone" : "with labels";
+    const tops = new Set();
+    for (const t of tabs) {
+      const b = t.getBoundingClientRect(), i = t.querySelector("svg").getBoundingClientRect(), n = t.querySelector(".n");
+      tops.add(Math.round(i.top));
+      if (!n || !n.textContent) continue;
+      const r = n.getBoundingClientRect();
+      if (r.left < i.right && i.left < r.right && r.top < i.bottom && i.top < r.bottom)
+        problems.push(`${w}px (${mode}): the ${t.dataset.tab} tab's count ${n.textContent} covers its icon`);
+      if (r.left < b.left - 0.5 || r.right > b.right + 0.5 || r.top < b.top - 0.5 || r.bottom > b.bottom + 0.5)
+        problems.push(`${w}px (${mode}): the ${t.dataset.tab} tab's count ${n.textContent} leaves its tab`);
+    }
+    if (tops.size > 1) problems.push(`${w}px (${mode}): the tabs' icons are not in line`);
+  }
+  const big = counted.find((t, i) => fake[i % fake.length] === 128);
+  if (big && (big.querySelector(".n").textContent !== "99+" || !big.title.includes("128") || !big.getAttribute("aria-label").includes("128")))
+    problems.push(`128 shows as ${big.querySelector(".n").textContent}, with tooltip ${big.title} and name ${big.getAttribute("aria-label")}`);
+  document.documentElement.style.setProperty("--side-w", side);
+  before.forEach(([name, n]) => setTabCount(name, n));
+  await frame();
+  return problems;
+}"""
+
+
+def tab_count_checks(page, errors):
+    errors.extend(page.evaluate(TAB_COUNTS, [210, 276, 370, 390, 440]))
 
 
 def compare_checks(page, errors):
