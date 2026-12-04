@@ -10,7 +10,7 @@ import re
 from . import config
 from .document import layout
 from .files import fls_file, pdf_path, project_tex_files, shown_synctex
-from .latex import blank_comments, brace_group, parsed_file, project_macros, read_tex, tex_to_text
+from .latex import blank_comments, brace_group, false_blocks, parsed_file, project_macros, read_tex, tex_to_text
 from .synctex import page_turns, shown_point, synctex_points
 
 
@@ -331,7 +331,8 @@ def margin_notes(paper_root, pdf_name):
         # A commented-out line is not a paragraph break (\x7f keeps it from reading as blank), and
         # notes in \iffalse blocks are not typeset.
         text = "\n".join("\x7f" if r.lstrip().startswith("%") else t for r, t in zip(raw, text.split("\n")))
-        text = re.sub(r"\\iffalse\b.*?\\fi\b", lambda m: re.sub(r"[^\n]", " ", m.group()), text, flags=re.S)
+        for s, e in reversed(false_blocks(text)):
+            text = text[:s] + re.sub(r"[^\n]", " ", text[s:e]) + text[e:]
         for m in use.finditer(text):
             body, end = brace_group(text, m.end())
             line = text.count("\n", 0, m.start()) + 1
@@ -466,19 +467,28 @@ def note_hint(paper_root, pdf_name):
     return {"suggest": suggest, "ignored": [*rejected[:20], *(f"\\{name}" for name in names if name not in kinds)][:40]}
 
 
+TODO_COLOR_RE = re.compile(r"\\todo\s*\[([^\]]*)\]")
+TODO_OPT_COLOR_RE = re.compile(r"(?:^|,)\s*(?:background)?color\s*=\s*([^,\]]+)")
+
+
 def note_colors(paper_root, pdf_name, macros):
-    """{note macro: (model, color)}: the first color its definition sets (\\color or \\textcolor),
-    e.g. ("", "Emerald") or ("rgb", "0.1,0.5,0.2"), for its number and wire."""
+    """{note macro: (model, color)}: the color its last definition sets (\\color, \\textcolor, or
+    todonotes' color=/backgroundcolor= option), e.g. ("", "Emerald") or ("rgb", "0.1,0.5,0.2"), for its number and wire."""
     found = {}
     for path in project_tex_files(paper_root, fls_file(paper_root, pdf_name)):
         for macro, body in note_definitions(read_tex(path)):
-            color = re.search(r"\\(?:text)?color\s*(?:\[([^\]]*)\])?\s*\{([^{}]*)\}", body)
-            if macro in macros and macro not in found and color:
+            if macro not in macros:
+                continue
+            if color := re.search(r"\\(?:text)?color\s*(?:\[([^\]]*)\])?\s*\{([^{}]*)\}", body):
                 found[macro] = (color.group(1) or "", color.group(2))
+            elif todo := TODO_COLOR_RE.search(body):
+                if opt := TODO_OPT_COLOR_RE.search(todo.group(1)):
+                    found[macro] = ("", opt.group(1).strip().strip("{}"))
     return found
 
 
-# xcolor's base colors and the dvipsnames (from their CMYK, as xcolor turns it into RGB), for css_color.
+# xcolor's base colors, dvipsnames (from their CMYK, as xcolor turns it into RGB), and additional svgnames
+# not already named by dvipsnames, for css_color.
 XCOLOR_NAMES = dict(pair.split(":") for pair in """
 red:ff0000 green:00ff00 blue:0000ff brown:bf8040 lime:bfff00 orange:ff8000 pink:ffbfbf purple:bf0040
 teal:008080 violet:800080 cyan:00ffff magenta:ff00ff yellow:ffff00 olive:808000 black:000000 darkgray:404040
@@ -492,7 +502,14 @@ Periwinkle:6e73ff CadetBlue:616ec4 CornflowerBlue:59deff MidnightBlue:007091 Nav
 Blue:0000ff Cerulean:0fe3ff Cyan:00ffff ProcessBlue:0affff SkyBlue:61ffe0 Turquoise:26ffcc TealBlue:1ffaa3
 Aquamarine:2effb2 BlueGreen:26ffab Emerald:00ff80 JungleGreen:03ff7a SeaGreen:4fff80 Green:00ff00
 ForestGreen:00e000 PineGreen:00bf29 LimeGreen:80ff00 YellowGreen:8fff42 SpringGreen:bdff3d OliveGreen:009900
-RawSienna:8c0000 Sepia:4d0000 Brown:660000 Tan:db9470 Gray:808080 Black:000000 White:ffffff""".split())
+RawSienna:8c0000 Sepia:4d0000 Brown:660000 Tan:db9470 Gray:808080 Black:000000 White:ffffff
+Crimson:dc143c DarkBlue:00008b SteelBlue:4682b4 DarkGreen:006400 DarkRed:8b0000 DarkOrange:ff8c00
+DodgerBlue:1e90ff MediumBlue:0000cd FireBrick:b22222 Indigo:4b0082 SlateBlue:6a5acd DeepPink:ff1493
+Chocolate:d2691e Sienna:a0522d Gold:ffd700 Coral:ff7f50 Tomato:ff6347 DarkCyan:008b8b DarkMagenta:8b008b
+DarkViolet:9400d3 DeepSkyBlue:00bfff LightSeaGreen:20b2aa MediumSeaGreen:3cb371 SaddleBrown:8b4513
+Peru:cd853f MediumPurple:9370db HotPink:ff69b4 DimGray:696969 SlateGray:708090 DarkSlateBlue:483d8b
+DarkSlateGray:2f4f4f IndianRed:cd5c5c RosyBrown:bc8f8f RebeccaPurple:663399 Navy:000080 Teal:008080
+Olive:808000 Silver:c0c0c0""".split())
 DEFINECOLOR_RE = re.compile(r"\\(define|provide)color\s*\{([^{}]+)\}\s*\{([^{}]+)\}\s*\{([^{}]+)\}")
 
 

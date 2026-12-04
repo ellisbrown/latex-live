@@ -13,7 +13,7 @@ import unicodedata
 from . import config
 from .commits import charge, commit_others, paused, remember_write, source_budget, updating
 from .files import fls_file, project_tex_files, within
-from .latex import blank_comments, brace_group, read_tex
+from .latex import blank_comments, brace_group, escaped, read_tex
 from .notes import declared_notes, escape_note, note_kinds
 from .roles import at_least
 from .sources import EDITABLE_SIZE, NOTE_LOCK, SourceChanged, SourceTooBig, read_source, write_source, wrote
@@ -145,11 +145,11 @@ def enclosing_group(text, lo, pos):
     """Index of the innermost { still open at pos, scanning from lo, or None."""
     stack = []
     for j in range(lo, pos):
-        if j and text[j - 1] == "\\":
+        if text[j] not in "{}" or escaped(text, j):
             continue
         if text[j] == "{":
             stack.append(j)
-        elif text[j] == "}" and stack:
+        elif stack:
             stack.pop()
     return stack[-1] if stack else None
 
@@ -318,7 +318,7 @@ def cut_note(raw, start, end):
 def change_note(src, rel, raw, line, macro, action, req, kinds, write=write_source):
     """Edit, resolve, reply to, or delete the \\<macro>{tex} use nearest line of raw (the text of src), with write (as
     add_note); kinds is {note macro: author label}."""
-    text = re.sub(r"(?<!\\)%.*", lambda m: " " * len(m.group()), raw)  # (notes in comments don't count)
+    text = re.sub(r"((?<!\\)(?:\\\\)*)%.*", lambda m: m.group(1) + " " * (len(m.group()) - len(m.group(1))), raw)  # (notes in comments don't count)
     want = " ".join(str(req["tex"]).split())
     uses = []
     for m in re.finditer(r"\\(%s)\s*(?=\{)" % re.escape(macro), text):
@@ -342,7 +342,7 @@ def change_note(src, rel, raw, line, macro, action, req, kinds, write=write_sour
             return 400, {"error": "empty note (delete it instead)"}
         if error := too_long(body):
             return 413, {"error": error}
-        if brace_group("{" + body + "}", 0)[1] != len(body) + 2 or re.search(r"(?<!\\)%|\n[ \t]*\n", body):
+        if brace_group("{" + body + "}", 0)[1] != len(body) + 2 or re.search(r"(?<!\\)(?:\\\\)*%|\r?\n[ \t]*\r?\n", body):
             return 400, {"error": "unbalanced braces, a % comment, or a blank line in the note's LaTeX"}
         new = raw[:brace + 1] + body + raw[end - 1:]
         out["tex"] = " ".join(body.split())

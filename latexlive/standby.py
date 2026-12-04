@@ -136,7 +136,7 @@ SOURCE_RE = re.compile(r"(?s)(.*)\\input\{(" + NAME_RE.pattern + r"\.tex)\}")
 FOLDER_RE = re.compile(r"(" + NAME_RE.pattern + r")-[0-9a-f]+-[0-9]+")
 REFUSED_RE = re.compile(r"--?(shell-escape|enable-write18|aux-directory=.*|ini|output-format=.*)")
 BEGIN_RE = re.compile(rb"\\begin\s*\{\s*document\s*\}")
-COMMENT_RE = re.compile(rb"(?<!\\)%.*")
+COMMENT_RE = re.compile(rb"((?<!\\)(?:\\\\)*)%.*")
 FORMAT_RE = re.compile(rb"\(preloaded format=([^)]*)\)")
 GRAPHICS = (".pdf", ".png", ".jpg", ".jpeg", ".jbig2", ".jb2", ".eps", ".mps")
 # The job's files in B that TeX doesn't read, not copied into S (seed): TeX's large outputs, and latexmk's
@@ -378,7 +378,7 @@ class Pass:
             return None, f"{self.root}: {e.strerror}"
         lines = data.splitlines()  # (as TeX splits them: at \n, \r\n and \r)
         for i, line in enumerate(lines):
-            if BEGIN_RE.search(COMMENT_RE.sub(b"", line)):
+            if BEGIN_RE.search(COMMENT_RE.sub(rb"\1", line)):
                 if i and re.match(rb"[ \t]*\\begin\s*\{\s*document\s*\}", line):
                     return lines[:i], i + 1
                 break

@@ -45,8 +45,8 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 ERROR_RE = re.compile(r"^(\S+?\.(?:tex|sty|cls|bbl)):(\d+): (.*)$")
 UNDEF_RE = re.compile(r"(Reference|Citation) [`'](.+?)' on page \S+ undefined")
 MULTI_RE = re.compile(r"Label [`'](.+?)' multiply defined")
-COMMENT_RE = re.compile(r"(?<!\\)%.*")
-TEX_COMMENT_RE = re.compile(r"(?<!\\)(?:\\\\)*%.*")  # (also right after a \\ line break)
+COMMENT_RE = re.compile(r"(?<!\\)(?:\\\\)*%.*")
+TEX_COMMENT_RE = COMMENT_RE  # (also right after a \\ line break)
 BOX_RE = re.compile(r"^Overfull \\hbox \((.+?)\) (?:in paragraph|in alignment|detected) at lines? (?:\d+--)?(\d+)")
 FILE_TOKEN_RE = re.compile(r"[^\s()]+")
 LOG_LIMIT = 64_000_000  # (the most of a log read: the paper decides how much TeX writes)
@@ -268,7 +268,7 @@ NOTES_OFF = (r"\PassOptionsToPackage{disable}{todonotes}"
 # body. A note macro is one of these (latexlive/notes.py note_definitions).
 NOTE_DEF_RE = re.compile(r"\\(?:(?:re)?newcommand|providecommand|DeclareRobustCommand)\*?\s*(?:\{\s*\\([a-zA-Z]+)\s*\}|\\([a-zA-Z]+))\s*\[1\]\s*(?=\{)"
                          r"|\\(?:New|Renew|Provide|Declare)DocumentCommand\s*(?:\{\s*\\([a-zA-Z]+)\s*\}|\\([a-zA-Z]+))\s*\{\s*\+?m\s*\}\s*(?=\{)"
-                         r"|\\g?def\s*\\([a-zA-Z]+)#1(?=\{)")
+                         r"|\\g?def\s*\\([a-zA-Z]+)\s*#1(?=\{)")
 # The note macros a paper declares, beyond those that go through \todotxt: a comment line of its own in any of its .tex
 # files, "% latex-live: notes \ab \cd \TODO" (to a further %).
 DECLARED_RE = re.compile(r"^[ \t]*%[ \t]*latex-live:[ \t]*notes(?![a-zA-Z])([^%\n]*)", re.M)

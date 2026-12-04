@@ -8,7 +8,7 @@ import re
 from . import config
 from .document import FLOAT_ENV_RE
 from .files import open_output, too_big
-from .latex import INPUT_RE, brace_group, read_tex, tex_to_text
+from .latex import INPUT_RE, brace_group, read_tex, strip_comments, tex_to_text
 from .synctex import on_page, page_turns, to_int
 
 
@@ -181,7 +181,7 @@ def match_records(notes, records):
 
 def note_source(body):
     """A note's argument as TeX reads it: without comments, blank lines as \\par."""
-    body = re.sub(r"(?<!\\)%[^\n]*\n?[ \t]*", "", body)
+    body = re.sub(r"((?<!\\)(?:\\\\)*)%[^\n]*\n?[ \t]*", r"\1", body)
     return re.sub(r"\n[ \t]*\n\s*", r"\\par ", body)
 
 
@@ -195,7 +195,7 @@ def line_anchor(paper_root, n, lines, vertical):
     if not vertical:
         with open(path, "rb") as f:
             raw = f.read().decode("latin-1").split("\n")
-        before = re.sub(r"(?<!\\)%.*", "", raw[n["line"] - 1][:n["col"]] if n["line"] <= len(raw) else "")
+        before = strip_comments(raw[n["line"] - 1][:n["col"]] if n["line"] <= len(raw) else "")
         while m := re.search(r"\\(?:footnote|footnotetext|marginpar)\s*(?=\{)", before):  # (typeset elsewhere)
             before = before[:m.start()] + before[brace_group(before, m.end())[1]:]
         words = len(tex_to_text(re.sub(r"\$[^$]*(\$|$)", " ", before), {}).split())

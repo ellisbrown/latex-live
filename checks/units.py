@@ -1551,16 +1551,40 @@ def missing_source_checks():
 def note_display_checks():
     """What the viewer shows of a note (notes.notes): its text as typeset, in full, while what editing and resolving
     match stays the source as written; and each note macro's color (notes.note_authors), the one its definition sets,
-    as CSS (notes.css_color): xcolor's models, base and dvips names, mixes and the paper's own names, else none."""
-    from latexlive import config, notes
+    as CSS (notes.css_color): xcolor's models, base, dvips and svg names, mixes, todonotes options, redefinitions and
+    the paper's own names, else none; plus brace_group/enclosing_group backslash parity, \\\\% comments and nested \\iffalse."""
+    from latexlive import config, latex, note_writer, notes
+    # brace_group / enclosing_group with \\} and trailing \, and \\% comment stripping
+    if latex.brace_group(r"\ab{first line\\} rest", 3) != (r"first line\\", 17) \
+            or latex.brace_group(r"{a}\\", 0) != ("a", 3) \
+            or latex.brace_group(r"\ab{escaped \} brace}", 3) != (r"escaped \} brace", 21):
+        fail("brace_group mishandles \\\\} or trailing backslash")
+    if note_writer.enclosing_group(r"{\textbf{line\\} outside}", 0, 18) != 0:
+        fail("enclosing_group mishandles \\\\}")
+    stripped = latex.strip_comments(r"line1 \\% \ab{commented}")
+    if stripped != r"line1 \\":
+        fail(f"strip_comments missed \\\\%: {stripped!r}")
+    if len(latex.blank_comments(r"a \\% bc")) != len(r"a \\% bc") or "%" in latex.blank_comments(r"a \\% bc"):
+        fail("blank_comments mishandles \\\\%")
+    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp:
+        src = os.path.join(tmp, "p.tex")
+        put(src, "\\eb{hello}\n")
+        for bad in (r"foo\\%bar", "line1\r\n\r\nline2"):
+            code, _ = note_writer.change_note(src, "p.tex", "\\eb{hello}\n", 1, "eb", "edit",
+                                              {"tex": "hello", "latex": bad}, {"eb": "EB"})
+            if code != 400:
+                fail(f"change_note accepted {bad!r} (status {code})")
     with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp:
         long = " ".join(["word"] * 150)
         put(os.path.join(tmp, "main.tex"), "\\newcommand{\\todotxt}[1]{#1}\\definecolor{mine}{RGB}{10,200,30}\n"
+            "%% latex-live: notes \\gt\n"
             "\\newcommand{\\ad}[1]{\\todotxt{\\textcolor{Emerald}{[\\textbf{AD:} #1]}}}\n"
             "\\newcommand{\\be}[1]{\\todotxt{{\\color{mine!50}[\\textbf{BE:} #1]}}}\n\\newcommand{\\cy}[1]{\\todotxt{[\\textbf{CY:} #1]}}\n"
             "\\definecolor{blue}{RGB}{0,0,0}\\definecolor{blue}{RGB}{20,150,30}\\providecolor{red}{RGB}{0,0,0}\n"
             "\\providecolor{fresh}{HTML}{0A0B0C}\\providecolor{fresh}{HTML}{FFFFFF}\\newcommand{\\dz}[1]{\\todotxt{\\textcolor{blue}{#1}}}\n"
             "\\newcommand{\\ey}[1]{\\todotxt{\\textcolor{red}{#1}}}\\newcommand{\\fx}[1]{\\todotxt{\\textcolor{fresh}{#1}}}\n"
+            "\\newcommand{\\gt}[1]{\\todo[inline, color=Crimson!50]{GT: #1}}\n"
+            "\\newcommand{\\hx}[1]{\\todotxt{\\textcolor{red}{#1}}}\\renewcommand{\\hx}[1]{\\todotxt{\\textcolor{SteelBlue}{#1}}}\n"
             "Text \\ad{``Why'' $k$--means~here?} and \\be{%s} \\cy{50\\%%}.\n" % long)
         put(os.path.join(tmp, config.BUILD, "main-live.fls"), f"PWD {tmp}\nINPUT main.tex\n")
         found = {n["macro"]: n for n in notes.notes(tmp, "main.pdf")}
@@ -1570,11 +1594,26 @@ def note_display_checks():
         if found.get("be", {}).get("text") != long or found.get("cy", {}).get("plain") != "50%":
             fail(f"a long note's text is cut, or a plain one's source misread: {found}")
         colors = {a["macro"]: a.get("color") for a in notes.note_authors(tmp, "main.pdf")}
-        if colors != {"ad": "#00ff80", "be": "#84e48e", "cy": None, "dz": "#14961e", "ey": "#ff0000", "fx": "#0a0b0c"}:
+        if colors != {"ad": "#00ff80", "be": "#84e48e", "cy": None, "dz": "#14961e", "ey": "#ff0000", "fx": "#0a0b0c",
+                      "gt": "#ee8a9e", "hx": "#4682b4"}:
             fail(f"the note macros' colors are {colors}, not those their definitions set")
+        # margin_notes skips notes inside nested \iffalse ... \iftrue ... \fi ... \fi
+        put(os.path.join(tmp, "main.tex"), "\\newcommand{\\todotxt}[1]{#1}\\newcommand{\\ad}[1]{\\todotxt{[AD: #1]}}\n"
+            "\\iffalse outer \\iftrue inner \\fi \\ad{nested hidden} \\fi\nVisible \\ad{shown note}.\n")
+        clean_dir = os.path.join(tmp, config.BUILD, "clean")
+        os.makedirs(clean_dir, exist_ok=True)
+        with gzip.open(os.path.join(clean_dir, "main-clean.synctex.gz"), "wb") as f:
+            f.write(b"SyncTeX Version:1\nInput:1:main.tex\n{1\n}1\n")
+        with patched(notes, synctex_points=lambda _: {(os.path.join(tmp, "main.tex"), 2): [(1, 100.0, 200.0)],
+                                                      (os.path.join(tmp, "main.tex"), 3): [(1, 100.0, 220.0)]},
+                     page_turns=lambda _: {}, layout=lambda *_: {"left": 72, "top": 72, "bottom": 720}):
+            m_texts = [n["text"] for n in notes.margin_notes(tmp, "main.pdf")]
+        if m_texts != ["shown note"]:
+            fail(f"margin_notes leaked a note inside nested \\iffalse: {m_texts}")
     for model, spec, want in (("rgb", "0.1,0.5,0.2", "#1a8033"), ("RGB", "255,0,10", "#ff000a"), ("HTML", "00A0B0", "#00a0b0"),
                               ("gray", "0.5", "#808080"), ("cmyk", "1,0,1,0", "#00ff00"), ("", "teal", "#008080"),
-                              ("", "NavyBlue", "#0f75ff"), ("", "blue!60!black", "#000099"), ("", "red!50", "#ff8080"),
+                              ("", "NavyBlue", "#0f75ff"), ("", "Crimson", "#dc143c"), ("", "SteelBlue", "#4682b4"),
+                              ("", "blue!60!black", "#000099"), ("", "red!50", "#ff8080"),
                               ("", "-red", None), ("", "nosuch", None), ("rgb", "2,0,0", None), ("rgb", "1,0", None),
                               ("HTML", "zz", None), ("hsb", "1,1,1", None), ("", "red!x", None), ("", "red!nan", None),
                               ("", "red!150", None), ("cmyk", "0.5,0.5,0.5,-0.5", None), ("rgb", "nan,0,0", None),
@@ -1584,8 +1623,8 @@ def note_display_checks():
     if notes.css_color("", "loop", {"loop": ("", "loop")}) is not None:
         fail("css_color of a color the paper defines as itself does not give up")
     ok("a note shows as typeset and in full, and editing it still matches its source as written; a note macro's color is"
-       " the one its definition sets (xcolor's models, base and dvips names, mixes, the paper's own, which \\definecolor may"
-       " redefine), as CSS, else none")
+       " the one its definition sets (xcolor's models, base, dvips and svg names, mixes, todonotes options, redefinitions,"
+       " the paper's own, which \\definecolor may redefine), as CSS, else none; \\\\}, \\\\% and nested \\iffalse parse cleanly")
 
 def tex_text_checks():
     """The plain text of a note or a caption (latex.tex_to_text) keeps the spaces after a control symbol (\\% and \\&:

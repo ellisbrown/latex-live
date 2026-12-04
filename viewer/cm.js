@@ -145,7 +145,7 @@ function wrapSelection(view, state, before, after) {
 const SECTION_LEVELS = { part: 0, chapter: 1, section: 2, subsection: 3, subsubsection: 4, paragraph: 5 };
 const SECTION_RE = /^\s*\\(part|chapter|section|subsection|subsubsection|paragraph)\*?(?:\[[^\]]*\])?\{/;
 const BEGIN_RE = /\\begin\{([^{}]+)\}/;
-const uncommented = (text) => text.replace(/(?<!\\)%.*$/, "");
+const uncommented = (text) => text.replace(/((?<!\\)(?:\\\\)*)%.*$/, "$1");
 function latexFold(state, lineStart, lineEnd) {
   const doc = state.doc, line = doc.lineAt(lineStart), text = uncommented(line.text);
   const heading = text.match(SECTION_RE);
@@ -223,7 +223,7 @@ function noteMarks(state, view) {
         const at = start + m.index;
         if (at > to || ranges.some((r) => at < r.to)) continue;
         const line = v.state.doc.lineAt(at);
-        if (/(?<!\\)%/.test(line.text.slice(0, at - line.from))) continue; // (commented out: a resolved note)
+        if (/(?<!\\)(?:\\\\)*%/.test(line.text.slice(0, at - line.from))) continue; // (commented out: a resolved note)
         const end = closingBrace(text, m.index + m[0].length);
         if (end < 0 || start + end < from) continue;
         const note = noteMacros.colors.get(m[1]);
@@ -299,7 +299,7 @@ async function completeLatex(context, autocomplete) {
     if (cite) {
       options = data.keys.map((k) => ({ label: k.key, detail: k.title }));
     } else {
-      const text = context.state.doc.toString().replace(/(?<!\\)%.*$/gm, ""); // (outside comments, as live.py's)
+      const text = context.state.doc.toString().replace(/((?<!\\)(?:\\\\)*)%.*$/gm, "$1"); // (outside comments, as live.py's)
       const here = [...text.matchAll(/\\label\s*\{([^{}\n]+)\}/g)].map((m) => m[1]);
       options = [...new Set([...here, ...data.labels.map((l) => l.label)])]
         .map((label) => ({ label, detail: data.labelContext[label]?.slice(0, 60) || "" }));

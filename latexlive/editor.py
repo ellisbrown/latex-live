@@ -15,7 +15,7 @@ import time
 from . import config
 from .commits import charge, commit_others, paused, remember_write, source_budget, updating
 from .git import run_git
-from .latex import bib_entries, parsed_file, unbraced
+from .latex import bib_entries, parsed_file, strip_comments, unbraced
 from .sources import (
     ASSET_SIZE, EDITABLE_SIZE, NOTE_LOCK, SourceChanged, asset_real, cached_version, doc_assets, doc_figures, editable_files,
     editable_real, file_version, project_assets, read_editable, read_editable_text, write_source, wrote)
@@ -91,7 +91,7 @@ def label_lines(text, with_context=False):
     line it is on, or for a \\label alone on its line the line above it (a caption, a heading), at most 140
     characters}."""
     found, line, at = [], 1, 0
-    bare = re.sub(r"(?<!\\)%.*", "", text)
+    bare = strip_comments(text)
     for m in LABEL_RE.finditer(bare):
         line, at = line + bare.count("\n", at, m.start()), m.start()
         found.append((m.group(1), line))
