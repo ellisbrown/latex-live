@@ -427,7 +427,14 @@ body.pdf-invert .float .crop { background: #1f1f1f; } /* (white, as the filter t
 }
 .chip {
   border-radius: 99px; padding: 0 7px; font-size: 11px; cursor: pointer;
-  color: #111; font-weight: 600; user-select: none; background: var(--chip); border: 1px solid var(--chip);
+  color: var(--chip-ink-light, var(--ink)); font-weight: 600; user-select: none;
+  background: color-mix(in srgb, var(--chip) 14%, var(--bg-surface));
+  border: 1px solid color-mix(in srgb, var(--chip) 30%, transparent);
+}
+:root[data-theme="dark"] .chip:not(.off) {
+  color: var(--chip-ink-dark, var(--ink));
+  background: color-mix(in srgb, var(--chip) 18%, var(--bg-surface));
+  border-color: color-mix(in srgb, var(--chip) 34%, transparent);
 }
 .chip.off { background: none; color: var(--ink-2); border-style: dashed; border-color: var(--ink-3); } /* (unfilled: readable, unlike a faded chip) */
 .note {
@@ -819,7 +826,17 @@ body.resizing { cursor: col-resize; user-select: none; }
 }
 .ll-bubble.left { left: auto; right: calc(100% + 16px); border-left: 1px solid var(--border); border-right: 3.5px solid; }
 .ll-bubble .text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
-.ll-bubble b { display: inline-block; margin-right: 5px; padding: 0 5px; border-radius: 4px; color: #111; font-weight: 600; font-size: 10.5px; line-height: 1.45; }
+.ll-bubble b {
+  display: inline-block; margin-right: 5px; padding: 0 5px; border-radius: 4px;
+  color: var(--chip-ink-light, var(--ink)); font-weight: 600; font-size: 10.5px; line-height: 1.45;
+  background: color-mix(in srgb, var(--chip) 14%, var(--bg-surface));
+  border: 1px solid color-mix(in srgb, var(--chip) 30%, transparent);
+}
+:root[data-theme="dark"] .ll-bubble b {
+  color: var(--chip-ink-dark, var(--ink));
+  background: color-mix(in srgb, var(--chip) 18%, var(--bg-surface));
+  border-color: color-mix(in srgb, var(--chip) 34%, transparent);
+}
 .ll-bubble.hot { z-index: 3; box-shadow: var(--shadow-pop); outline: 2px solid var(--accent); }
 .ll-bubble.hot .text { -webkit-line-clamp: 30; }
 

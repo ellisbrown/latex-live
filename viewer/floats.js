@@ -33,10 +33,15 @@ export async function renderFloats() {
   }, { root: panel, rootMargin: "400px" });
   const count = (kind) => list.filter((f) => f.kind === kind).length;
   const filters = el("div", { className: "filters" });
-  for (const [kind, text, color] of [["all", `All ${list.length}`, "#ccc"], ["figure", `Figures ${count("figure")}`, "#9cf"],
-                                     ["table", `Tables ${count("table")}`, "#fc9"]]) {
+  for (const [kind, text, color, lightInk, darkInk] of [
+    ["all", `All ${list.length}`, "#71717a", "#3f3f46", "#d4d4d8"],
+    ["figure", `Figures ${count("figure")}`, "#2563eb", "#1d4ed8", "#93c5fd"],
+    ["table", `Tables ${count("table")}`, "#d97706", "#9a4507", "#fbbf24"],
+  ]) {
     const chip = el("span", { className: `chip${floatKind === kind ? "" : " off"}`, textContent: text });
     chip.style.setProperty("--chip", color);
+    chip.style.setProperty("--chip-ink-light", lightInk);
+    chip.style.setProperty("--chip-ink-dark", darkInk);
     chip.onclick = () => { floatKind = kind; localStorage.setItem("latex-live:floatKind", kind); renderFloats(); };
     filters.append(chip);
   }

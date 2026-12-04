@@ -369,19 +369,40 @@ def landscape_browser_checks(url):
             if not badge.endswith(" pp"):
                 errors.append(f"page-count badge without bibliography is {badge!r}, expected '... pp'")
             page.locator(".ll-bubble b").first.wait_for(timeout=20_000)
-            contrast = page.evaluate("""() => {
-                const b = document.querySelector(".ll-bubble b");
-                const cs = getComputedStyle(b);
-                const rgb = (s) => (s.match(/\\d+/g) || []).slice(0, 3).map((v) => +v / 255);
-                const lum = (c) => c.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
-                  .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
-                const l1 = lum(rgb(cs.color)), l2 = lum(rgb(cs.backgroundColor));
-                return { fg: cs.color, bg: cs.backgroundColor, ratio: (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05) };
-            }""")
-            if contrast["ratio"] < 4.5:
-                errors.append(f"margin bubble author contrast is {contrast['ratio']:.2f}:1 ({contrast['fg']} on {contrast['bg']})")
             if page.locator("#side").is_hidden():
                 page.click("#toggleSide")
+            page.click('#tabs [data-tab="notes"]')
+            page.locator("#notes .chip").first.wait_for(timeout=10_000)
+            contrasts = page.evaluate("""() => {
+                const canvas = document.createElement("canvas");
+                canvas.width = canvas.height = 1;
+                const ctx = canvas.getContext("2d", { willReadFrequently: true });
+                const rgb = (s) => {
+                  ctx.clearRect(0, 0, 1, 1);
+                  ctx.fillStyle = s;
+                  ctx.fillRect(0, 0, 1, 1);
+                  return [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)].map((v) => v / 255);
+                };
+                const lum = (c) => c.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+                  .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+                const out = [];
+                const orig = document.documentElement.dataset.theme;
+                for (const theme of ["light", "dark"]) {
+                  document.documentElement.dataset.theme = theme;
+                  for (const sel of [".ll-bubble b", "#notes .chip"]) {
+                    const el = document.querySelector(sel);
+                    const cs = getComputedStyle(el);
+                    const l1 = lum(rgb(cs.color)), l2 = lum(rgb(cs.backgroundColor));
+                    out.push({ theme, sel, fg: cs.color, bg: cs.backgroundColor,
+                               ratio: (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05) });
+                  }
+                }
+                document.documentElement.dataset.theme = orig;
+                return out;
+            }""")
+            for c in contrasts:
+                if c["ratio"] < 4.5:
+                    errors.append(f"{c['theme']} {c['sel']} contrast is {c['ratio']:.2f}:1 ({c['fg']} on {c['bg']})")
             page.click('#tabs [data-tab="thumbs"]')
             page.wait_for_selector('#thumbs .thumb[data-page="2"] canvas', timeout=20_000)
             dims = page.evaluate("""() => [1, 2].map((n) => {
