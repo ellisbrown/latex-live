@@ -59,6 +59,7 @@ def note_definition_checks():
     want = {r"\newcommand{\aa}[1]{A}": "aa", r"\renewcommand*{\ab}[1]{A}": "ab", r"\providecommand\ac[1]{A}": "ac",
             r"\newcommand { \ad } [1] {A}": "ad", r"\DeclareRobustCommand{\ae}[1]{A}": "ae", r"\def\af#1{A}": "af",
             r"\long\def\ag#1{A}": "ag", r"\gdef\ah#1{A}": "ah", r"\protected\def \ai#1{A}": "ai",
+            r"\def\an #1{A}": "an",
             r"\NewDocumentCommand{\aj}{m}{A}": "aj", r"\RenewDocumentCommand\ak{ +m }{A}": "ak",
             r"\ProvideDocumentCommand{\al}{m}{A}": "al", r"\DeclareDocumentCommand{\am}{+m}{A}": "am"}
     for text, name in want.items():

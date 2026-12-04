@@ -14,7 +14,7 @@ import time
 from . import config
 from .files import build_folder, copy_output, create_output, job_file, mtime, pdf_path, read_capped, too_big, within
 from .git import POLL_TIMEOUT, SHA_RE, commit_sha, git_text, pushed_commit, ref_stamp, run_git
-from .latex import first_error, source_tree
+from .latex import first_error, source_tree, strip_comments
 from .tools import container_argv, failure, image_pulled, run_tool, tex_argv
 
 
@@ -182,7 +182,7 @@ def input_loop(folder, doc):
             return [os.path.relpath(p, folder) for p, _ in chain[chain.index((path, base)):] + [(path, base)]]
         if (path, base) in done:
             return None
-        text = re.sub(r"(?<!\\)%.*", "", read_capped(path) or "")
+        text = strip_comments(read_capped(path) or "")
         for m in INCLUDE_RE.finditer(text):
             if m.group(1) is not None:  # (\input, \include, \subfile: from base; a \subfile's own from its folder)
                 found = name(base, m.group(1))

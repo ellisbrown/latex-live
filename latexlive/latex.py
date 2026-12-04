@@ -106,14 +106,24 @@ def find_bib_entry(paper_root, key):
     return None
 
 
+def escaped(text, i):
+    """Whether text[i] is escaped by an odd run of immediately preceding backslashes."""
+    k = i
+    while k > 0 and text[k - 1] == "\\":
+        k -= 1
+    return (i - k) % 2 == 1
+
+
 def brace_group(text, i):
     """The balanced {...} group starting at text[i] == "{": (content, index after it)."""
-    depth = 0
-    for j in range(i, len(text)):
-        if text[j - 1] != "\\":
-            depth += {"{": 1, "}": -1}.get(text[j], 0)
-        if depth == 0:
-            return text[i + 1:j], j + 1
+    if i >= len(text) or text[i] != "{":
+        return "", i + 1 if i < len(text) else len(text)
+    depth = 1
+    for j in range(i + 1, len(text)):
+        if text[j] in "{}" and not escaped(text, j):
+            depth += 1 if text[j] == "{" else -1
+            if depth == 0:
+                return text[i + 1:j], j + 1
     return "", len(text)
 
 
@@ -207,7 +217,7 @@ def project_macros(paper_root, fls):
         done.add(path)
         try:
             with open(path, errors="replace") as f:
-                text = re.sub(r"(?<!\\)%.*\n?[ \t]*", "", f.read())  # (a comment also eats the line break)
+                text = re.sub(r"((?<!\\)(?:\\\\)*)%.*\n?[ \t]*", r"\1", f.read())  # (a comment also eats the line break)
         except OSError:
             return
         pos = 0
@@ -258,11 +268,19 @@ def tex_to_text(tex, macros, depth=0, typeset=False):
     return re.sub(r"\\(?:([a-zA-Z@]+)\s*|(.))", macro, tex, flags=re.S).replace("{", "").replace("}", "")
 
 
+COMMENT_RE = re.compile(r"((?<!\\)(?:\\\\)*)%.*")  # (a % after an even run of \ starts a comment, e.g. \\%)
+
+
+def strip_comments(raw):
+    """raw with TeX comments removed (keeping line numbers and any \\\\ before %)."""
+    return COMMENT_RE.sub(r"\1", raw)
+
+
 def read_tex(path):
     """File text with comments blanked (line numbers kept)."""
     try:
         with open(path, errors="replace") as f:
-            return re.sub(r"(?<!\\)%.*", "", f.read())
+            return strip_comments(f.read())
     except OSError:
         return ""
 
@@ -271,9 +289,11 @@ def blank_comments(raw):
     """raw with its comments blanked, at the same length (indexes carry over). A line that is all
     comment keeps a \x7f: it doesn't end a paragraph in TeX."""
     def blank(m):
-        whole = not raw[raw.rfind("\n", 0, m.start()) + 1:m.start()].strip()
-        return ("\x7f" if whole else " ") + " " * (len(m.group()) - 1)
-    return re.sub(r"(?<!\\)%.*", blank, raw)
+        prefix = m.group(1)
+        start = m.start() + len(prefix)
+        whole = not raw[raw.rfind("\n", 0, start) + 1:start].strip()
+        return prefix + ("\x7f" if whole else " ") + " " * (len(m.group()) - len(prefix) - 1)
+    return COMMENT_RE.sub(blank, raw)
 
 
 IF_RE = re.compile(r"\\newif\s*\\if[a-zA-Z@]*|\\ifthenelse\b|\\(if[a-zA-Z@]*|fi)(?![a-zA-Z@])")

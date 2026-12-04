@@ -320,7 +320,7 @@ function markRail() {
 function countWords(text) {
   const begin = text.indexOf("\\begin{document}"), from = begin < 0 ? 0 : begin + 16, end = text.indexOf("\\end{document}", from);
   const body = text.slice(from, end < 0 ? undefined : end)
-    .replace(/(?<!\\)%.*$/gm, " ")
+    .replace(/((?<!\\)(?:\\\\)*)%.*$/gm, "$1 ")
     .replace(/\\(?:[a-z]*cite[a-z]*|[a-z]*ref|label|includegraphics|input|include|usepackage|bibliography(?:style)?)\*?(?:\[[^\]]*\])*\{[^{}]*\}/gi, " ")
     .replace(/\\[a-zA-Z]+\*?/g, " ");
   return body.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu)?.length || 0;
