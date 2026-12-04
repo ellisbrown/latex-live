@@ -1604,7 +1604,7 @@ def note_display_checks():
         if found.get("be", {}).get("text") != long or found.get("cy", {}).get("plain") != "50%":
             fail(f"a long note's text is cut, or a plain one's source misread: {found}")
         colors = {a["macro"]: a.get("color") for a in notes.note_authors(tmp, "main.pdf")}
-        if colors != {"ad": "#00ff80", "be": "#84e48e", "cy": None, "dz": "#14961e", "ey": "#ff0000", "fx": "#0a0b0c",
+        if colors != {"ad": "#00b1a0", "be": "#84e48e", "cy": None, "dz": "#14961e", "ey": "#ff0000", "fx": "#0a0b0c",
                       "gt": "#ee8a9e", "hx": "#4682b4"}:
             fail(f"the note macros' colors are {colors}, not those their definitions set")
         # margin_notes skips notes inside nested \iffalse ... \iftrue ... \fi ... \fi
@@ -1621,8 +1621,9 @@ def note_display_checks():
         if m_texts != ["shown note"]:
             fail(f"margin_notes leaked a note inside nested \\iffalse: {m_texts}")
     for model, spec, want in (("rgb", "0.1,0.5,0.2", "#1a8033"), ("RGB", "255,0,10", "#ff000a"), ("HTML", "00A0B0", "#00a0b0"),
-                              ("gray", "0.5", "#808080"), ("cmyk", "1,0,1,0", "#00ff00"), ("", "teal", "#008080"),
-                              ("", "NavyBlue", "#0f75ff"), ("", "Crimson", "#dc143c"), ("", "SteelBlue", "#4682b4"),
+                              ("gray", "0.5", "#808080"), ("cmyk", "1,0,1,0", "#00ab4f"), ("", "teal", "#008080"),
+                              ("", "Cyan", "#00b9f2"), ("", "ForestGreen", "#129f57"),
+                              ("", "NavyBlue", "#086fbd"), ("", "Crimson", "#dc143c"), ("", "SteelBlue", "#4682b4"),
                               ("", "blue!60!black", "#000099"), ("", "red!50", "#ff8080"),
                               ("", "-red", None), ("", "nosuch", None), ("rgb", "2,0,0", None), ("rgb", "1,0", None),
                               ("HTML", "zz", None), ("hsb", "1,1,1", None), ("", "red!x", None), ("", "red!nan", None),

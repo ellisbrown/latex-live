@@ -487,22 +487,39 @@ def note_colors(paper_root, pdf_name, macros):
     return found
 
 
-# xcolor's base colors, dvipsnames (from their CMYK, as xcolor turns it into RGB), and additional svgnames
+def cmyk_to_rgb(c, m, y, k):
+    """DeviceCMYK to sRGB [0..1] using PDF.js's DeviceCmykCS polynomial so CSS note colors match the PDF."""
+    r = (255 + c * (-4.387332384609988 * c + 54.48615194189176 * m + 18.82290502165302 * y + 212.25662451639585 * k - 285.2331026137004)
+         + m * (1.7149763477362134 * m - 5.6096736904047315 * y - 17.873870861415444 * k - 5.497006427196366)
+         + y * (-2.5217340131683033 * y - 21.248923337353073 * k + 17.5119270841813)
+         + k * (-21.86122147463605 * k - 189.48180835922747))
+    g = (255 + c * (8.841041422036149 * c + 60.118027045597366 * m + 6.871425592049007 * y + 31.159100130055922 * k - 79.2970844816548)
+         + m * (-15.310361306967817 * m + 17.575251261109482 * y + 131.35250912493976 * k - 190.9453302588951)
+         + y * (4.444339102852739 * y + 9.8632861493405 * k - 24.86741582555878)
+         + k * (-20.737325471181034 * k - 187.80453709719578))
+    b = (255 + c * (0.8842522430003296 * c + 8.078677503112928 * m + 30.89978309703729 * y - 0.23883238689178934 * k - 14.183576799673286)
+         + m * (10.49593273432072 * m + 63.02378494754052 * y + 50.606957656360734 * k - 112.23884253719248)
+         + y * (0.03296041114873217 * y + 115.60384449646641 * k - 193.58209356861505)
+         + k * (-22.33816807309886 * k - 180.12613974708367))
+    return [max(0.0, min(1.0, v / 255.0)) for v in (r, g, b)]
+
+
+# xcolor's base colors, dvipsnames (from their CMYK via cmyk_to_rgb, matching PDF.js), and additional svgnames
 # not already named by dvipsnames, for css_color.
 XCOLOR_NAMES = dict(pair.split(":") for pair in """
 red:ff0000 green:00ff00 blue:0000ff brown:bf8040 lime:bfff00 orange:ff8000 pink:ffbfbf purple:bf0040
-teal:008080 violet:800080 cyan:00ffff magenta:ff00ff yellow:ffff00 olive:808000 black:000000 darkgray:404040
-gray:808080 lightgray:bfbfbf white:ffffff GreenYellow:d9ff4f Yellow:ffff00 Goldenrod:ffe629 Dandelion:ffb529
-Apricot:ffad7a Peach:ff804d Melon:ff8a80 YellowOrange:ff9400 Orange:ff6321 BurntOrange:ff7d00
-Bittersweet:c20300 RedOrange:ff3b21 Mahogany:a60000 Maroon:ad0000 BrickRed:b80000 Red:ff0000 OrangeRed:ff0080
-RubineRed:ff00de WildStrawberry:ff0a9c Salmon:ff789e CarnationPink:ff5eff Magenta:ff00ff VioletRed:ff30ff
-Rhodamine:ff2eff Mulberry:a314fa RedViolet:9600a8 Fuchsia:7303eb Lavender:ff85ff Thistle:e069ff Orchid:ad5cff
-DarkOrchid:9933cc Purple:8c24ff Plum:8000ff Violet:361fff RoyalPurple:4019ff BlueViolet:190df5
-Periwinkle:6e73ff CadetBlue:616ec4 CornflowerBlue:59deff MidnightBlue:007091 NavyBlue:0f75ff RoyalBlue:0080ff
-Blue:0000ff Cerulean:0fe3ff Cyan:00ffff ProcessBlue:0affff SkyBlue:61ffe0 Turquoise:26ffcc TealBlue:1ffaa3
-Aquamarine:2effb2 BlueGreen:26ffab Emerald:00ff80 JungleGreen:03ff7a SeaGreen:4fff80 Green:00ff00
-ForestGreen:00e000 PineGreen:00bf29 LimeGreen:80ff00 YellowGreen:8fff42 SpringGreen:bdff3d OliveGreen:009900
-RawSienna:8c0000 Sepia:4d0000 Brown:660000 Tan:db9470 Gray:808080 Black:000000 White:ffffff
+teal:008080 violet:800080 cyan:00b9f2 magenta:fb3199 yellow:ffeb3d olive:808000 black:000000 darkgray:404040
+gray:808080 lightgray:bfbfbf white:ffffff GreenYellow:e1e57b Yellow:ffeb3d Goldenrod:ffdb57 Dandelion:ffb94c
+Apricot:ffb882 Peach:ff9358 Melon:ff9d7b YellowOrange:ff9f2b Orange:ff7c37 BurntOrange:ff8e27
+Bittersweet:d04c17 RedOrange:ff5c31 Mahogany:b4321e Maroon:ba3132 BrickRed:c43119 Red:ff2e17 OrangeRed:ff2e58
+RubineRed:fd3088 WildStrawberry:ff3769 Salmon:ff908a CarnationPink:fc81bc Magenta:fb3199 VioletRed:fc5aab
+Rhodamine:fc58aa Mulberry:a83e9e RedViolet:a82c72 Fuchsia:833794 Lavender:fda0cc Thistle:de84bf Orchid:ac72b9
+DarkOrchid:9e508f Purple:8f45a3 Plum:872996 Violet:3d3c9f RoyalPurple:48399e BlueViolet:2d3497
+Periwinkle:6a7abf CadetBlue:63729d CornflowerBlue:48bbe8 MidnightBlue:006896 NavyBlue:086fbd RoyalBlue:0073c0
+Blue:102694 Cerulean:00ade7 Cyan:00b9f2 ProcessBlue:00bbf2 SkyBlue:50cfe2 Turquoise:10bed2 TealBlue:11b8b8
+Aquamarine:1cbfc1 BlueGreen:14bcbc Emerald:00b1a0 JungleGreen:00b19d SeaGreen:47c4a0 Green:00ab4f
+ForestGreen:129f57 PineGreen:058d74 LimeGreen:88c946 YellowGreen:92d074 SpringGreen:c4dc6e OliveGreen:3f7e31
+RawSienna:9e3c0e Sepia:5d1601 Brown:772206 Tan:e19d75 Gray:9b9c9f Black:2c2e35 White:ffffff
 Crimson:dc143c DarkBlue:00008b SteelBlue:4682b4 DarkGreen:006400 DarkRed:8b0000 DarkOrange:ff8c00
 DodgerBlue:1e90ff MediumBlue:0000cd FireBrick:b22222 Indigo:4b0082 SlateBlue:6a5acd DeepPink:ff1493
 Chocolate:d2691e Sienna:a0522d Gold:ffd700 Coral:ff7f50 Tomato:ff6347 DarkCyan:008b8b DarkMagenta:8b008b
@@ -546,7 +563,7 @@ def css_color(model, spec, defined=None, depth=0, seen=frozenset()):
             if not all(0 <= x <= (255 if model == "RGB" else 1) for x in v):  # (also not nan)
                 return None
             rgb = {"rgb": v, "RGB": [x / 255 for x in v], "gray": v * 3, "cmy": [1 - x for x in v],
-                   "cmyk": [1 - min(1, x + v[-1]) for x in v[:3]] if len(v) == 4 else None}.get(model)
+                   "cmyk": cmyk_to_rgb(*v) if len(v) == 4 else None}.get(model)
         else:
             parts = spec.replace(" ", "").split("!")
             if len(parts) > 9:  # (a mix of five colors at most: each may be the paper's own, a mix too)
