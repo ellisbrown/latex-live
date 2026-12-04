@@ -1089,6 +1089,16 @@ def arxiv_strip_checks():
     closed = arxiv.strip_source("a\n\\begin{comment}\ngone\n\\end{comment}\nb\n")[0]
     if own != "a\n\\begin{comment}\nshown\n\\end{comment}\n" or closed != "a\nb\n":
         fail(f"comment environments in the arXiv package: the sources' own {own!r}, the comment package's {closed!r}")
+    # todonotes: bare \todo, \todo{m}, braced brackets in options, and \missingfigure lose their text while \verb and wrapper defs stay.
+    todo_src = ("\\newcommand{\\ab}[1]{\\todo[color=blue]{AB: #1}}\n"
+                "Hi \\todo{secret note}, \\todo{m}, \\todo[caption={Draft [v2]}]{private text}, "
+                "\\missingfigure[figwidth=6cm]{missing}, \\verb|\\todo{kept}| and \\ab{wrapped}.\n")
+    todo_want = ("\\newcommand{\\ab}[1]{\\todo[color=blue]{AB: #1}}\n"
+                 "Hi \\todo{}, \\todo{}, \\todo[caption={Draft [v2]}]{}, "
+                 "\\missingfigure[figwidth=6cm]{}, \\verb|\\todo{kept}| and \\ab{}.\n")
+    todo_out, todo_counts = arxiv.strip_source(todo_src, {"ab": "AB"}, todonotes=True)
+    if todo_out != todo_want or todo_counts != {"notes": 5}:
+        fail(f"todonotes stripping in arXiv package: {todo_out!r}, {dict(todo_counts)}")
     with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp:
         pdf = b"%%PDF-1.5\n1 0 obj << /CreationDate (D:%s) >> endobj\ntrailer << /ID [<%s> <%s>] >>\n"
         put_bytes(os.path.join(tmp, "a.pdf"), pdf % (b"20261107120000Z", b"ab" * 16, b"cd" * 16))
@@ -1651,8 +1661,13 @@ def failed_answer_checks():
     """A request whose handler fails before it answers gets a 500 with a message (BaseHandler.answer_failure), which
     the viewer shows, rather than a connection closed without an answer, which the hub and the viewer take for a
     preview they can't reach; one that fails after its answer began gets nothing more."""
+    import email
     import socket
     from latexlive import web
+    for raw_hdr in ("Transfer-Encoding: chunked\r\n\r\n", "Transfer-Encoding: \r\nTransfer-Encoding: chunked\r\n\r\n"):
+        chunked = email.message_from_string(raw_hdr)
+        if web.content_length(chunked, 1000) != (None, 411):
+            fail(f"content_length did not refuse Transfer-Encoding with 411: {web.content_length(chunked, 1000)}")
 
     class Failing(web.BaseHandler):
         def do_GET(self):

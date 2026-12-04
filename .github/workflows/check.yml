@@ -35,14 +35,14 @@ jobs:
 
   full:
     # The TeX image: Debian's TeX Live 2024, with TeX Live's latexdiff 1.3.4 (an older one writes in the read-only
-    # paper) and latex-extra (todonotes, for the note styles' checks), built here and cached until this file changes. On
-    # the host: TeX Live's latexmk 4.88 (Ubuntu's has no hooks for latexmkrc), poppler, Playwright's Chromium, and the
-    # image's pdflatex and kpsewhich for checks that run them.
+    # paper) and pinned todonotes 1.1.7 (for the note styles' checks, without all of texlive-latex-extra), built here
+    # and cached until this file changes. On the host: TeX Live's latexmk 4.88 (Ubuntu's has no hooks for latexmkrc),
+    # poppler, Playwright's Chromium, and the image's pdflatex and kpsewhich for checks that run them.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       LATEX_LIVE_IMAGE: localhost/latex-live-ci-tex
-      TEX_PACKAGES: texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-plain-generic texlive-pictures texlive-bibtex-extra biber libalgorithm-diff-perl lmodern
+      TEX_PACKAGES: texlive-latex-base texlive-latex-recommended texlive-plain-generic texlive-pictures texlive-bibtex-extra biber libalgorithm-diff-perl lmodern
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -64,6 +64,9 @@ jobs:
           FROM docker.io/library/debian:trixie-slim
           RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $TEX_PACKAGES && rm -rf /var/lib/apt/lists/*
           ADD --chmod=755 https://raw.githubusercontent.com/ftilmann/latexdiff/a69a053feddbf6bbd2747e351e440be05d415ddc/latexdiff /usr/local/bin/latexdiff
+          ADD https://raw.githubusercontent.com/henrikmidtiby/todonotes/4605e00eedd635eded01c1592a67d538b334ed26/todonotes.dtx /tmp/todonotes/todonotes.dtx
+          ADD https://raw.githubusercontent.com/henrikmidtiby/todonotes/4605e00eedd635eded01c1592a67d538b334ed26/todonotes.ins /tmp/todonotes/todonotes.ins
+          RUN cd /tmp/todonotes && latex -interaction=batchmode todonotes.ins && install -Dm644 todonotes.sty /usr/local/share/texmf/tex/latex/todonotes/todonotes.sty && rm -rf /tmp/todonotes && mktexlsr /usr/local/share/texmf
           EOF
           podman save -o ~/tex-image.tar "$LATEX_LIVE_IMAGE"
       - name: Host tools, and Playwright's Chromium

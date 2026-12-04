@@ -246,5 +246,13 @@ def restore_checks(repo, root, state):
     result = file_actions.restore_request(server, {"rev": shas["start"], "path": "sections/intro.tex"}, ed)
     if result[:1] != (200,) or read_text(os.path.join(root, "sections", "intro.tex")) != "In a folder.\n":
         fail(f"restoring sections/intro.tex, whose folder is gone too: {result}")
-    ok("restore: over the file the editor opens (at the version given), or a source of the document past 4 MB, a removed file made again, listed and committed as"
-       " its restorer's, never over another file, sources only; a coauthor only from commits the branch builds on")
+    # Restore can also recover a working-tree file corrupted with non-UTF-8 bytes back to a valid UTF-8 commit.
+    with open(sec, "wb") as f:
+        f.write(b"\xff\xfe corrupted bytes\n")
+    want(file_actions.restore_request(server, {"rev": shas["start"], "path": "sec.tex"}, ed), 200,
+         "restoring sec.tex over corrupted non-UTF-8 bytes")
+    if read_text(sec) != "Section one.\n":
+        fail(f"sec.tex after restoring over non-UTF-8 bytes: {read_text(sec)!r}")
+    ok("restore: over the file the editor opens (at the version given), or a source of the document past 4 MB or corrupted"
+       " non-UTF-8 bytes, a removed file made again, listed and committed as its restorer's, never over another file,"
+       " sources only; a coauthor only from commits the branch builds on")

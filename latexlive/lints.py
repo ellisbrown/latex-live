@@ -8,7 +8,7 @@ import re
 
 from . import config
 from .document import GRAPHIC_EXTS, floats, include_sites, layout
-from .files import fls_file, in_paper, job_file, project_tex_files, read_capped, shown_synctex
+from .files import aux_tree, fls_file, in_paper, job_file, project_tex_files, read_capped, shown_synctex
 from .git import run_git
 from .latex import bib_entries, parsed_file, project_macros, read_tex, tex_to_text
 from .notes import blank_notes, declared_notes, note_kinds
@@ -126,8 +126,10 @@ def bib_consistency(paper_root, pdf_name):
     aux, blg = read_capped(job_file(paper_root, pdf_name, ".aux")), read_capped(job_file(paper_root, pdf_name, ".blg"))
     if aux is None or blg is None:
         return [], []
-    cited = {k.strip() for group in re.findall(r"\\citation\{([^}]*)\}", aux) for k in group.split(",")}
-    bibs = re.findall(r"^Database file #\d+: (.+)$", blg, re.M)
+    auxes = aux_tree(aux, os.path.join(paper_root, config.BUILD))
+    cited = {k.strip() for group in re.findall(r"\\citation\{([^}]*)\}", auxes) for k in group.split(",")}
+    cited |= {k.strip() for k in re.findall(r"\\abx@aux@cite\{[^}]*\}\{([^}]*)\}", auxes)}
+    bibs = re.findall(r"^Database file #\d+: (.+)$", blg, re.M) + re.findall(r"Found BibTeX data source '([^']+)'", blg)
     entries = []
     for bib in list(dict.fromkeys(bibs))[:100]:
         path = os.path.normpath(os.path.join(paper_root, bib.strip()))

@@ -24,7 +24,7 @@ import traceback
 from . import config
 from .files import aux_tree, build_folder, create_output, fls_file, open_output, pdf_path, project_tex_files, read_build, read_capped
 from .latex import RERUN_RE
-from .notes import declared_notes, direct_notes, note_records, shown_tex, source_digests
+from .notes import declared_notes, direct_notes, note_records, notes, shown_notes, shown_tex, source_digests
 from .shared_watch import shared_deps, shared_inputs, shared_missing
 from .timing import note
 from .tools import LIVE_SPAWN, SPAWNS, container_argv, image_pulled, run_tool, run_tracked, stop_containers
@@ -303,8 +303,15 @@ def shared_publish(server, job, records, sources):
         shutil.copyfileobj(src, f)
     os.replace(tmp, dest)
     st = os.stat(dest)
+    prev_visible = set((server.shared.get("shown") or {}).get("visible") or ())
     server.shared["published"] = {"mtime": st.st_mtime_ns, "size": st.st_size}
-    server.shared["shown"] = {"published": server.shared["published"], "records": records, "sources": sources}
+    shown = {"published": server.shared["published"], "records": records, "sources": sources, "visible": prev_visible}
+    server.shared["shown"] = shown
+    if sources is not None:
+        shown["visible"] = {
+            (n.get("file"), n.get("macro"), " ".join((n.get("tex") or "").replace("\x7f", " ").split()))
+            for n in shown_notes(server, server.default_pdf, notes(server.paper_root, server.default_pdf))
+        }
 
 
 def shared_notes_free(server, job, doc, files):

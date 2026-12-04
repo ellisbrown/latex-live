@@ -100,11 +100,12 @@ def write_source(path, old, new):
     data = new.encode("utf-8")
     if len(data) > EDITABLE_SIZE:
         raise SourceTooBig()
+    expected = old if isinstance(old, bytes) else old.encode("utf-8")
     folder = source_folder(path)
     try:
-        with open_source(path, folder) as f:
+        with open_source(path, folder, limit=max(EDITABLE_SIZE, len(expected))) as f:
             mode = stat.S_IMODE(os.fstat(f.fileno()).st_mode)
-            if f.read().decode("utf-8") != old:
+            if f.read() != expected:
                 raise SourceChanged()
         name, tmp = os.path.basename(path), f"{os.path.basename(path)}.latex-live-{os.getpid()}"
         with contextlib.suppress(FileNotFoundError):

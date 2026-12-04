@@ -13,8 +13,8 @@ import unicodedata
 from . import config
 from .commits import charge, commit_others, paused, remember_write, source_budget, updating
 from .files import fls_file, project_tex_files, within
-from .latex import blank_comments, brace_group, escaped, read_tex
-from .notes import declared_notes, escape_note, note_kinds
+from .latex import blank_comments, brace_group, escaped, false_blocks, read_tex
+from .notes import declared_notes, escape_note, note_kinds, notes, shown_notes, source_digests
 from .roles import at_least
 from .sources import EDITABLE_SIZE, NOTE_LOCK, SourceChanged, SourceTooBig, read_source, write_source, wrote
 from .synctex import inverse_search
@@ -265,10 +265,28 @@ def note_request(server, req, user):
                 if action == "add":
                     result = add_note(src, rel, raw, line, macro, kinds[macro], req, list(kinds), write)
                 else:
-                    result = change_note(src, rel, raw, line, macro, action, req, kinds, write)
+                    hidden_guard = None
+                    if coauthor and not at_least(user, "editor"):
+                        kept = (getattr(server, "shared", None) or {}).get("shown")
+                        if not kept:
+                            visible = set()
+                        elif kept.get("sources") == source_digests(root, pdf):
+                            visible = {
+                                (n.get("file"), n.get("macro"), " ".join((n.get("tex") or "").replace("\x7f", " ").split()))
+                                for n in shown_notes(server, pdf, notes(root, pdf))
+                            }
+                            kept["visible"] = set(visible)
+                        else:  # (stale build: fail closed to notes already shown by the last build or written via /note since)
+                            visible = set(kept.get("visible") or ())
+                        hidden_guard = (visible, rel)
+                    result = change_note(src, rel, raw, line, macro, action, req, kinds, write, hidden_guard=hidden_guard)
             except Refused as e:
                 return e.args
             if result[0] == 200:
+                if config.SHARED and (kept := (getattr(server, "shared", None) or {}).get("shown")) is not None \
+                        and action in ("add", "edit", "reply"):
+                    kept.setdefault("visible", set()).add((rel, result[1].get("macro", macro),
+                                                           " ".join(str(result[1].get("tex", "")).split())))
                 remember_write(server, user, rel, "notes")  # (to be committed as theirs: LATEX_LIVE_COMMIT)
                 wrote(server, user, rel)
         return result
@@ -315,16 +333,26 @@ def cut_note(raw, start, end):
     return new, new.find("\n", start - spaced) + 1 or len(new)
 
 
-def change_note(src, rel, raw, line, macro, action, req, kinds, write=write_source):
+def change_note(src, rel, raw, line, macro, action, req, kinds, write=write_source, hidden_guard=None):
     """Edit, resolve, reply to, or delete the \\<macro>{tex} use nearest line of raw (the text of src), with write (as
-    add_note); kinds is {note macro: author label}."""
+    add_note); kinds is {note macro: author label}. When hidden_guard is given (commenters in shared mode: (visible set
+    or None, rel)), notes inside \\iffalse blocks and (when the build's sources are current) notes absent from shown_notes
+    are treated as not found so hidden notes cannot be probed or modified."""
     text = re.sub(r"((?<!\\)(?:\\\\)*)%.*", lambda m: m.group(1) + " " * (len(m.group()) - len(m.group(1))), raw)  # (notes in comments don't count)
+    hidden = false_blocks(text) if hidden_guard is not None else ()
+    visible = hidden_guard[0] if hidden_guard is not None else None
     want = " ".join(str(req["tex"]).split())
     uses = []
     for m in re.finditer(r"\\(%s)\s*(?=\{)" % re.escape(macro), text):
         end = brace_group(text, m.end())[1]
-        if " ".join(text[m.end() + 1:end - 1].split()) == want:
-            uses.append((abs(text.count("\n", 0, m.start()) + 1 - line), m.start(), m.end(), end))
+        if any(s <= m.start() < e for s, e in hidden):
+            continue
+        norm = " ".join(text[m.end() + 1:end - 1].split())
+        if norm == want:
+            at_line = text.count("\n", 0, m.start()) + 1
+            if visible is not None and (rel, macro, norm) not in visible:
+                continue
+            uses.append((abs(at_line - line), m.start(), m.end(), end))
     if not uses:
         return 409, {"error": f"this note is no longer in {rel} as shown; wait for the rebuild and try again"}
     _, start, brace, end = min(uses)  # the one nearest its line (lines move as the file is edited)

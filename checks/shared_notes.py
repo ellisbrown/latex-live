@@ -41,6 +41,13 @@ def note_checks(sh):
                          "a user whose note macro the paper lacks"))
     if "tk" not in refused or "defined" not in refused:
         fail(f"a user whose note macro the paper lacks is not told so: {refused[:300]}")
+    # A commenter cannot resolve or probe notes hidden behind \iffalse or a disabled switch (409, same as absent).
+    hidden_if = line_of(text, "Quagga private draft note")
+    hidden_sw = line_of(text, "\\ifnum0=1 \\eb{why?}")
+    for ln, body_text, label in ((hidden_if, "Quagga private draft note", "in \\iffalse"),
+                                 (hidden_sw, "why?", "behind \\ifnum0=1")):
+        expect(note(sh, "cm", {"action": "resolve", "source": "body.tex", "line": ln, "macro": "eb", "tex": body_text,
+                               "who": "cm", "text": "Probe"}), 409, f"a commenter resolving a hidden note {label}")
     if read_text(path) != text:
         fail("a refused note action changed body.tex")
     ok("notes: a viewer, the owner's note, LaTeX from a commenter, the protected marker and a missing macro are refused")
@@ -81,6 +88,11 @@ def note_checks(sh):
     note_ok(sh, "ed", {"action": "edit", **eds, "latex": "ED note \\emph{one}"}, "the editor writing LaTeX into their own note")
     wait_commit(sh, "ed", ("body.tex",), "the editor's note edit")
     note_ok(sh, "cm", {"action": "edit", **cms, "text": "CM note edited"}, "a commenter editing their own note")
+    # Even while body.tex is stale after cm's own edit, a hidden note behind \ifnum0=1 stays unreachable (409).
+    stale_sw = line_of(read_text(path), "\\ifnum0=1 \\eb{why?}")
+    expect(note(sh, "cm", {"action": "resolve", "source": "body.tex", "line": stale_sw, "macro": "eb", "tex": "why?",
+                           "who": "cm", "text": "Stale probe"}), 409,
+           "a commenter resolving a hidden note while the build is stale")
     reply = note_ok(sh, "cm", {"action": "reply", **eds, "tex": "ED note \\emph{one}", "who": "ed", "text": "CM reply"},
                     "a commenter replying (naming someone else as who)")
     note_ok(sh, "cm", {"action": "resolve", **owners, "who": "ed", "text": "Done by CM"}, "a commenter resolving the owner's note")
