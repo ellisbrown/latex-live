@@ -120,6 +120,7 @@ import time
 import traceback
 
 MAX_AGE = 600  # (s: a waiting standby is replaced after this long, so that its dates are at most this old)
+IDLE_AGE = 3600  # (s: stop replacing a standby once no build pass has run for this long; the next build warms a new one)
 DEADLINE = 3600  # (s: a standby's container stops after this long, whatever happens to its keeper)
 READY_WAIT = 60  # (s: how long a pass waits for a standby still reading its preamble)
 RETRY = 60  # (s: after a standby could not start, how long until the next try)
@@ -574,9 +575,10 @@ def refuse(records, key, done):
                      + (f" (trying again in {RETRY} s)" if until else " (until a file it reads changes)"))
 
 
-def start_standby(p, records, key, lines, line):
+def start_standby(p, records, key, lines, line, active=None):
     """Start a standby for passes like p (key: its key; lines and line: the preamble and L), unless one of
-    that key waits already or the key is refused. Returns it, or None."""
+    that key waits already or the key is refused. active: timestamp of the last real build pass (carried across
+    stale replacements so idle standbys retire after IDLE_AGE). Returns it, or None."""
     if records.find("refused", key) or owner_stopping(p.build, p.owner):
         return None
     for sb in standbys(p):
@@ -596,10 +598,11 @@ def start_standby(p, records, key, lines, line):
     env = {"TEXINPUTS": f"{p.out}:{texinputs or ''}", "LATEX_LIVE_STANDBY_LABEL": label_of(p.cwd, p.build, p.job),
            "LATEX_LIVE_RUN": os.path.basename(folder), "LATEX_LIVE_TIMEOUT": str(DEADLINE)}
     argv = [f"-output-directory={out}" if OUTDIR_RE.fullmatch(a) else a for a in p.argv]
+    now = time.time()
     write_json(os.path.join(folder, "standby.json"), {
         "key": key, "job": p.job, "root": p.root, "line": line, "build": p.build, "out": p.out, "argv": [*p.exec, *argv],
-        "env": env, "pass": p.argv, "owner": p.owner, "owner_start": process_start(p.owner), "created": time.time(),
-        "host": not p.exec})
+        "env": env, "pass": p.argv, "owner": p.owner, "owner_start": process_start(p.owner), "created": now,
+        "active": now if active is None else active, "host": not p.exec})
     if owner_stopping(p.build, p.owner):  # (live.py began to stop meanwhile, perhaps after it listed the standbys)
         remove(folder)
         return None
@@ -657,39 +660,57 @@ def snapshot(build, job, out=None):
             continue
         seen.add(real)
         dirs[:] = [d for d in dirs if not d.startswith(".") and os.path.normpath(os.path.join(rel, d)) != build]
-        names = sorted(os.listdir(folder))
+        names = names_in(rel, out, job, build)
         count += len(names)
         if count > WATCH_LIMIT:
             return None
         snap[rel] = [os.stat(folder).st_mtime_ns, names]
     for rel in [*([build] if out != build else []), out, *(os.path.join(out, d) for d in written_folders(out, job))]:
         try:
-            snap[rel] = [os.stat(rel).st_mtime_ns, names_in(rel, out, job)]
+            snap[rel] = [os.stat(rel).st_mtime_ns, names_in(rel, out, job, build)]
         except OSError:
             pass
     return snap
 
 
 TEMP_NAME_RE = re.compile(r"\.tmp$|^pdflatex\d+\.fls$")  # (files that appear for a moment: pdflatex's recorder file, renamed at its end)
+OWN_BUILD_DIRS = frozenset({"standby", "clean", "clean-early", "shown", "export", "review", "arxiv", "head", "push", "diff"})
+OWN_BUILD_SUFFIXES = ("-clean.pdf", "-export.pdf", "-review.pdf", "-annotated.pdf", "-diff.pdf",
+                      "-head.pdf", "-head-clean.pdf", "-push.pdf", "-push-clean.pdf", "-arxiv.tar.gz")
 
 
-def names_in(folder, out, job):
-    """The names in a folder; in B (out), but temporary files, the standbys' folder and the job's files that TeX
-    doesn't read (NOT_READ: one read all the same puts the pass in doubt)."""
-    if folder != out and not folder.startswith(out + os.sep):
-        return sorted(n for n in os.listdir(folder) if not TEMP_NAME_RE.search(n))
-    return sorted(n for n in os.listdir(folder) if not TEMP_NAME_RE.search(n) and not (folder == out and n == "standby")
-                  and not (n.startswith(job + ".") and n.endswith(NOT_READ)))
+def own_in_build(name, job):
+    """Whether name is a folder or artifact that latex-live itself creates directly inside R (build/), so that
+    a sibling build or download does not invalidate a waiting standby."""
+    if name in OWN_BUILD_DIRS or name == "latex-live-doc":
+        return True
+    doc = job[:-5] if job.endswith("-live") else job[:-6] if job.endswith("-clean") else None
+    if doc is None:
+        return False
+    return (name.startswith(doc + "-") and name.endswith(OWN_BUILD_SUFFIXES)) or (
+        name.startswith(f"{doc}-live.") and name.endswith(NOT_READ))
 
 
-def new_name(snap, out, job):
+def names_in(folder, out, job, build=None):
+    """The names in a folder; in R (build) and B (out), leaving out temporary files, latex-live's own folders
+    and artifacts in R, and the job's files that TeX doesn't read (NOT_READ: one read all the same puts the
+    pass in doubt)."""
+    build = build if build is not None else (os.path.dirname(out) if os.path.basename(out) == "clean" else out)
+    in_out = folder == out or folder.startswith(out + os.sep)
+    return sorted(n for n in os.listdir(folder) if not TEMP_NAME_RE.search(n)
+                  and not (folder == build and own_in_build(n, job))
+                  and not (in_out and n.startswith(job + ".") and n.endswith(NOT_READ))
+                  and not (folder == out and out != build and n == "pid"))
+
+
+def new_name(snap, out, job, build=None):
     """A name (folder/name) that has appeared in a snapshot's folders since it was taken, or None. (A name
     that went away can't make TeX find what it missed; what TeX read from it is checked by its stamp.)"""
     for folder, (mtime, names) in snap.items():
         try:
             if os.stat(folder).st_mtime_ns == mtime:
                 continue
-            added = set(names_in(folder, out, job)) - set(names)
+            added = set(names_in(folder, out, job, build)) - set(names)
         except OSError:
             continue
         if added:
@@ -748,8 +769,8 @@ def keep(folder):
         if (not owner or stale) and sb.claim("keeper"):
             stop_tex(proc, info)
             remove(folder)
-            if owner:
-                replace_standby(info)  # (a stale one's dates and \time would be off)
+            if owner and time.time() - info.get("active", info["created"]) <= IDLE_AGE:
+                replace_standby(info)  # (a stale one's dates and \time would be off; an idle one waits for the next build)
             return
     if stopping:
         remove(folder)
@@ -825,7 +846,7 @@ def replace_standby(info):
         records = Records(p)
         key = p.key(lines, line)
         tidy(p, records, key)
-        start_standby(p, records, key, lines, line)
+        start_standby(p, records, key, lines, line, active=info.get("active", info["created"]))
         records.save()
 
 
@@ -930,7 +951,7 @@ def before_release(p, sb, record):
         return "it is too old"
     if today(t0 / 1e9) != today():
         return "the date has changed since it started"
-    name = new_name(sb.keeper["snapshot"], p.out, p.job)
+    name = new_name(sb.keeper["snapshot"], p.out, p.job, p.build)
     if name:
         return f"{name} appeared after the standby started"
     for path, st in record["inputs"] if record else []:

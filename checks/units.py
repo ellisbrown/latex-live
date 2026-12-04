@@ -596,7 +596,8 @@ def open_request_checks():
 def standby_snapshot_checks():
     """The warm standby notices a name that appears in a folder the paper links to (latexlive/standby.snapshot and
     new_name, which look at the working directory: run in a process of their own), as TeX would find it
-    (\\IfFileExists of a file that was missing), and a link back up doesn't loop."""
+    (\\IfFileExists of a file that was missing), ignores latex-live's own sibling artifacts in build/ while still
+    noticing other files there, and retires an idle standby past IDLE_AGE instead of replacing it forever."""
     tmp = tempfile.mkdtemp(prefix="latex-live-check-")
     try:
         os.makedirs(os.path.join(tmp, "paper", "build"))
@@ -607,24 +608,57 @@ def standby_snapshot_checks():
                   f"sys.path.insert(0, {HERE!r})\n"
                   "from latexlive import standby\n"
                   "snap = standby.snapshot('build', 'main-live')\n"
-                  "before = None if snap is None else standby.new_name(snap, 'build', 'main-live')\n"
+                  "before = None if snap is None else standby.new_name(snap, 'build', 'main-live', 'build')\n"
                   "time.sleep(0.01)\n"
+                  "for d in ('clean', 'clean-early', 'shown', 'export'):\n"
+                  "    os.makedirs(os.path.join('build', d), exist_ok=True)\n"
+                  "for f in ('main-clean.pdf', 'main-export.pdf', 'main-review.pdf', 'latex-live-doc'):\n"
+                  "    open(os.path.join('build', f), 'w').close()\n"
+                  "own_live = standby.new_name(snap, 'build', 'main-live', 'build')\n"
+                  "open(os.path.join('build', 'figure.pdf'), 'w').close()\n"
+                  "extra_pdf = standby.new_name(snap, 'build', 'main-live', 'build')\n"
+                  "os.remove(os.path.join('build', 'figure.pdf'))\n"
                   "open(os.path.join('..', 'assets', 'optional.tex'), 'w').close()\n"
-                  "print(snap is not None, before, standby.new_name(snap, 'build', 'main-live') if snap else None)\n"
-                  "os.makedirs(os.path.join('build', 'clean'), exist_ok=True)\n"
+                  "linked = standby.new_name(snap, 'build', 'main-live', 'build')\n"
                   "clean = standby.snapshot('build', 'main-clean', os.path.join('build', 'clean'))\n"
                   "time.sleep(0.01)\n"
-                  "open(os.path.join('build', 'pdflatex4242.fls'), 'w').close()\n"
-                  "transient = standby.new_name(clean, os.path.join('build', 'clean'), 'main-clean')\n"
+                  "for f in ('pdflatex4242.fls', 'main-live.building', 'main-live.status.json'):\n"
+                  "    open(os.path.join('build', f), 'w').close()\n"
+                  "open(os.path.join('build', 'clean', 'pid'), 'w').close()\n"
+                  "transient = standby.new_name(clean, os.path.join('build', 'clean'), 'main-clean', 'build')\n"
                   "open(os.path.join('build', 'generated.tex'), 'w').close()\n"
-                  "print(transient, standby.new_name(clean, os.path.join('build', 'clean'), 'main-clean'))\n")
+                  "gen = standby.new_name(clean, os.path.join('build', 'clean'), 'main-clean', 'build')\n"
+                  "print(snap is not None, before, own_live, extra_pdf, linked, transient, gen)\n")
         r = subprocess.run([sys.executable, "-c", script], cwd=os.path.join(tmp, "paper"), capture_output=True, text=True, timeout=60)
-        if r.stdout.split() != ["True", "None", os.path.join("assets", "optional.tex"), "None", os.path.join("build", "generated.tex")]:
-            fail(f"a file added in a folder the paper links to went unnoticed by the warm standby's snapshot: {r.stdout}{r.stderr}")
+        want = ["True", "None", "None", os.path.join("build", "figure.pdf"), os.path.join("assets", "optional.tex"),
+                "None", os.path.join("build", "generated.tex")]
+        if r.stdout.split() != want:
+            fail(f"standby snapshot mismatch: {r.stdout}{r.stderr}")
+        # Idle ceiling: a standby past MAX_AGE is replaced while active, and retired once idle past IDLE_AGE.
+        from latexlive import standby
+        cwd = os.getcwd()
+        os.chdir(os.path.join(tmp, "paper"))
+        try:
+            for name, active_offset, expect_replace in (("active", -10, True), ("idle", -(standby.IDLE_AGE + 10), False)):
+                folder = os.path.join("build", "standby", f"main-live-{name}")
+                os.makedirs(os.path.join(folder, "out"), exist_ok=True)
+                now = time.time()
+                standby.write_json(os.path.join(folder, "standby.json"), {
+                    "key": "k", "job": "main-live", "root": "main.tex", "line": 2, "build": "build", "out": "build",
+                    "argv": [sys.executable, "-c", "import time; time.sleep(30)"], "env": {}, "pass": [],
+                    "owner": os.getpid(), "owner_start": standby.process_start(os.getpid()),
+                    "created": now - 700, "active": now + active_offset, "host": True})
+                replaced = []
+                with patched(standby, MAX_AGE=0, replace_standby=lambda info: replaced.append(info["active"])):
+                    standby.keep(folder)
+                if bool(replaced) != expect_replace:
+                    fail(f"idle standby ({name}) replace_standby={replaced}, expected {expect_replace}")
+        finally:
+            os.chdir(cwd)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    ok("the warm standby notices a file added in a folder the paper links to (and a link back up doesn't loop), and a"
-       " notes-free standby one added to build/ (but not pdflatex's passing recorder file)")
+    ok("the warm standby notices files added in linked folders and build/ (ignoring latex-live's own sibling artifacts),"
+       " and retires idle standbys past IDLE_AGE")
 
 
 def source_swap_checks():
