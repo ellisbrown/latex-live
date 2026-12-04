@@ -53,14 +53,15 @@ export let pageResult = null, cleanResult = null;
 export function renderPages() {
   const badge = $("pages");
   const main = pageResult, clean = cleanResult;
-  if (!main) return (badge.textContent = "");
   const shownResult = clean || main;
-  const of = main.limit ? ` / ${main.limit}` : "";
+  if (!shownResult) return (badge.textContent = "");
+  const of = shownResult.limit ? ` / ${shownResult.limit}` : "";
   badge.textContent = `${shownResult.value.toFixed(1)}${of} pp`; // (the notes-free length when there is one: what would be submitted)
   badge.className = shownResult.cls;
   const shownTag = (v) => (shownVariant === v ? " (as shown)" : "");
-  badge.title = (clean ? `Main text ${clean.value.toFixed(1)}${of} pp without the inline notes${shownTag("clean")}: ${clean.range}.\n` +
-                         `${main.value.toFixed(1)} pp with notes${shownTag("notes")}: ${main.range}.`
+  badge.title = (clean && main ? `Main text ${clean.value.toFixed(1)}${of} pp without the inline notes${shownTag("clean")}: ${clean.range}.\n` +
+                                 `${main.value.toFixed(1)} pp with notes${shownTag("notes")}: ${main.range}.`
+               : clean ? `Main text ${clean.value.toFixed(1)}${of} pp without the inline notes${shownTag("clean")}: ${clean.range}.`
                        : `Main text ${main.value.toFixed(1)}${of} pp: ${main.range}.`) +
                 "\nEnds at the references or at an unnumbered statement (AI use, ethics, reproducibility, impact, acknowledgments).";
   if (sideOpen("thumbs")) markThumbLimit();
@@ -116,11 +117,11 @@ export async function renderThumbs() {
       drawThumb(d, e.target).catch((err) => console.warn(err)); // (e.g. cancelled: a newer PDF replaced d meanwhile)
     }
   }, { root: panel, rootMargin: "300px" });
-  const ratio = first.view[3] / first.view[2];
+  const firstFrame = pageFrame(first);
   panel.replaceChildren();
   for (let n = 1; n <= d.numPages; n++) {
     const img = el("div", { className: "img" });
-    img.style.aspectRatio = `${1 / ratio}`;
+    img.style.aspectRatio = `${firstFrame.W / firstFrame.H}`;
     const thumb = el("div", { className: "thumb", title: `Page ${n}` }, img, el("div", { className: "label", textContent: labels?.[n - 1] ?? n }));
     thumb.dataset.page = n;
     thumb.onclick = () => goToPage(n);
@@ -132,11 +133,14 @@ export async function renderThumbs() {
 }
 async function drawThumb(d, thumb) {
   const page = await d.getPage(+thumb.dataset.page);
+  const frame = pageFrame(page);
+  const img = thumb.querySelector(".img");
+  img.style.aspectRatio = `${frame.W / frame.H}`; // (as shown: a turned page is wider)
   const width = thumb.clientWidth * (window.devicePixelRatio || 1);
-  const viewport = page.getViewport({ scale: width / pageFrame(page).W }); // (as shown: a turned page is wider)
+  const viewport = page.getViewport({ scale: width / frame.W });
   const canvas = el("canvas", { width: viewport.width, height: viewport.height });
   await page.render({ canvasContext: canvas.getContext("2d"), viewport, annotationMode: pdfjsLib.AnnotationMode.DISABLE }).promise;
-  thumb.querySelector(".img").prepend(canvas);
+  if (d === doc) img.prepend(canvas);
 }
 function markCurrentThumb(n) {
   if (!sideOpen("thumbs")) return;

@@ -54,13 +54,17 @@ async function listOf(path) {
   if (!got.ok || !Array.isArray(got.body)) throw new Error(got.error || "not a list of notes");
   return got.body;
 }
+let notesSeq = 0;
 export async function loadNotes() {
-  noteList = await listOf(`notes/${encodeURIComponent(file)}`);
+  const seq = ++notesSeq;
+  const [list, hint] = await Promise.all([
+    listOf(`notes/${encodeURIComponent(file)}`),
+    editorAllowed() ? getJSON(`notehint/${encodeURIComponent(file)}`) : null,
+  ]);
+  if (seq !== notesSeq) return; // (a newer reload overtook this one)
+  noteList = list;
   setTabCount("notes", noteList.length);
-  if (editorAllowed()) {
-    const got = await getJSON(`notehint/${encodeURIComponent(file)}`);
-    noteHint = got.ok && got.body && typeof got.body === "object" ? got.body : null;
-  }
+  if (hint) noteHint = hint.ok && hint.body && typeof hint.body === "object" ? hint.body : null;
   renderNotes();
   if (editorAllowed()) markNotes();
 }
@@ -247,7 +251,7 @@ function drawMargin(pageNumber) {
                       el("div", { className: "text" }, el("b", { textContent: n.author }), n.text || "(empty)"));
     if (canOpenFile(n.file)) opensAt(bubble, `${n.file}:${n.line}`);
     bubble.style[left ? "borderRightColor" : "borderLeftColor"] = color;
-    bubble.querySelector("b").style.color = color;
+    bubble.querySelector("b").style.background = color;
     const tools = noteTools(n);
     if (tools) bubble.prepend(tools);
     const caret = el("div", { className: "caret", title: `${n.author}: ${n.text}` });

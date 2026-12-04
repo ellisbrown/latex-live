@@ -10,6 +10,7 @@ import subprocess
 import zlib
 
 from .base import ENV, LANDSCAPE_PORT, fail, ok, wait_for
+from .browser import landscape_browser_checks
 from .helpers import make_state, read_json_file, start, stop, texlive_image, write_text
 
 # A portrait page with a note, a landscape page (a paragraph with a note, and a table) and a portrait page after it.
@@ -180,5 +181,6 @@ def landscape_run(tmp):
                  f" above the end of {after}")
         ok("the review copy places the landscape page as it is shown, with the gutter beside it and its note at its spot;"
            " the copy with the notes as comments puts it at its shown size with the note's comment at its spot")
+        landscape_browser_checks(f"http://127.0.0.1:{LANDSCAPE_PORT + 1}/?t={token}")
     finally:
         stop(proc)
