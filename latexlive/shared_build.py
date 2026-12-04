@@ -27,7 +27,7 @@ from .latex import RERUN_RE
 from .notes import declared_notes, direct_notes, note_records, shown_tex, source_digests
 from .shared_watch import shared_deps, shared_inputs, shared_missing
 from .timing import note
-from .tools import LIVE_SPAWN, SPAWNS, container_argv, image_pulled, run_tool, stop_containers
+from .tools import LIVE_SPAWN, SPAWNS, container_argv, image_pulled, run_tool, run_tracked, stop_containers
 
 
 # The same layout line as latexmkrc's $pre_tex_code (check.py checks that they agree).
@@ -198,6 +198,8 @@ def shared_run(server):
             return done
 
         for passes in range(1, 7):
+            if server.stopping:
+                return
             before = read_build(out(".aux"))
             note(server, "pass")
             read = source_digests(root, pdf)  # (the sources as the pass reads them, if the same after it: notes.shown_notes)
@@ -210,7 +212,7 @@ def shared_run(server):
                    f"-output-directory={config.BUILD}", f"-jobname={job}", f"{shown_tex(key, direct)}{LAYOUT_TEX}\\input{{{doc}}}"]
             ok = shared_tool(server, tex)
             note(server, "pass-end")
-            if server.shared["force"]:  # (a rebuild stopped it: shared_build starts again)
+            if server.stopping or server.shared["force"]:  # (stopping, or a rebuild stopped it: shared_build starts again)
                 return
             if not ok:
                 break
@@ -224,6 +226,8 @@ def shared_run(server):
             aux, bcf = read_build(out(".aux")), read_build(out(".bcf"))
             auxes, ran = aux_tree(aux), False
             server.shared["deps"] = shared_deps(server, auxes, bcf)
+            if server.stopping:
+                return
             if "\\bibdata" in auxes:
                 if (state := bib_state(server, auxes)) != server.shared["bib"]:
                     paths = f"{os.path.realpath(root)}{os.pathsep}"  # (bibtex runs in build/: the paper's .bib and .bst files)
@@ -232,10 +236,12 @@ def shared_run(server):
             elif bcf:
                 if (state := biber_state(server, bcf)) != server.shared["biber"] or re.search(r"Please \(?re\)?run Biber", log):
                     ran = tool("biber", "biber", state, ["biber", f"--output-directory={config.BUILD}", job], ".blg")
+            if server.stopping:
+                return
             idx = read_build(out(".idx"))
             if idx and (state := hashlib.sha256(idx.encode()).hexdigest()) != server.shared["idx"]:
                 ran = tool("makeindex", "idx", state, ["makeindex", "-o", out(".ind"), out(".idx")], ".ilg") or ran
-            if server.shared["force"]:
+            if server.stopping or server.shared["force"]:
                 return
             # (and once more when the pass read a file new to the build, for the notes that viewers see)
             if not ran and not RERUN_RE.search(log) and aux == before and set(after) <= set(read):
@@ -271,7 +277,7 @@ def shared_run(server):
         stamp = status["time"]
         print(f"=== latex-live: published {pdf} at {stamp}" if ok else f"=== latex-live: BUILD FAILED at {stamp}; kept the previous {pdf}",
               flush=True)
-        if ok and latex_report.has_notes(files):
+        if ok and not server.stopping and latex_report.has_notes(files):
             shared_notes_free(server, job, doc, files)
     except RuntimeError as e:
         server.shared["status"] = {"ok": False, "time": time.strftime("%H:%M:%S"), "began": began,
@@ -341,11 +347,12 @@ def shared_notes_free(server, job, doc, files):
 
     def run():
         with SPAWNS:  # (one of the slots that downloads share: the live build has its own)
-            if seq != server.shared["clean_seq"]:
+            if server.stopping or seq != server.shared["clean_seq"]:
                 return
             try:
-                status = latex_report.notes_free_pass(job, doc, env={**server.env, "LATEX_LIVE_RUN": f"clean-{seq}"}, out=out,
-                                                      publish=publish, files=files)
+                status = latex_report.notes_free_pass(
+                    job, doc, env={**server.env, "LATEX_LIVE_RUN": f"clean-{seq}"}, out=out, publish=publish,
+                    files=files, runner=lambda argv, env, timeout: run_tracked(argv, timeout, env=env))
             except OSError as e:  # (its folder emptied under it: a newer pass's, or watch_build_size)
                 status = {"ok": False, "time": time.strftime("%H:%M:%S"),
                           "errors": [{"file": None, "line": None, "msg": f"its files went missing ({e.strerror})"}]}

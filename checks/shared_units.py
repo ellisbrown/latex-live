@@ -702,3 +702,72 @@ def tex_checks(root, published):
         log = run("main-live", notes.shown_tex(key))
         if [(line, digest) for _, line, _, digest in notes.note_records(log, key)] != [(4, hashlib.md5(b"[EB:onenote]").hexdigest())]:
             fail(f"shown_tex with a \\todotxt that highlights with soul: {log[-1500:]}")
+
+
+def shutdown_tool_checks():
+    """Shutdown stops active tracked tool processes and refuses new ones before container cleanup (tools.close_tools),
+    leaves untracked run_bounded (git commit_at_exit) usable, keeps shared_run off further tools when server.stopping,
+    and standby.stop_tex / remove_containers always sweep containers with --ignore and retry until gone."""
+    from latexlive import shared_build, standby, tools
+    started = threading.Event()
+    result = {}
+
+    def run_slow():
+        result["code"], _ = tools.run_tool([sys.executable, "-c", "import time; time.sleep(30)"], None, timeout=30,
+                                           started=lambda _: started.set())
+
+    t = threading.Thread(target=run_slow, daemon=True)
+    t.start()
+    if not started.wait(5):
+        fail("tracked tool did not start")
+    try:
+        tools.close_tools(grace=2)
+        t.join(timeout=5)
+        if t.is_alive():
+            fail("close_tools did not stop an active run_tool process")
+        if tools.run_tool([sys.executable, "-c", "print('ran')"], None, timeout=5, capture=64) != (None, ""):
+            fail("run_tool still ran after close_tools")
+        if tools.run_tracked([sys.executable, "-c", "print('ran')"], 5) is not None:
+            fail("run_tracked still ran after close_tools")
+        if tools.run_bounded([sys.executable, "-c", "print('ok')"], 5, limit=64).out.strip() != b"ok":
+            fail("close_tools blocked untracked run_bounded (needed by commit_at_exit)")
+    finally:
+        with tools._TOOLS_LOCK:
+            tools._TOOLS_CLOSED = False
+    calls = []
+    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as root:
+        server = fake_server(root, stopping=True, shared={"building": False, "gen": 0, "no_image": False, "force": False,
+                                                          "overflow": 0, "overflows": 0, "missing": [], "deps": [], "retried": -60})
+        with patched(shared_build, image_pulled=lambda: True, stop_containers=lambda **_: None,
+                     shared_tool=lambda *a, **kw: calls.append(a) or True):
+            shared_build.shared_run(server)
+        if calls:
+            fail(f"shared_run started a tool after server.stopping was set: {calls}")
+    removed = []
+
+    class QuickProc:
+        def terminate(self):
+            pass
+
+        def wait(self, timeout=None):
+            return 0
+
+    with patched(standby, remove_containers=lambda *labels: removed.append(labels)):
+        standby.stop_tex(QuickProc(), {"host": False, "env": {"LATEX_LIVE_RUN": "sb-1"}})
+    if removed != [("latex-live.run=sb-1",)]:
+        fail(f"stop_tex skipped remove_containers after a clean proc.wait: {removed}")
+    ps_answers = ["cid1\n", "cid1\n", ""]
+    rm_calls = []
+
+    def fake_run(argv, **kw):
+        if argv[:2] == ["podman", "ps"]:
+            return subprocess.CompletedProcess(argv, 0, ps_answers.pop(0) if ps_answers else "", "")
+        rm_calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    with patched(standby.shutil, which=lambda name: "/usr/bin/podman" if name == "podman" else None), \
+            patched(standby.subprocess, run=fake_run), patched(standby.time, sleep=lambda _: None):
+        standby.remove_containers("latex-live.instance=test")
+    if len(rm_calls) != 2 or not all("--ignore" in argv and "cid1" in argv for argv in rm_calls):
+        fail(f"remove_containers did not retry with --ignore until the container disappeared: {rm_calls}")
+    ok("shutdown stops active tool clients, refuses new ones while leaving git usable, and container cleanup retries with --ignore")

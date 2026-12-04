@@ -29,7 +29,7 @@ from .standby import owner_starts, stop_owner
 from .synctex import Kept
 from .status import code_updated
 from .timing import start_timing
-from .tools import container_exec, image_pulled, stop_containers
+from .tools import close_tools, container_exec, image_pulled, stop_containers
 from .web import DualStackServer, LoopbackServer, taken_port_advice
 
 
@@ -334,6 +334,9 @@ def main():
         pass
     finally:  # (also after an error: the pending edits are committed as theirs now, rather than in someone else's commit)
         server.stopping = True
+        close_tools()  # (stop active tool clients and refuse new ones before sweeping containers)
+        server.shutdown()
+        server.server_close()
         if not config.SHARED:
             stop_owner(server.paper_root, config.BUILD)  # (no pass starts a warm standby from now on)
         stop_latexmk(server)
