@@ -773,7 +773,7 @@ def standby_module():
     return sys.modules["latexlive_standby"]
 
 
-def notes_free_pass(root, doc, env=None, out=None, publish=None, decide=None, files=None):
+def notes_free_pass(root, doc, env=None, out=None, publish=None, decide=None, files=None, runner=None):
     """The notes-free pass (start_notes_free_build): publish build/<doc>-clean.pdf, and record the
     result, with the first errors on failure, in build/clean/<doc>-clean.status.json; also returns it.
     env: the TeX runs' environment (default: this process's), LATEX_LIVE_EXEC included; each run stops
@@ -784,6 +784,8 @@ def notes_free_pass(root, doc, env=None, out=None, publish=None, decide=None, fi
     if not, nothing is published or recorded, and None returned. In build/clean/, each TeX run takes a
     warm standby when it can (use_standby), and is otherwise run as before. files: the paper's .tex files,
     whose notes it blanks (notes_off; default: those the main build's last run read, input_tex_files).
+    runner(argv, env, timeout): if given, runs each TeX pass and returns its exit code or None on timeout
+    (shared mode uses this so shutdown stops and blocks its passes too).
 
     The pass reads the main build's .aux. If that came from another TeX installation (e.g. the
     host's, while the TeX Live image was missing), its package data may not load here: then the
@@ -811,6 +813,9 @@ def notes_free_pass(root, doc, env=None, out=None, publish=None, decide=None, fi
                 return None
             if code is not None:
                 return code == 0
+        if runner is not None:
+            code = runner(argv, env, 600)
+            return None if code is None else code == 0
         try:
             return subprocess.run(argv, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                   timeout=600).returncode == 0

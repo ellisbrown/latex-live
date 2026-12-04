@@ -769,7 +769,6 @@ def stop_tex(proc, info):
     proc.terminate()
     try:
         proc.wait(5)
-        return
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait()
@@ -782,11 +781,18 @@ def remove_containers(*labels):
     too); nothing without podman. tools.stop_containers and latex_report.py's stop use it too."""
     if not shutil.which("podman"):
         return
+    filters = [arg for label in labels for arg in ("--filter", f"label={label}")]
+    end = time.monotonic() + 5
     try:
-        ids = subprocess.run(["podman", "ps", "-aq", *(arg for label in labels for arg in ("--filter", f"label={label}"))],
-                             capture_output=True, text=True, timeout=30).stdout.split()
-        if ids:
-            subprocess.run(["podman", "rm", "-f", "-t", "0", *ids], capture_output=True, timeout=60)
+        for attempt in range(25):
+            ids = subprocess.run(["podman", "ps", "-aq", *filters], capture_output=True, text=True, timeout=30).stdout.split()
+            if not ids:
+                return
+            if attempt:
+                time.sleep(0.1)
+            subprocess.run(["podman", "rm", "-f", "-t", "0", "--ignore", *ids], capture_output=True, timeout=60)
+            if time.monotonic() >= end:
+                return
     except (OSError, subprocess.SubprocessError):
         pass
 

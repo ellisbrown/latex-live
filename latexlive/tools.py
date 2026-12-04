@@ -68,6 +68,37 @@ SPAWNS = threading.BoundedSemaphore(3 if config.SHARED else 4)
 LIVE_SPAWN = threading.BoundedSemaphore(1)
 RUN_SEQ = itertools.count(1)  # (run_tool: each run's own container label)
 
+# Tool processes currently running (run_tool and shared_notes_free's tracked runner), so shutdown stops
+# every tex-exec client and blocks new ones before stop_containers sweeps their containers.
+_TOOLS_LOCK = threading.Lock()
+_TOOLS_CLOSED = False
+_ACTIVE_TOOLS = {}
+
+
+def close_tools(grace=3):
+    """Refuse further tracked tool runs (run_tool, run_tracked), stop every one currently running, and wait
+    briefly for them to exit so no podman client creates a container after shutdown's sweep."""
+    global _TOOLS_CLOSED
+    with _TOOLS_LOCK:
+        _TOOLS_CLOSED = True
+        active = list(_ACTIVE_TOOLS.items())
+    for _, signal_proc in active:
+        signal_proc(signal.SIGTERM)
+    end = time.monotonic() + grace
+    for proc, signal_proc in active:
+        try:
+            proc.wait(max(0, end - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            signal_proc(signal.SIGKILL)
+            with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+                proc.wait(1)
+
+
+def run_tracked(argv, timeout, cwd=None, env=None, group=False, started=None):
+    """Run a tool (argv) tracked by close_tools without acquiring SPAWNS (for a caller that already holds a
+    slot, such as shared_notes_free): its exit status, or None once it ran past timeout or tools closed."""
+    return run_bounded(argv, timeout, cwd=cwd, env=env, group=group, drain=10, started=started, tracked=True).code
+
 
 def run_tool(argv, cwd, timeout=600, kind="tool", env=None, capture=0, slot=None, preexec_fn=None, group=False,
              started=None, stop_failed=False):
@@ -79,12 +110,14 @@ def run_tool(argv, cwd, timeout=600, kind="tool", env=None, capture=0, slot=None
     let go: stopping the podman client alone would leave it running. With group, it runs in a process group of its own,
     all of which is stopped past the timeout or once it exits (a shell that runs tools in turn: stopping the shell would
     leave the one it runs, and its hold on the output). started, if given, is called with the process once it runs."""
+    if _TOOLS_CLOSED:
+        return None, ""
     label = f"{kind}-{next(RUN_SEQ)}"
     env = {**(os.environ if env is None else env), "LATEX_LIVE_RUN": label, "LATEX_LIVE_TIMEOUT": str(int(timeout))}
     with slot or SPAWNS:
         ran = run_bounded(argv, timeout, cwd=cwd, env=env, limit=capture or None, group=group, drain=10,
-                          preexec_fn=preexec_fn, started=started)
-        if ran.code is None or stop_failed and ran.code != 0:
+                          preexec_fn=preexec_fn, started=started, tracked=True)
+        if not _TOOLS_CLOSED and (ran.code is None or stop_failed and ran.code != 0):
             stop_containers(label)
     return ran.code, ran.out.decode("utf-8", errors="replace")
 
@@ -93,7 +126,7 @@ Ran = collections.namedtuple("Ran", "code out err more open")
 
 
 def run_bounded(argv, timeout, cwd=None, env=None, data=None, limit=None, stop_at_limit=False, err_kept=0, group=False,
-                grace=0, drain=2, preexec_fn=None, started=None):
+                grace=0, drain=2, preexec_fn=None, started=None, tracked=False):
     """Run argv for at most timeout seconds, with what it prints bounded: Ran(code: its exit status, or None once it ran
     past timeout; out: the first limit bytes of its stdout, which is discarded with limit None; err: the last err_kept
     bytes of its stderr, else it is closed; more: it printed more than limit bytes, and with stop_at_limit it was stopped
@@ -102,20 +135,33 @@ def run_bounded(argv, timeout, cwd=None, env=None, data=None, limit=None, stop_a
     group of its own, which gets SIGTERM past the timeout and, grace seconds later and in any case once it exits,
     SIGKILL: nothing it started outlives it. The readers are waited for drain seconds at most (a child that left the
     group may hold a pipe open; each reader closes its pipe itself). started, if given, is called with the process
-    once it runs. OSError if it doesn't start."""
-    proc = subprocess.Popen(argv, cwd=cwd, env=env, preexec_fn=preexec_fn, start_new_session=group,
-                            stdin=subprocess.DEVNULL if data is None else subprocess.PIPE,
-                            stdout=subprocess.DEVNULL if limit is None else subprocess.PIPE,
-                            stderr=subprocess.PIPE if err_kept else subprocess.DEVNULL)
+    once it runs. With tracked, starting is gated and tracked by close_tools. OSError if it doesn't start."""
+    popen = lambda: subprocess.Popen(argv, cwd=cwd, env=env, preexec_fn=preexec_fn, start_new_session=group,
+                                     stdin=subprocess.DEVNULL if data is None else subprocess.PIPE,
+                                     stdout=subprocess.DEVNULL if limit is None else subprocess.PIPE,
+                                     stderr=subprocess.PIPE if err_kept else subprocess.DEVNULL)
+    state = {"lock": threading.Lock(), "finished": False}  # (finished: nothing may signal its group any more)
+
+    def signal_proc(sig):
+        with state["lock"]:
+            if not state["finished"]:
+                with contextlib.suppress(OSError):
+                    kill_group(proc.pid, sig) if group else proc.send_signal(sig)
+
+    if tracked:
+        with _TOOLS_LOCK:
+            if _TOOLS_CLOSED:
+                return Ran(None, b"", b"", False, False)
+            proc = popen()
+            _ACTIVE_TOOLS[proc] = signal_proc
+    else:
+        proc = popen()
     if started:
         started(proc)
     out, err, over = bytearray(), bytearray(), threading.Event()
-    state = {"lock": threading.Lock(), "finished": False}  # (finished: nothing may signal its group any more)
 
     def stop():
-        with state["lock"]:
-            if not state["finished"]:
-                kill_group(proc.pid, signal.SIGKILL) if group else proc.kill()
+        signal_proc(signal.SIGKILL)
 
     def feed():
         try:
@@ -164,6 +210,9 @@ def run_bounded(argv, timeout, cwd=None, env=None, data=None, limit=None, stop_a
                 kill_group(proc.pid, signal.SIGKILL)  # signals nothing else; after this, stop() signals nothing)
             state["finished"] = True
         proc.wait()
+        if tracked:
+            with _TOOLS_LOCK:
+                _ACTIVE_TOOLS.pop(proc, None)
         end = time.monotonic() + drain
         for t in (reader, err_reader, feeder):  # (the readers first: a feed held up by an escaped child waits last)
             if t:
