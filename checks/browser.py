@@ -344,6 +344,63 @@ def files_tab_checks(page, errors, redraws=True):
         errors.append("looking again in the Files tab with nothing changed draws its rows anew")
 
 
+def landscape_browser_checks(url):
+    """In headless Chromium on a paper with notes, no bibliography, and a rotated landscape page: the page-count badge
+    still renders (without waiting on a bibliography), the landscape page's thumbnail keeps its wider aspect ratio,
+    and margin-bubble author labels meet WCAG AA contrast (4.5:1) in light theme."""
+    try:
+        from playwright.sync_api import Error, sync_playwright
+    except ImportError:
+        return print("skip: no playwright, so landscape thumbnails and bubble contrast are not checked in a browser", flush=True)
+    errors = []
+    with sync_playwright() as p:
+        try:
+            browser = p.chromium.launch(executable_path=os.environ.get("LATEX_LIVE_CHECK_CHROMIUM") or None)
+        except Error as e:
+            return print(f"skip: no Chromium for playwright ({str(e).strip().splitlines()[0]}), so landscape thumbnails"
+                         " and bubble contrast are not checked in a browser", flush=True)
+        try:
+            page = browser.new_page(viewport={"width": 1400, "height": 900})
+            page.on("pageerror", lambda e: errors.append(f"page error: {e}"))
+            page.goto(url)
+            page.wait_for_selector(".page canvas", timeout=30_000)
+            page.wait_for_selector("#pages:not(:empty)", timeout=20_000)
+            badge = page.locator("#pages").inner_text().strip()
+            if not badge.endswith(" pp"):
+                errors.append(f"page-count badge without bibliography is {badge!r}, expected '... pp'")
+            page.locator(".ll-bubble b").first.wait_for(timeout=20_000)
+            contrast = page.evaluate("""() => {
+                const b = document.querySelector(".ll-bubble b");
+                const cs = getComputedStyle(b);
+                const rgb = (s) => (s.match(/\\d+/g) || []).slice(0, 3).map((v) => +v / 255);
+                const lum = (c) => c.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+                  .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+                const l1 = lum(rgb(cs.color)), l2 = lum(rgb(cs.backgroundColor));
+                return { fg: cs.color, bg: cs.backgroundColor, ratio: (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05) };
+            }""")
+            if contrast["ratio"] < 4.5:
+                errors.append(f"margin bubble author contrast is {contrast['ratio']:.2f}:1 ({contrast['fg']} on {contrast['bg']})")
+            if page.locator("#side").is_hidden():
+                page.click("#toggleSide")
+            page.click('#tabs [data-tab="thumbs"]')
+            page.wait_for_selector('#thumbs .thumb[data-page="2"] canvas', timeout=20_000)
+            dims = page.evaluate("""() => [1, 2].map((n) => {
+                const r = document.querySelector(`#thumbs .thumb[data-page="${n}"] .img`).getBoundingClientRect();
+                return { n, w: r.width, h: r.height };
+            })""")
+            if not (dims[0]["h"] > dims[0]["w"] and dims[1]["w"] > dims[1]["h"]):
+                errors.append(f"thumbnails did not match page orientations: {dims}")
+        except Error as e:
+            lines = str(e).strip().splitlines()
+            errors.append(f"{type(e).__name__}: {lines[0]}{''.join(f' ({l.strip()})' for l in lines if l.strip().startswith('waiting for'))}")
+        finally:
+            browser.close()
+    if errors:
+        fail("landscape viewer checks in a browser:\n" + "\n".join(errors))
+    ok("in a browser, a paper with notes and no bibliography shows its page-count badge, landscape thumbnails keep their"
+       " wider aspect ratio, and margin-bubble author labels meet 4.5:1 contrast")
+
+
 def fulfil(route, answer, origin):
     """Answer a request of the browser's to origin with answer(method, path and query, body); refuse any other."""
     request = route.request

@@ -222,8 +222,8 @@ export async function poll() {
     }
     updateChanges();
     if (!isDiff && !measuring) { // the page count of the build that is not on screen
-      if (shownVariant === "notes" && info.clean?.refs && info.clean.version !== cleanShown) measureVariant("clean", info);
-      else if (shownVariant === "clean" && info.refs && info.version !== notesShown) measureVariant("notes", info);
+      if (shownVariant === "notes" && info.clean?.version && !info.clean.refsPending && info.clean.version !== cleanShown) measureVariant("clean", info);
+      else if (shownVariant === "clean" && !info.refsPending && info.version !== notesShown) measureVariant("notes", info);
     }
     const fwd = info.forward;
     if (fwd && fwd.seq !== forwardSeq) {
