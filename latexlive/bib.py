@@ -360,23 +360,22 @@ def lookup_request(req):
 
 
 def start_verify(server):
-    """POST /bib/verify: check the bibliography in the background (run_verify), one check at a time; 403 without
-    config.LOOKUPS (it sends the titles of the cited entries to Crossref). 202 with its state (verify_status's)."""
-    if not config.LOOKUPS:
-        return 403, {"error": "online lookups are off in this preview, and with them the check against Crossref",
-                     "lookupsOff": True}
+    """POST /bib/verify: check the bibliography in the background (run_verify), one check at a time. Without
+    config.LOOKUPS, runs only the local checks (duplicate keys, duplicate titles, uncited entries) and sends
+    nothing to Crossref. 202 with its state (verify_status's)."""
     with server.bib_lock:
         if server.bib_verify.get("state") == "running":
             return 202, dict(server.bib_verify)
-        job = server.bib_verify = {"state": "running", "findings": [], "checked": 0, "total": 0}
-    threading.Thread(target=run_verify, args=(server, job), daemon=True).start()
+        job = server.bib_verify = {"state": "running", "findings": [], "checked": 0, "total": 0,
+                                   "lookupsOff": not config.LOOKUPS}
+    threading.Thread(target=run_verify, args=(server, job, bool(config.LOOKUPS)), daemon=True).start()
     return 202, dict(job)
 
 
 def verify_status(server):
     """GET /bib/verify: {"state" ("idle", "running", "done" or "failed"), "findings": [{"severity" (fail, warn, info),
     "kind", "key", "file", "line", "msg"}], "checked" (entries checked against Crossref), "total", "offline" (Crossref
-    didn't answer), "error"}."""
+    didn't answer), "lookupsOff" (online Crossref checks were disabled), "error"}."""
     with server.bib_lock:
         return dict(server.bib_verify or {"state": "idle", "findings": []})
 
@@ -384,11 +383,11 @@ def verify_status(server):
 VERIFY_LIMIT = 30  # (entries checked against Crossref, the cited ones first)
 
 
-def run_verify(server, job):
-    """start_verify's check: keys and titles that are in the bibliography twice and entries never cited; then, for up
-    to VERIFY_LIMIT entries (the cited ones), Crossref's year for its DOI, or for its title, whether a preprint has come
-    out since, and Crossref's year; and a DOI that Crossref doesn't know. When a few requests fail and none went
-    through, Crossref is offline, and the check ends there."""
+def run_verify(server, job, online=True):
+    """start_verify's check: keys and titles that are in the bibliography twice and entries never cited; then, when
+    online is True, for up to VERIFY_LIMIT entries (the cited ones), Crossref's year for its DOI, or for its title,
+    whether a preprint has come out since, and Crossref's year; and a DOI that Crossref doesn't know. When a few
+    requests fail and none went through, Crossref is offline, and the check ends there."""
     try:
         entries = bib_index(server)["entries"]
         findings, by_key, by_title = [], {}, {}
@@ -403,7 +402,7 @@ def run_verify(server, job):
             if not e["citeCount"]:
                 note("info", "uncited", e, "Never cited in the paper")
         checked = failed = 0
-        for e in [e for e in entries if e["citeCount"]][:VERIFY_LIMIT]:
+        for e in ([e for e in entries if e["citeCount"]][:VERIFY_LIMIT] if online else ()):
             try:
                 if doi := DOI_RE.fullmatch(e["doi"].strip().rstrip(".")):
                     try:
@@ -427,7 +426,8 @@ def run_verify(server, job):
                 if failed >= 3 and not checked:
                     break
         with server.bib_lock:
-            job.update(state="done", findings=findings, checked=checked, total=len(entries), offline=failed > 0 and not checked)
+            job.update(state="done", findings=findings, checked=checked, total=len(entries),
+                       offline=online and failed > 0 and not checked, lookupsOff=not online)
     except Exception as e:  # (the viewer polls for an end: it must come)
         with server.bib_lock:
             job.update(state="failed", error=str(e))

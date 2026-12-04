@@ -33,7 +33,10 @@ POST_LIMIT, POST_LIMITS = 100_000, {"/file": 8_000_000, "/file/upload": 14_000_0
 
 def content_length(headers, limit):
     """(n, None) for a request body of n bytes (its Content-Length; none: 0), else (None, the status to
-    answer): 400 unless it is a single plain number, 413 if it is over limit."""
+    answer): 411 if Transfer-Encoding is sent (chunked bodies are not read), 400 unless Content-Length is
+    a single plain number, 413 if it is over limit."""
+    if headers.get_all("Transfer-Encoding"):
+        return None, 411
     values = headers.get_all("Content-Length") or ["0"]
     if len({v.strip() for v in values}) != 1 or not re.fullmatch(r"[0-9]{1,15}", values[0].strip()):
         return None, 400

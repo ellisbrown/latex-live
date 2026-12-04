@@ -350,9 +350,10 @@ instance refuses to start with one in `LATEX_LIVE_COMMIT` or
   fetch it, and draw its first page. Off by default.
 - `LATEX_LIVE_LOOKUPS=0`: turn off the Refs tab's online lookups. They are the
   only requests latex-live sends out, and only on a click: looking up an arXiv
-  ID (on export.arxiv.org) or a DOI (on api.crossref.org), and *Check*, which
-  sends the titles and DOIs of up to 30 cited entries to Crossref. On by
-  default in your own previews, off in shared mode unless set to `1`
+  ID (on export.arxiv.org) or a DOI (on api.crossref.org), and the Crossref
+  part of *Check* (which sends the titles and DOIs of up to 30 cited entries
+  to Crossref; *Check* still runs its local duplicate and uncited checks when
+  off). On by default in your own previews, off in shared mode unless set to `1`
   ([shared mode](shared-mode.md#security-model)).
 - `LATEX_LIVE_HOST`: a host name under which a browser reaches this machine,
   e.g. the name a tunnel exposes: the previews answer to it on their ports

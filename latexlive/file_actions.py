@@ -262,7 +262,7 @@ def restore_request(server, req, user):
                         return refusal
                     if not commit_others(server, user, written):
                         return updating()
-                    write_source(real, raw.decode("utf-8"), text)
+                    write_source(real, raw, text)
                     charge(server, user, cost)
                     remember_write(server, user, written, "edit")
                     wrote(server, user, written, file_version(data))

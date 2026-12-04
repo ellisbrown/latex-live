@@ -58,12 +58,13 @@ function showLookups() {
   const online = !!index?.lookups;
   query.placeholder = online ? "arXiv ID (2312.00752), DOI (10.1000/xyz) or @article{…" : "Paste a BibTeX entry: @article{…";
   lookupBtn.textContent = online ? "Look up" : "Read";
-  offNote.textContent = online ? "" : "Online lookups are off in this preview, so arXiv IDs and DOIs can't be looked up and"
-                                      + " the check against Crossref is off: paste the BibTeX instead.";
+  offNote.textContent = online ? "" : "Online lookups are off in this preview, so arXiv IDs and DOIs can't be looked up"
+                                      + " (paste the BibTeX instead), and Check runs locally without Crossref.";
   offNote.hidden = online;
-  checkBtn.disabled = !online;
+  checkBtn.disabled = false;
   checkBtn.title = online ? "Check the bibliography: keys and titles in it twice, entries not cited, and the cited ones against"
-                            + " Crossref (which gets their titles and DOIs)" : "Checking against Crossref is off in this preview";
+                            + " Crossref (which gets their titles and DOIs)"
+                          : "Check the bibliography locally (keys and titles in it twice, entries not cited; online Crossref checks are off)";
 }
 
 function renderList() {
@@ -205,15 +206,18 @@ function renderVerify() {
                   icon("close", 12));
   if (verify.state !== "done") {
     verifyBox.replaceChildren(el("div", { className: "panel-row" }, el("span", {
-      textContent: verify.state === "running" ? "Checking the bibliography against Crossref…" : `The check failed: ${verify.error || "no reason given"}` }),
+      textContent: verify.state === "running" ? (verify.lookupsOff ? "Checking the bibliography locally…" : "Checking the bibliography against Crossref…")
+                                              : `The check failed: ${verify.error || "no reason given"}` }),
       close));
     return;
   }
   const findings = verify.findings || [];
   const head = findings.length ? plural(findings.length, "finding") : `No findings in ${verify.total} entries`;
+  const scope = verify.lookupsOff ? "local checks only" : `${verify.checked} checked against Crossref`;
   verifyBox.replaceChildren(
-    el("div", { className: "panel-row" }, el("strong", { textContent: `${head} (${verify.checked} checked against Crossref)` }), close),
-    ...(verify.offline ? [el("div", { className: "panel-note", textContent: "Crossref didn't answer: only the checks here." })] : []),
+    el("div", { className: "panel-row" }, el("strong", { textContent: `${head} (${scope})` }), close),
+    ...(verify.lookupsOff ? [el("div", { className: "panel-note", textContent: "Online lookups are off: skipped Crossref checks." })]
+      : verify.offline ? [el("div", { className: "panel-note", textContent: "Crossref didn't answer: only the checks here." })] : []),
     ...findings.slice(0, 50).map((f) => el("button", { className: `refs-finding ${f.severity}`, title: `Open ${f.file}:${f.line}`,
                                                       onclick: () => showEditor(true, { path: f.file, line: f.line }) },
                                            el("span", { className: "sev", textContent: { fail: "✗", warn: "!", info: "i" }[f.severity] || "i" }),

@@ -120,13 +120,13 @@ def access_checks(token, own, state, log):
         for name, want in (("x-content-type-options", "nosniff"), ("x-frame-options", "SAMEORIGIN"), ("referrer-policy", "no-referrer")):
             if headers.get(name) != want:
                 fail(f"GET {path} on port {port} is sent with {name}: {headers.get(name)!r}, not {want!r}")
-        # (through the hub, the preview's policy and the hub's: a browser keeps to both)
+        # (through the hub too, each security header and CSP is sent once, not duplicated)
         policies = policies_of(port, path, [("Host", f"localhost:{port}"), cookie])
         scripts = [p for p in policies if "script-src 'self'" in p]
         page_map = re.search(rb'<script type="importmap">(.*?)</script>', body, re.S)
         hashed = page_map and f"'sha256-{base64.b64encode(hashlib.sha256(page_map.group(1)).digest()).decode()}'"
         script = scripts[0] if len(scripts) == 1 else ""
-        if (not policies or not all(p.startswith(FRAME) for p in policies) or "object-src 'none'" not in script
+        if (len(policies) != 1 or not all(p.startswith(FRAME) for p in policies) or "object-src 'none'" not in script
                 or "base-uri 'none'" not in script or hashed and hashed not in script or " 'unsafe-" in script):
             fail(f"GET {path} on port {port} is sent with the policies {policies!r}")
     ok("the hub and the previews send nosniff, no referrer, frame-ancestors (themselves and VS Code's Simple Browser"

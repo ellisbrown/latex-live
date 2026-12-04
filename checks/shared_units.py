@@ -245,6 +245,14 @@ def build_folder_checks():
                      f" outside build/, {', '.join(linked) or 'none'} still links")
             if not os.path.isfile(os.path.join(build, "diff", "main-diff.tex")):
                 fail("with build/diff a link, the diff wrote no main-diff.tex in a folder of its own")
+            # A symlink .tex pointing outside the paper root must not be copied into build/diff/new/ in shared mode.
+            host_secret = os.path.join(tmp, "host-secret.tex")
+            put(host_secret, "TOP SECRET HOST FILE\n")
+            os.symlink(host_secret, os.path.join(root, "leak.tex"))
+            baselines.build_diff(server, sha)
+            if os.path.lexists(os.path.join(build, "diff", "new", "leak.tex")):
+                fail("in shared mode, build_diff copied a host symlink target into build/diff/new/")
+            os.unlink(os.path.join(root, "leak.tex"))
             stuck = os.path.join(build, "stuck")
             put(os.path.join(stuck, "x.tex"), "x\n")
             os.chmod(stuck, 0o555)  # (a folder whose files can't be removed: not taken as emptied; root removes them)

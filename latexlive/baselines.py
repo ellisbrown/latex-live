@@ -12,9 +12,10 @@ import threading
 import time
 
 from . import config
-from .files import build_folder, copy_output, create_output, job_file, mtime, pdf_path, read_capped, too_big, within
+from .files import build_folder, copy_output, create_output, in_paper, job_file, mtime, pdf_path, read_capped, too_big, within
 from .git import POLL_TIMEOUT, SHA_RE, commit_sha, git_text, pushed_commit, ref_stamp, run_git
 from .latex import first_error, source_tree, strip_comments
+from .sources import SourceChanged, open_source
 from .tools import container_argv, failure, image_pulled, run_tool, tex_argv
 
 
@@ -123,9 +124,21 @@ def build_diff(server, sha):
         if tracked.code != 0 or tracked.more:
             raise RuntimeError(f"git could not list the .tex files: {tracked.err.strip() or tracked.code}")
         for rel_path in filter(None, tracked.text.split("\0")):
-            if os.path.isfile(os.path.join(root, rel_path)):
+            src = os.path.join(root, rel_path)
+            if config.SHARED:
+                if not in_paper(root, src):
+                    continue
+                try:
+                    with open_source(os.path.realpath(src)) as f:
+                        dst = os.path.join(new, rel_path)
+                        os.makedirs(os.path.dirname(dst), exist_ok=True)
+                        with create_output(dst) as g:
+                            shutil.copyfileobj(f, g)
+                except (OSError, SourceChanged):
+                    continue
+            elif os.path.isfile(src):
                 os.makedirs(os.path.dirname(os.path.join(new, rel_path)), exist_ok=True)
-                shutil.copyfile(os.path.join(root, rel_path), os.path.join(new, rel_path))
+                shutil.copyfile(src, os.path.join(new, rel_path))
         for side, folder in (("the current version", new), ("that commit", old)):
             if loop := input_loop(folder, f"{doc}.tex"):
                 raise RuntimeError(f"in {side}, {' → '.join(loop)} \\input each other, so latexdiff would never finish")
@@ -173,7 +186,7 @@ def input_loop(folder, doc):
     def name(base, written):
         written = written.strip()
         path = os.path.normpath(os.path.join(base, written if re.search(r"\.\w{3,4}$", written) else written + ".tex"))
-        return path if within(path, folder) and os.path.isfile(path) else None
+        return path if within(path, folder) and os.path.isfile(path) and (not config.SHARED or not os.path.islink(path)) else None
 
     done = set()  # (files read to the end without a loop, each with the folder its names resolve in: no loop from them)
 

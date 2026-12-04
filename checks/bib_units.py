@@ -180,9 +180,10 @@ def metadata_checks():
 
 
 def lookups_off_checks():
-    """Without LATEX_LIVE_LOOKUPS (config.LOOKUPS false, shared mode's default), an arXiv ID's or a DOI's lookup and the
-    check against Crossref are refused, saying why, and nothing is requested; pasted BibTeX, the index and adding still
-    work. The setting's default: on in a preview of one's own, off in shared mode."""
+    """Without LATEX_LIVE_LOOKUPS (config.LOOKUPS false, shared mode's default), an arXiv ID's or a DOI's lookup is
+    refused, saying why, and nothing is requested; POST /bib/verify still runs local checks (duplicate keys, duplicate
+    titles, uncited entries) with lookupsOff=True and checked=0, and pasted BibTeX, the index and adding still work.
+    The setting's default: on in a preview of one's own, off in shared mode."""
     import subprocess
     import sys
     from latexlive import bib, config
@@ -195,8 +196,15 @@ def lookups_off_checks():
             if code != 403 or not answer.get("lookupsOff") or "off" not in answer.get("error", ""):
                 fail(f"looking up {query} with lookups off: {code} {answer}")
         code, answer = bib.start_verify(server)
-        if code != 403 or not answer.get("lookupsOff") or server.bib_verify:
-            fail(f"the check against Crossref with lookups off: {code} {answer}")
+        if code != 202 or not answer.get("lookupsOff"):
+            fail(f"local bib verify with lookups off: {code} {answer}")
+        deadline = time.monotonic() + 10
+        while bib.verify_status(server)["state"] == "running" and time.monotonic() < deadline:
+            time.sleep(0.05)
+        done = bib.verify_status(server)
+        if done.get("state") != "done" or done.get("checked") != 0 or not done.get("lookupsOff") \
+                or not any(f["kind"] == "uncited" for f in done.get("findings", [])):
+            fail(f"local bib verify result with lookups off: {done}")
         if (bib.bib_index(server)["lookups"] is not False or bib.lookup_request({"query": "@misc{k, title={T}}"})[0] != 200
                 or bib.add_request(server, {"bibtex": "@misc{k, title={T}}"}, OWNER)[0] != 200):
             fail("with lookups off, the index, pasted BibTeX or adding stopped working")
@@ -213,8 +221,8 @@ def lookups_off_checks():
                              {"LATEX_LIVE_LOOKUPS": "0"}, {"LATEX_LIVE_LOOKUPS": "yes"})]
     if got != ["True", "False", "True", "False", "False"]:
         fail(f"LATEX_LIVE_LOOKUPS (unset, shared, shared with 1, 0, yes): {got}")
-    ok("without LATEX_LIVE_LOOKUPS (off by default in shared mode only), lookups by ID and the check against Crossref are"
-       " refused, saying so, and nothing goes out; pasted BibTeX, the index and adding still work")
+    ok("without LATEX_LIVE_LOOKUPS (off by default in shared mode only), lookups by ID are refused, POST /bib/verify runs"
+       " local checks only with nothing going out, and pasted BibTeX, the index and adding still work")
 
 
 class StandIn(urllib.request.HTTPSHandler):
@@ -374,5 +382,17 @@ def verify_checks():
                              [{"title": ["Introduction"], "container-title": ["Some Journal"]}], lambda *a: found.append(a))
         if found:
             fail(f"a short title on Crossref was taken for a longer one: {found}")
+    # bib_consistency also follows \include chapter .aux files and reads biber's .blg.
+    from latexlive import lints
+    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as root:
+        put(os.path.join(root, "refs.bib"),
+            "@article{a1, title={A Very Distinct Duplicate Paper Title}, booktitle={CVPR}}\n"
+            "@article{a2, title={A Very Distinct Duplicate Paper Title}, booktitle={Computer Vision and Pattern Recognition}}\n")
+        put(os.path.join(root, config.BUILD, "main-live.aux"), "\\relax\n\\@input{ch1.aux}\n")
+        put(os.path.join(root, config.BUILD, "ch1.aux"), "\\abx@aux@cite{0}{a1}\n\\abx@aux@cite{0}{a2}\n")
+        put(os.path.join(root, config.BUILD, "main-live.blg"), "[12] Biber.pm:131> INFO - Found BibTeX data source 'refs.bib'\n")
+        dups, venues = lints.bib_consistency(root, "main.pdf")
+        if len(dups) != 2 or len(venues) != 2:
+            fail(f"bib_consistency missed chapter .aux or biber .blg: dups={dups}, venues={venues}")
     ok("the check of the bibliography finds keys and titles twice, entries never cited, a year Crossref disagrees with,"
-       " a DOI it doesn't know, and a preprint published since")
+       " a DOI it doesn't know, and a preprint published since; bib_consistency follows chapter .aux and biber .blg")

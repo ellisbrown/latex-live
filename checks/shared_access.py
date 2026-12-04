@@ -502,8 +502,11 @@ def bib_checks():
         fail(f"POST bib/lookup of BibTeX for the editor: {found}")
     expect(via_proxy("ed", "/bib/add", "POST", {"bibtex": "@misc{One, title={Again}}", "file": "refs.bib"}), 409,
            "POST bib/add of a key refs.bib has, for the editor")
-    for path, body in (("/bib/lookup", {"query": "2312.00752"}), ("/bib/verify", {})):
-        if not expect_dict(via_proxy("ed", path, "POST", body), 403, f"POST {path} without LATEX_LIVE_LOOKUPS").get("lookupsOff"):
-            fail(f"POST {path} without LATEX_LIVE_LOOKUPS is refused, but not as lookups that are off")
+    if not expect_dict(via_proxy("ed", "/bib/lookup", "POST", {"query": "2312.00752"}), 403,
+                       "POST /bib/lookup without LATEX_LIVE_LOOKUPS").get("lookupsOff"):
+        fail("POST /bib/lookup without LATEX_LIVE_LOOKUPS is refused, but not as lookups that are off")
+    started = expect_dict(via_proxy("ed", "/bib/verify", "POST", {}), 202, "POST /bib/verify without LATEX_LIVE_LOOKUPS")
+    if not started.get("lookupsOff"):
+        fail(f"POST /bib/verify without LATEX_LIVE_LOOKUPS did not report lookupsOff: {started}")
     ok("the editor gets the bibliography with its counts, reads pasted BibTeX, and can't add a key the paper has; without"
-       " LATEX_LIVE_LOOKUPS (shared mode's default), lookups by ID and the check against Crossref are refused, saying why")
+       " LATEX_LIVE_LOOKUPS (shared mode's default), lookups by ID are refused and /bib/verify runs local checks only")

@@ -321,7 +321,34 @@ def scan_line(line):
     return None, spans
 
 
-def strip_source(text, kinds=(), comment_env=True):
+TODONOTES_PKG_RE = re.compile(r"\\usepackage(?:\[[^\]]*\])?\{[^}]*\btodonotes\b[^}]*\}")
+TODONOTES_USE_RE = re.compile(r"(?<!DocumentCommand)(?<!DocumentCommand )\\(todo|missingfigure)(?![a-zA-Z])")
+
+
+def skip_opt_args(text, i):
+    """Advance past optional [...] arguments (with balanced {...} groups inside) and whitespace, returning the index of
+    the mandatory { argument, or -1 if none follows."""
+    n = len(text)
+    while i < n:
+        while i < n and text[i].isspace():
+            i += 1
+        if i >= n or text[i] != "[":
+            break
+        i += 1
+        while i < n and text[i] != "]":
+            if text[i] == "{":
+                _, i = brace_group(text, i)
+            elif text[i] == "\\" and i + 1 < n:
+                i += 2
+            else:
+                i += 1
+        if i >= n:
+            return -1
+        i += 1
+    return i if i < n and text[i] == "{" else -1
+
+
+def strip_source(text, kinds=(), comment_env=True, todonotes=False):
     """A .tex file's text as the arXiv package holds it, and what came out: (text, {comments, hidden,
     notes}). Each change leaves what TeX typesets as it was:
 
@@ -330,8 +357,9 @@ def strip_source(text, kinds=(), comment_env=True):
       loses its text. A bare % stays.
     - An \\iffalse ... \\fi block, and a comment environment (unless the sources define their own or
       include it: comment_env False), go whole when they take whole lines.
-    - The notes (uses of the note macros in kinds, hidden in the package: NOTES_OFF) keep their
-      macro and lose their text: \\eb{} (a note is no longer in the PDF, but its text would be in the source).
+    - The notes (uses of the note macros in kinds, and todonotes' \\todo / \\missingfigure when
+      todonotes is True, hidden in the package: NOTES_OFF) keep their macro and lose their text:
+      \\eb{} (a note is no longer in the PDF, but its text would be in the source).
 
     What TeX reads verbatim (the environments of VERBATIM_ENVS, \\verb, \\url's argument) stays as it is.
     The package's own build, compared with the export, checks the whole (build_arxiv)."""
@@ -387,11 +415,23 @@ def strip_source(text, kinds=(), comment_env=True):
         out.append(line)
         at += len(line)
     text = "".join(out)
-    for m in reversed(list(note_use_re(kinds).finditer(text)) if kinds else []):
-        body, end = brace_group(text, m.end())
-        if body.strip() and not PARAM_RE.search(body) and not any(s <= m.start() < e for s, e in verbatim_spans):
-            text = text[:m.end()] + "{}" + text[end:]
-            found["notes"] += 1
+    matches = [(m.start(), m.end()) for m in note_use_re(kinds).finditer(text)] if kinds else []
+    if todonotes:
+        seen = {start for start, _ in matches}
+        for m in TODONOTES_USE_RE.finditer(text):
+            if m.start() not in seen and (brace := skip_opt_args(text, m.end())) >= 0:
+                matches.append((m.start(), brace))
+    edits, skip_until = [], -1
+    for start, brace in sorted(matches):
+        if start < skip_until or any(s <= start < e for s, e in verbatim_spans):
+            continue
+        body, end = brace_group(text, brace)
+        if body.strip() and not PARAM_RE.search(body):
+            edits.append((brace, end))
+            skip_until = end
+    for brace, end in reversed(edits):
+        text = text[:brace] + "{}" + text[end:]
+        found["notes"] += 1
     return text, found
 
 
@@ -474,11 +514,12 @@ def make_package(server, pdf, step):
         code = [COMMENT_RE.sub("", t) for t in tex.values()]
         kinds = note_kinds(code, latex_report.declared_notes(tex.values())[0])
         off = latex_report.notes_off(tex.values())  # (from the files as they are: the package loses the declarations' comments)
-        switches = any("showtodos" in t or "todonotes" in t for t in code)
+        uses_todonotes = any(TODONOTES_PKG_RE.search(t) for t in code)
+        switches = uses_todonotes or any("showtodos" in t or "todonotes" in t for t in code)
         comment_env = not any(OWN_COMMENT_ENV_RE.search(t) for t in code)
         found = collections.Counter()
         for name, text in tex.items():
-            text, counts = strip_source(text, kinds, comment_env)
+            text, counts = strip_source(text, kinds, comment_env, todonotes=uses_todonotes)
             found.update(counts)
             if name == f"{doc}.tex" and (m := DOCCLASS_RE.search(text)) and (kinds or switches):
                 at = m.end() - len("\\documentclass")  # (on the same line: \pdfoutput=1 stays where arXiv looks for it)

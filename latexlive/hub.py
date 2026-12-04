@@ -153,13 +153,19 @@ class HubHandler(BaseHandler):
         else:
             return self.send_json(502, {"error": f"no preview of {doc}.tex in {id_} answers"})
         self.send_response(resp.status)
-        self.csp_override = frame_policy()  # (the preview's own policy comes with its answer: the hub's adds no other)
+        csps = []
         for key, value in resp.getheaders():
-            if key.lower() in ("set-cookie", "connection", "transfer-encoding", "server", "date"):
+            low = key.lower()
+            if low in ("set-cookie", "connection", "transfer-encoding", "server", "date",
+                       "x-content-type-options", "x-frame-options", "referrer-policy"):
                 continue
-            if key.lower() == "location" and value.startswith("/"):
+            if low == "content-security-policy":
+                csps.append(value)
+                continue
+            if low == "location" and value.startswith("/"):
                 value = hub_path(id_, doc).rstrip("/") + value
             self.send_header(key, value)
+        self.csp_override = ", ".join(csps) if csps else frame_policy()  # (preserve cumulative upstream CSPs without duplicating headers)
         self.end_headers()
         try:
             shutil.copyfileobj(resp, self.wfile)

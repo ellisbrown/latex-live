@@ -331,9 +331,9 @@ Where the tabs don't fit with their names, they show their icons alone.
   then change it if you like and add it to a `.bib` file (a key the paper has
   already is refused). **Check** (the shield) lists keys and titles that are there twice,
   entries never cited, and, from Crossref, years that differ, DOIs it doesn't know, and preprints
-  published since. Looking up IDs and Check go online, to arXiv and Crossref
+  published since. Looking up IDs and the Crossref part of Check go online, to arXiv and Crossref
   (Check sends the cited entries' titles); a preview that doesn't allow that
-  says so, and pasting BibTeX still works ([setup](setup.md#environment-variables)).
+  says so, while pasting BibTeX and local bibliography checks still work ([setup](setup.md#environment-variables)).
 - **Files** (editors): the paper's sources and figures, in folders that fold,
   with a filter and a colored dot for each person who has a file open. Click a
   source to open it in the source pane, or a figure to see it, with a button
