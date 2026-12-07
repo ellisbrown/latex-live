@@ -7,7 +7,7 @@ LATEX_LIVE_USERS, an instance runs in shared mode instead: coauthors open it in 
 latexmk, each TeX run in a confined container. README.md and docs/ say what users see; CONTRIBUTING.md maps the code.
 
 Its modules, from the bottom up (each imports only from those before it; CONTRIBUTING.md says what each is for):
-config, standby, auth, roles, files, tools, git, latex, synctex, document, notes, sources, commits, note_writer, editor,
+config, standby, parent_watch, auth, roles, files, tools, git, latex, synctex, document, notes, sources, commits, note_writer, editor,
 file_actions, bib, agent, navigation, instances, build, baselines, status, logs, timing, shared_watch, shared_build,
 export, review_anchors, review_layout, review, lints, arxiv, checks, web, hub, handler, main.
 """

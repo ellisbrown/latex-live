@@ -66,7 +66,7 @@ def serve(paper_root, default_pdf, port, page_limit, hub_port=None):
     # start: a request (an export, a baseline) may come before main gets there, and must not run the host's TeX.
     server.tex_exec = container_exec(os.path.realpath(paper_root)) if config.SHARED else ""
     server.image_checked, server.image_note = 0, None
-    server.latexmk, server.lock, server.stopping, server.retried, server.no_build = None, None, False, -60, False
+    server.latexmk, server.latexmk_pipe, server.lock, server.stopping, server.retried, server.no_build = None, None, None, False, -60, False
     server.requests = queue.Queue()  # document switches and rebuilds, for the main thread (on_main_thread)
     server.editable, server.assets = None, None  # (editable_files, project_assets)
     load_added(server)  # (the Files tab's added files: server.added, server.added_file)
@@ -314,6 +314,10 @@ def main():
         server.stopping = True
         if server.latexmk:
             server.latexmk.terminate()
+            try:  # (a paused supervisor or latexmk — Ctrl+Z — handles SIGTERM once resumed)
+                server.latexmk.send_signal(signal.SIGCONT)
+            except OSError:
+                pass
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGHUP, stop)  # VS Code closing the task terminal
