@@ -1501,8 +1501,42 @@ def connection_cap_checks():
     if not dropped or not answered:
         fail(f"a server at its connection cap: the next connection {'was dropped' if dropped else 'was served'}, and once"
              f" the others ended, a new one {'was' if answered else 'was not'} served")
+    # Control: DualStackServer binds a free explicit port, and ignores non-EADDRINUSE probe errors (e.g. missing ::1).
+    import errno
+    with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as free_probe:
+        free_probe.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        free_probe.bind(("::", 0))
+        free_port = free_probe.getsockname()[1]
+    real_socket = socket.socket
+
+    class NoV6Loopback(real_socket):
+        def bind(self, addr):
+            if self.family == socket.AF_INET6 and addr[0] == "::1":
+                raise OSError(errno.EADDRNOTAVAIL, "Can't assign requested address")
+            return super().bind(addr)
+
+    with patched(web.sys, platform="darwin"), patched(web.socket, socket=NoV6Loopback):
+        ctl = web.DualStackServer(("::", free_port), Quiet)
+        ctl.server_close()
+    # Collision: binding (::, port) must raise EADDRINUSE when another listener holds 127.0.0.1, 0.0.0.0 or ::1.
+    for family, addr, v6only in ((socket.AF_INET, "127.0.0.1", False), (socket.AF_INET, "0.0.0.0", False),
+                                 (socket.AF_INET6, "::1", True)):
+        with socket.socket(family, socket.SOCK_STREAM) as other:
+            if v6only:
+                other.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+            other.bind((addr, 0))
+            other.listen(1)
+            busy = other.getsockname()[1]
+            try:
+                dup = web.DualStackServer(("::", busy), Quiet)
+            except OSError as e:
+                if e.errno != errno.EADDRINUSE:
+                    fail(f"DualStackServer on busy {addr}:{busy} raised errno {e.errno}, not EADDRINUSE: {e}")
+                continue
+            dup.server_close()
+            fail(f"DualStackServer bound (::, {busy}) while another listener already held {addr}:{busy}")
     ok("every server takes at most 64 connections at once, dropping new ones past that, and takes them again as others end;"
-       " it starts without looking its address's name up")
+       " it starts without looking its address's name up, binds a free port even without ::1, and refuses a busy port with EADDRINUSE")
 
 
 def header_deadline_checks():

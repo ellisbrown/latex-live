@@ -2,6 +2,7 @@
 for a browser without access, and BaseHandler, which checks who is asking and sends answers."""
 
 import base64
+import errno
 import hashlib
 import html
 import http.cookies
@@ -55,6 +56,26 @@ class DualStackServer(http.server.ThreadingHTTPServer):
     request_queue_size = 128  # (connections waiting to be taken: socketserver's 5 resets a burst where the system says so)
 
     def server_bind(self):
+        host, port = self.server_address[:2]
+        if not sys.platform.startswith("linux") and host in ("", "::") and port:
+            # Best-effort guard against macOS/BSD SO_REUSEADDR letting a wildcard bind (::) succeed
+            # alongside another listener on 0.0.0.0, 127.0.0.1 or ::1 (e.g. a forwarded port), which then
+            # steals loopback connections; a race between probe and bind remains. Re-raise only EADDRINUSE
+            # so a missing address such as ::1 (EADDRNOTAVAIL) does not make every port look taken.
+            for family, addr, v6only in (
+                (socket.AF_INET, ("0.0.0.0", port), False),
+                (socket.AF_INET, ("127.0.0.1", port), False),
+                (socket.AF_INET6, ("::1", port), True),
+            ):
+                try:
+                    with socket.socket(family, socket.SOCK_STREAM) as probe:
+                        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                        if v6only:
+                            probe.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+                        probe.bind(addr)
+                except OSError as e:
+                    if e.errno == errno.EADDRINUSE:
+                        raise
         self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)  # accept IPv4 too
         # (not HTTPServer's, which looks the address's name up (socket.getfqdn) for nothing: on macOS that can take a
         # minute, before the server takes its first request)
