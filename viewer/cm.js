@@ -1,8 +1,10 @@
 // CodeMirror, for the source pane: loaded on first use, with the pane's theme, highlighting, keys, folding of sections
 // and environments, completion (labels in \ref, keys in \cite, figures in \includegraphics, environments in \begin,
-// and common commands), a card for the reference, citation or figure under the pointer, and the notes marked in the
-// text. Other parts of the viewer add extensions of their own (addEditorExtension).
+// and common commands), a card for the reference, citation (its bibliography entry, from the Refs tab) or figure under
+// the pointer, and the notes marked in the text. Other parts of the viewer add extensions of their own
+// (addEditorExtension).
 
+import { el } from "./page.js";
 import { onThemeChange, theme as currentTheme } from "./theme.js";
 
 export let CM = null, cmLoading = null, cmExtensions = null; // CodeMirror, once loaded (loadEditor)
@@ -327,51 +329,129 @@ async function completeLatex(context, autocomplete) {
   return null;
 }
 
-// The card for what the pointer rests on: a citation key (its title, and a link to its entry), a reference (where its
-// label is, the line around it, and a link there), or a figure (its file, and a preview of it where another part of the
-// viewer gives one: setFigurePreview(fn), fn(path) an element). open(path, line) follows a link.
+// The card for what the pointer rests on: a citation key (citationCard), a reference (where its label is, the line
+// around it, and a link there), or a figure (its file, and a preview of it where another part of the viewer gives one:
+// setFigurePreview(fn), fn(path) an element). open(path, line) follows a link.
 let figurePreview = null;
 export function setFigurePreview(fn) { figurePreview = fn; }
+// A card: its kind ("Citation · key"), then rows [class, text, onclick?] (a button with onclick), those without text
+// left out, and elements as they are.
+function card(kind, ...rows) {
+  const dom = el("div", { className: "cm-hover-card" });
+  for (const row of [["hc-kind", kind], ...rows.filter(Boolean)]) {
+    if (row instanceof Node) dom.append(row);
+    else if (row[1]) dom.append(el(row[2] ? "button" : "div", { className: row[0], textContent: row[1], onclick: row[2] || null }));
+  }
+  return { dom };
+}
+const within = (m, col) => col >= m.index && col <= m.index + m[0].length;
+// The entry of a list in braces (m[1], the end of m) under the pointer, or the first one when the pointer is on the
+// command: [entry, its column], or [""] in empty braces.
+function entryAt(m, col) {
+  let from = m.index + m[0].length - 1 - m[1].length, first = null;
+  for (const part of m[1].split(",")) {
+    const entry = part.trim(), start = from + part.indexOf(entry);
+    from += part.length + 1;
+    if (entry && col >= start && col <= start + entry.length) return [entry, start];
+    first ??= entry ? [entry, start] : null;
+  }
+  return first || [""];
+}
+
+// The citation key at pos in a CodeMirror state, as the card and the palette's "Show … in Refs" find it: the key of a
+// \cite (\citet, \citep, \nocite…) under pos, or its first key when pos is on the command itself; {key, from, to}, or
+// null (empty braces, and \nocite{*}, which names no entry).
+const CITE = /\\[a-zA-Z]*cite[a-zA-Z]*\*?(?:\[[^\]]*\]){0,2}\{([^{}]*)\}/g;
+export function citationAt(state, pos) {
+  const line = state.doc.lineAt(pos), col = pos - line.from;
+  for (const m of line.text.matchAll(CITE)) {
+    if (!within(m, col)) continue;
+    const [key, start] = entryAt(m, col);
+    return key && key !== "*" ? { key, from: line.from + start, to: line.from + start + key.length } : null;
+  }
+  return null;
+}
+
+// What the Refs tab knows of the bibliography, for a citation's card (refs.js sets it: setBibliography): entry(key), a
+// promise of {entry: the key's entry in /bib/index (the same key, else one that differs only in case, as BibTeX
+// matches them) or null, hasBib: whether the paper has a .bib file}, or of null when the index can't be had (then the
+// card says what /completions does); show(key), which opens the entry in the Refs tab; and add(), its box for adding one.
+let bibliography = null;
+export function setBibliography(source) { bibliography = source; }
+
+// A citation's card: from the bibliography (found: entry's answer), the entry's title, its authors (shortAuthors; all
+// of them in the row's tooltip), venue and year, how often the paper cites it, its arXiv and DOI links (entryLinks), and
+// buttons that show it in the Refs tab and open it in its .bib file; or, for a key the bibliography doesn't have, a card
+// that says so, with a button to add an entry. Without the bibliography (listed: /completions' entry, if any), its title
+// and the .bib button. close() closes the card.
+function citationCard(key, found, listed, open, close) {
+  const act = (text, run) => el("button", { className: "hc-link", textContent: text, onclick: () => { close(); run(); } });
+  if (!found) {
+    return card(`Citation · ${key}`, ["hc-title", listed ? listed.title || "(no title)" : "Not in the paper's .bib files"],
+                listed && el("div", { className: "hc-acts" }, act(`Open ${listed.file}:${listed.line}`, () => open(listed.file, listed.line))));
+  }
+  const e = found.entry;
+  if (!e) {
+    const shown = card(`Citation · ${key}`, ["hc-title", "Not in the bibliography"],
+                       ["hc-meta", found.hasBib ? "No entry in the paper's .bib files has this key." : "This paper has no .bib file."],
+                       el("div", { className: "hc-acts" }, act("Add an entry in Refs", () => bibliography.add())));
+    shown.dom.firstChild.classList.add("warning");
+    return shown;
+  }
+  const meta = [shortAuthors(e.author), e.venue, e.year].filter(Boolean).join(" · ");
+  const links = entryLinks(e).map(([text, href]) => el("a", { className: "hc-link", href, target: "_blank", rel: "noopener noreferrer",
+                                                              textContent: `${text} ↗`, title: `Open ${href} in a new tab` }));
+  return card(`Citation · ${key}`, ["hc-title", e.title || "(no title)"],
+              meta && el("div", { className: "hc-meta", textContent: meta, title: e.author || "" }),
+              // (the count is of citations with the entry's own key, so it is left out for another letter case)
+              e.key !== key ? el("div", { className: "hc-meta warning", textContent: `The entry's key is ${e.key}, in other letter case.` })
+                : ["hc-meta", e.citeCount ? `Cited ${e.citeCount}× in the paper` : "Not cited in the paper's saved files"],
+              links.length && el("div", { className: "hc-acts" }, ...links),
+              el("div", { className: "hc-acts" }, act("Show in Refs", () => bibliography.show(e.key)),
+                 act(`Open ${e.file}:${e.line}`, () => open(e.file, e.line))));
+}
+
+// The authors of a BibTeX author field as a citation names them: one surname, two joined by "and", or the first one
+// "et al." (for three or more, or a list that ends in "others"). A surname is what comes before a name's first comma
+// ("Last, First"), else its last word.
+export function shortAuthors(field) {
+  const names = (field || "").replace(/[{}]/g, "").split(/\s+and\s+/i).map((n) => n.trim()).filter(Boolean);
+  const others = names.length > 1 && names[names.length - 1].toLowerCase() === "others";
+  const surnames = names.slice(0, others ? -1 : undefined)
+    .map((n) => (n.includes(",") ? n.slice(0, n.indexOf(",")) : n.split(/\s+/).pop()).trim()).filter(Boolean);
+  if (!surnames.length) return "";
+  if (surnames.length === 1) return others ? `${surnames[0]} et al.` : surnames[0];
+  return surnames.length === 2 && !others ? `${surnames[0]} and ${surnames[1]}` : `${surnames[0]} et al.`;
+}
+
+// An entry's links: [[label, URL]] to arXiv (its eprint, its arXiv URL, or a venue such as "arXiv preprint
+// arXiv:2312.00752") and to its DOI, for IDs that read as such only; each part of a path encoded on its own.
+const ARXIV_ID = /^(?:arxiv:\s*)?(\d{4}\.\d{4,5}(?:v\d+)?|[a-z-]+(?:\.[a-z]{2})?\/\d{7}(?:v\d+)?)$/i;
+const DOI = /^(?:(?:https?:\/\/)?(?:dx\.)?doi\.org\/|doi:\s*)?(10\.\d{4,9}\/[^\s"<>]+)$/i;
+const encodePath = (path) => path.split("/").map(encodeURIComponent).join("/");
+export function entryLinks(e) {
+  const links = [];
+  const arxiv = (e.arxiv || "").trim().match(ARXIV_ID) || (e.venue || "").match(/\barxiv:\s*(\d{4}\.\d{4,5}(?:v\d+)?)\b/i);
+  if (arxiv) links.push([`arXiv:${arxiv[1]}`, `https://arxiv.org/abs/${encodePath(arxiv[1])}`]);
+  const doi = (e.doi || "").trim().replace(/\.$/, "").match(DOI);
+  if (doi && !doi[1].split("/").some((part) => part === "." || part === "..")) {
+    links.push([`DOI ${doi[1]}`, `https://doi.org/${encodePath(doi[1])}`]);
+  }
+  return links;
+}
+
 function hoverCards(view, open) {
-  const card = (kind, ...rows) => {
-    const dom = document.createElement("div");
-    dom.className = "cm-hover-card";
-    for (const [cls, text, onclick] of [["hc-kind", kind], ...rows.filter(Boolean)]) {
-      if (!text) continue;
-      const row = document.createElement(onclick ? "button" : "div");
-      row.className = cls;
-      row.textContent = text;
-      if (onclick) row.onclick = onclick;
-      dom.append(row);
-    }
-    return { dom };
-  };
-  const at = (m, col) => col >= m.index && col <= m.index + m[0].length;
-  // The entry of a list in braces (m[1], the end of m) under the pointer, or the first one when the pointer is on the
-  // command: [entry, its column], or [""] in empty braces.
-  const entryAt = (m, col) => {
-    let from = m.index + m[0].length - 1 - m[1].length, first = null;
-    for (const part of m[1].split(",")) {
-      const entry = part.trim(), start = from + part.indexOf(entry);
-      from += part.length + 1;
-      if (entry && col >= start && col <= start + entry.length) return [entry, start];
-      first ??= entry ? [entry, start] : null;
-    }
-    return first || [""];
-  };
   return view.hoverTooltip(async (v, pos) => {
     const line = v.state.doc.lineAt(pos), col = pos - line.from, text = line.text;
-    for (const m of text.matchAll(/\\[a-zA-Z]*cite[a-zA-Z]*\*?(?:\[[^\]]*\]){0,2}\{([^{}]*)\}/g)) {
-      if (!at(m, col)) continue;
-      const [key, start] = entryAt(m, col);
-      if (!key) return null;
-      const entry = (await completionData()).keys.find((k) => k.key === key);
-      return { pos: line.from + start, end: line.from + start + key.length, above: true,
-               create: () => card(`Citation · ${key}`, ["hc-title", entry ? entry.title || "(no title)" : "Not in the paper's .bib files"],
-                                  entry && ["hc-link", `Open ${entry.file}:${entry.line}`, () => open(entry.file, entry.line)]) };
+    const cite = citationAt(v.state, pos);
+    if (cite) {
+      const found = (await bibliography?.entry(cite.key)) || null;
+      const listed = !found && (await completionData()).keys.find((k) => k.key === cite.key);
+      const close = () => v.dispatch({ effects: view.closeHoverTooltips });
+      return { pos: cite.from, end: cite.to, above: true, create: () => citationCard(cite.key, found, listed, open, close) };
     }
     for (const m of text.matchAll(/\\(?!href)[a-zA-Z]*ref\*?\{([^{}]*)\}/g)) {
-      if (!at(m, col)) continue;
+      if (!within(m, col)) continue;
       const [label, start] = entryAt(m, col);
       if (!label) return null;
       const data = await completionData();
@@ -382,7 +462,7 @@ function hoverCards(view, open) {
                                      : card(`Reference · ${label}`, ["hc-meta", "No such label in the paper's files"])) };
     }
     for (const m of text.matchAll(/\\includegraphics\*?(?:\[[^\]]*\])?\{([^{}]*)\}/g)) {
-      if (!at(m, col)) continue;
+      if (!within(m, col)) continue;
       const name = m[1].trim();
       if (!name) return null;
       const figures = (await completionData()).figures;

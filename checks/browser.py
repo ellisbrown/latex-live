@@ -4,7 +4,8 @@ list, the palette and (for an editor) the source pane, and no page error or cons
 anything the page's Content-Security-Policy refuses; and the keyboard gets around (the sidebar's tabs, the shortcuts'
 dialog, which keeps the viewer's other keys from acting behind it, the palette's box, the Compare panel opened from the
 palette, a file's row in the Files tab), with the tabs in one row; looking again in the Files tab with nothing changed
-draws no row anew; a request whose answer's body is cut off, or JSON null, is no success (net.js); and a declared note
+draws no row anew; a request whose answer's body is cut off, or JSON null, is no success (net.js); the source pane's card
+for a citation key shows its bibliography entry and opens it in the Refs tab (cite_card_checks); and a declared note
 macro's note is written, listed, shown as a bubble and resolved (declared_note_checks). Optional: without the playwright
 package or a Chromium for it, it says so
 and checks nothing (pip install playwright, then playwright install chromium; or LATEX_LIVE_CHECK_CHROMIUM, a
@@ -16,10 +17,11 @@ import os
 from .base import fail, ok
 
 
-def browser_checks(url, editor=True, answer=None, who="the viewer"):
+def browser_checks(url, editor=True, answer=None, who="the viewer", cites=False):
     """Check the viewer at url (with its token, which fail's redaction keeps out of the output) in headless Chromium;
     without editor, not the source pane (a viewer's or commenter's). answer: for each request the browser makes,
-    (status, [(header, value)], body) to answer it with, instead of the network (shared mode's trusted proxy)."""
+    (status, [(header, value)], body) to answer it with, instead of the network (shared mode's trusted proxy). cites:
+    the paper has CITE_FILES, for cite_card_checks."""
     try:
         from playwright.sync_api import Error, sync_playwright
     except ImportError:
@@ -100,6 +102,8 @@ def browser_checks(url, editor=True, answer=None, who="the viewer"):
                     errors.append(f"the sidebar's tabs take {len(set(tops))} rows")
                 if "files" in tabs:
                     files_tab_checks(page, errors, redraws=not answer)  # (shared mode: others' comings and goings redraw)
+                if cites:
+                    cite_card_checks(page, errors)
             page.wait_for_timeout(500)  # (for what the last click started)
             if not answer:  # (the owner's preview: the same code as a coauthor's)
                 cut_checks(open_page(), url, errors)
@@ -114,6 +118,9 @@ def browser_checks(url, editor=True, answer=None, who="the viewer"):
        f" shortcuts, the palette{', the Compare panel' if compared else ''}{' and the source pane' if editor else ''}, from the"
        " keyboard too, with no page or console"
        " error, nor anything its CSP refuses; a cut-off or null answer is no success"
+       + ("; a citation key's card shows its entry (shortened authors, venue, year, citations, arXiv and DOI links), says"
+          " when a key is not in the bibliography, and opens the entry in the Refs tab, from the card and from the palette,"
+          " legible in both themes" if cites else "")
        + ("; where to cut fails quietly when drawing a page is cancelled, and two looks at once mark each spot once"
           if not answer else ""))
 
@@ -342,6 +349,183 @@ def files_tab_checks(page, errors, redraws=True):
     page.wait_for_timeout(300)  # (the answer drawn, if it were)
     if not page.locator("#files .files-file[data-marked=yes]").count():
         errors.append("looking again in the Files tab with nothing changed draws its rows anew")
+
+
+# The scratch paper's files for cite_card_checks (preview puts them beside main.tex, which reads neither): a .bib with
+# an entry that has an arXiv ID only in its journal and a DOI, and one with an old-style arXiv eprint and a key in other
+# letter case than its citation; and a .tex that cites them (twice, plus once in a comment that doesn't count) and a key
+# that no .bib file has.
+CITE_FILES = {
+    "refs.bib": "@article{doe2023alpha,\n  title={Alpha: A Test Entry},\n  author={Doe, Jane and Roe, Richard and Poe, Edgar},\n"
+                "  journal={arXiv preprint arXiv:2312.00752},\n  year={2023},\n  doi={10.1000/xyz-123}\n}\n\n"
+                "@inproceedings{Beta2021,\n  title={{Beta} Methods},\n  author={Ann Smith and Bo Jones},\n"
+                "  booktitle={Proceedings of Tests},\n  year={2021},\n  eprint={hep-th/9901001}\n}\n",
+    "cites.tex": "Some text \\citep[see][p.~2]{doe2023alpha, nokey} and \\citet{beta2021},\nagain \\cite{doe2023alpha}.\n"
+                 "% \\cite{doe2023alpha}\n",
+}
+
+# The card's links (entryLinks) and authors (shortAuthors), from cm.js: [[what, got, expected]].
+CARD_HELPERS = """async () => {
+  const cm = await import(new URL("viewer/cm.js", document.baseURI).href);
+  const links = (e) => cm.entryLinks(e).map(([, href]) => href);
+  return [
+    ["authors of 'Doe, Jane'", cm.shortAuthors("Doe, Jane"), "Doe"],
+    ["authors of two", cm.shortAuthors("Jane Doe and Richard {Roe}"), "Doe and Roe"],
+    ["authors of three", cm.shortAuthors("Doe, J. and Roe, R. AND Poe, E."), "Doe et al."],
+    ["authors ending in others", cm.shortAuthors("Jane Doe and others"), "Doe et al."],
+    ["no authors", cm.shortAuthors(""), ""],
+    ["an eprint with arXiv: and a version", links({ arxiv: "arXiv:2312.00752v2" }), ["https://arxiv.org/abs/2312.00752v2"]],
+    ["an old-style eprint", links({ arxiv: "hep-th/9901001" }), ["https://arxiv.org/abs/hep-th/9901001"]],
+    ["an arXiv ID in the venue", links({ venue: "arXiv preprint arXiv:2312.00752" }), ["https://arxiv.org/abs/2312.00752"]],
+    ["a DOI as a link", links({ doi: "https://doi.org/10.1000/a(b)c." }), ["https://doi.org/10.1000/a(b)c"]],
+    ["a DOI with # and ?", links({ doi: "10.1000/x#y?z" }), ["https://doi.org/10.1000/x%23y%3Fz"]],
+    ["a DOI with ..", links({ doi: "10.1000/../x" }), []],
+    ["a DOI with a space", links({ doi: "10.1000/a b" }), []],
+    ["an eprint that is a script", links({ arxiv: "javascript:alert(1)" }), []],
+  ];
+}"""
+
+# The source's text at the middle of the nth occurrence of text, scrolled into view: its point on screen, {x, y}.
+TEXT_POINT = """async ([text, nth]) => {
+  const { cmView } = await import(new URL("viewer/editor.js", document.baseURI).href);
+  const doc = cmView.state.doc.toString();
+  let at = -1;
+  for (let i = 0; i <= nth; i++) at = doc.indexOf(text, at + 1);
+  if (at < 0) return null;
+  const pos = at + Math.floor(text.length / 2);
+  cmView.dispatch({ effects: cmView.constructor.scrollIntoView(pos, { y: "center" }) });
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const c = cmView.coordsAtPos(pos);
+  return c && { x: c.left + 1, y: (c.top + c.bottom) / 2, pos };
+}"""
+
+# The contrast of rows of the shown card (selectors) against its background, in the light and the dark theme:
+# [{theme, row, ratio, fg, bg}].
+CARD_CONTRAST = """(rows) => {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const rgb = (s) => {
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = s;
+    ctx.fillRect(0, 0, 1, 1);
+    return [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)].map((v) => v / 255);
+  };
+  const lum = (c) => c.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const out = [], was = document.documentElement.dataset.theme;
+  for (const theme of ["light", "dark"]) {
+    document.documentElement.dataset.theme = theme;
+    const bg = getComputedStyle(document.querySelector(".cm-tooltip-hover")).backgroundColor;
+    for (const row of rows) {
+      const fg = getComputedStyle(document.querySelector(`.cm-tooltip-hover ${row}`)).color;
+      const l1 = lum(rgb(fg)), l2 = lum(rgb(bg));
+      out.push({ theme, row, fg, bg, ratio: (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05) });
+    }
+  }
+  document.documentElement.dataset.theme = was;
+  return out;
+}"""
+
+
+def cite_card_checks(page, errors):
+    """The source pane's card for a citation key, on CITE_FILES: it shows the entry's title, its authors shortened, its
+    venue and year, how often the paper cites it (not counting a comment) and its arXiv and DOI links (opening in a new
+    tab, without a referrer), legibly in the light and the dark theme; Show in Refs closes it and opens the Refs tab
+    filtered to the entry, which is marked, has the focus and names its authors alike; a key that no .bib file has gets a card that says so,
+    whose button opens the box that adds an entry; a key in other letter case finds its entry and says so; and with the
+    cursor on a key, the palette's "Show … in Refs" opens that entry. Also the card's helpers (CARD_HELPERS)."""
+    for what, got, expected in page.evaluate(CARD_HELPERS):
+        if got != expected:
+            errors.append(f"the citation card's {what}: {got!r}, not {expected!r}")
+    page.evaluate("""async () => {
+        const { showEditor } = await import(new URL("viewer/editor.js", document.baseURI).href);
+        await showEditor(true, { path: "cites.tex", focus: false });
+    }""")
+    page.wait_for_selector('#editorTabs .tab.on[data-path="cites.tex"]', timeout=10_000)
+
+    def card(text, nth=0):
+        """The card for the source's text there (a fresh one: the last one closed first)."""
+        page.mouse.move(0, 0)
+        page.locator(".cm-tooltip-hover").first.wait_for(state="detached", timeout=5_000)
+        point = page.evaluate(TEXT_POINT, [text, nth])
+        if not point:
+            raise AssertionError(f"{text!r} is not on screen in cites.tex")
+        page.mouse.move(point["x"], point["y"], steps=3)
+        shown = page.locator(".cm-tooltip-hover .cm-hover-card", has_text="Citation ·")  # (not a build warning's, beside it)
+        shown.wait_for(timeout=10_000)
+        return shown
+
+    def legible(rows):
+        """The shown card's rows (selectors) at 4.5:1 or more against it, in both themes."""
+        for c in page.evaluate(CARD_CONTRAST, rows):
+            if c["ratio"] < 4.5:
+                errors.append(f"in the {c['theme']} theme, the citation card's {c['row']} is {c['ratio']:.2f}:1 ({c['fg']} on {c['bg']})")
+
+    def until(script, timeout=10_000):
+        """Whether script (an expression, evaluated in the page) came true within timeout ms (not wait_for_function,
+        which the page's policy refuses)."""
+        for _ in range(timeout // 100):
+            if page.evaluate(script):
+                return True
+            page.wait_for_timeout(100)
+        return False
+
+    try:
+        shown = card("doe2023alpha")
+        rows = shown.locator(".hc-kind, .hc-title, .hc-meta").all_inner_texts()
+        expected = ["Citation · doe2023alpha", "Alpha: A Test Entry", "Doe et al. · arXiv preprint arXiv:2312.00752 · 2023",
+                    "Cited 2× in the paper"]
+        if [r.strip() for r in rows] != expected and [r.strip() for r in rows] != [expected[0].upper(), *expected[1:]]:
+            errors.append(f"the card of a cited key reads {rows!r}, not {expected!r}")
+        links = shown.locator("a.hc-link").evaluate_all("as => as.map((a) => [a.href, a.target, a.rel])")
+        if links != [["https://arxiv.org/abs/2312.00752", "_blank", "noopener noreferrer"],
+                     ["https://doi.org/10.1000/xyz-123", "_blank", "noopener noreferrer"]]:
+            errors.append(f"the card's arXiv and DOI links: {links!r}")
+        legible([".hc-title", ".hc-meta", "a.hc-link", "button.hc-link"])
+        shown.locator("button.hc-link", has_text="Show in Refs").click()
+        page.locator(".cm-tooltip-hover").first.wait_for(state="detached", timeout=5_000)
+        page.wait_for_selector('#refs:not([hidden]) .refs-card.picked[data-key="doe2023alpha"]', timeout=10_000)
+        if not until("document.activeElement?.dataset?.key === 'doe2023alpha' && document.querySelector('#refs .refs-card') === document.activeElement"):
+            errors.append("Show in Refs doesn't give the focus to the entry's card, first in the list")
+        if page.locator("#refs .panel-bar input[type=search]").input_value() != "doe2023alpha":
+            errors.append("Show in Refs doesn't filter the Refs tab to the key")
+        if (meta := page.locator("#refs .refs-card.picked .refs-meta").inner_text().strip()) != expected[2]:
+            errors.append(f"the Refs tab's card names the entry's authors as {meta!r}, not as the source pane's card does")
+
+        shown = card("nokey")
+        rows = [r.strip() for r in shown.locator(".hc-title, .hc-meta").all_inner_texts()]
+        if rows != ["Not in the bibliography", "No entry in the paper's .bib files has this key."] or \
+                not shown.locator(".hc-kind.warning").count():
+            errors.append(f"the card of a key that no .bib file has reads {rows!r}")
+        legible([".hc-kind.warning"])
+        shown.locator("button.hc-link", has_text="Add an entry in Refs").click()
+        page.wait_for_selector("#refs .refs-add:not([hidden])", timeout=5_000)
+
+        shown = card("beta2021")
+        rows = [r.strip() for r in shown.locator(".hc-title, .hc-meta").all_inner_texts()]
+        links = shown.locator("a.hc-link").evaluate_all("as => as.map((a) => a.href)")
+        if rows != ["Beta Methods", "Smith and Jones · Proceedings of Tests · 2021", "The entry's key is Beta2021, in other letter case."] \
+                or links != ["https://arxiv.org/abs/hep-th/9901001"]:
+            errors.append(f"the card of a key in other letter case reads {rows!r}, with links {links!r}")
+        legible([".hc-meta.warning"])
+
+        page.mouse.move(0, 0)
+        page.evaluate("""async (pos) => {
+            const { cmView } = await import(new URL("viewer/editor.js", document.baseURI).href);
+            cmView.dispatch({ selection: { anchor: pos } });
+            cmView.focus();
+        }""", page.evaluate(TEXT_POINT, ["beta2021", 0])["pos"])
+        page.keyboard.press("Meta+k" if page.evaluate("/^Mac|^iP/.test(navigator.platform)") else "Control+k")
+        page.wait_for_selector("#paletteBackdrop:not([hidden])", timeout=10_000)
+        page.keyboard.type("Show beta2021 in Refs")
+        page.wait_for_selector("#paletteResults [role=option]", timeout=10_000)
+        page.keyboard.press("Enter")
+        page.wait_for_selector('#refs:not([hidden]) .refs-card.picked[data-key="Beta2021"]', timeout=10_000)
+        if not until("document.activeElement?.dataset?.key === 'Beta2021'"):
+            errors.append("the palette's Show beta2021 in Refs doesn't give the focus to the entry Beta2021")
+    except AssertionError as e:
+        errors.append(f"the citation card: {e}")
 
 
 def landscape_browser_checks(url):
