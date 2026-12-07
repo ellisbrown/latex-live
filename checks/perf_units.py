@@ -199,19 +199,23 @@ def inverse_cache_checks():
             {"file": "main.pdf", "page": True, "x": 100, "y": 200}, {"file": "main.pdf", "page": 1.5, "x": 100, "y": 200},
             {"file": "main.pdf", "page": 0, "x": 100, "y": 200}, {"file": "main.pdf", "page": -1, "x": 100, "y": 200},
             {"file": "main.pdf", "page": float("inf"), "x": 100, "y": 200}, {"file": "main.pdf", "page": 1, "x": float("inf"), "y": 1},
-            {"file": "main.pdf", "page": 1, "x": 10**400, "y": 1}, {"file": 123, "page": 1, "x": 1, "y": 1}, {})]
+            {"file": "main.pdf", "page": 1, "x": 10**400, "y": 1}, {"file": 123, "page": 1, "x": 1, "y": 1}, {},
+            {"file": "main.pdf", "page": "9" * 5000, "x": 1, "y": 1})]  # (past Python's limit on reading digits)
         with patched(config, SHARED=True):
             shared_edit = navigation.synctex_edit(server, {"file": "main.pdf", "page": 1, "x": 10, "y": 10})[0]
         cw_float = navigation.clicked_word({"word": "Quokka", "occurrence": 1.0, "count": 2.0})
         cw_bad = navigation.clicked_word({"word": "Quokka", "occurrence": 1.5, "count": float("inf")})
+        cw_long = navigation.clicked_word({"word": "Quokka", "occurrence": "9" * 5000, "count": ["-" + "9" * 5000]})
         if (len(calls) != 5 or miss != [(404, "no source location here")] * 2 or found != (os.path.join(root, "main.tex"), 3)
                 or bad[0] != 400 or other != first or "main.tex:3" not in text or nan != [400] * 3
                 or bad_edit != [400] * len(bad_edit) or shared_edit != 403
-                or (cw_float["occurrence"], cw_float["count"]) != (1, 2) or (cw_bad["occurrence"], cw_bad["count"]) != (-1, 0)):
+                or (cw_float["occurrence"], cw_float["count"]) != (1, 2) or (cw_bad["occurrence"], cw_bad["count"]) != (-1, 0)
+                or (cw_long["occurrence"], cw_long["count"]) != (-1, 0)):
             fail(f"inverse search's cache: {len(calls)} lookups ({calls}), misses {miss}, then {found}, a bad name {bad},"
-                 f" the owner's form {status} {text}, bad POSTs {bad_edit}, shared {shared_edit}, clicked_word {cw_float} {cw_bad}")
+                 f" the owner's form {status} {text}, bad POSTs {bad_edit}, shared {shared_edit}, clicked_word {cw_float} {cw_bad} {cw_long}")
     ok("inverse search looks a spot up once per build (half-point grain), again a few seconds after it found nothing,"
-       " and refuses a bad PDF name without a lookup")
+       " and refuses a bad PDF name without a lookup; POST /synctex refuses a page, spot or word count that is no number"
+       " (also one of thousands of digits)")
 
 
 def make_synctex(pages=3):

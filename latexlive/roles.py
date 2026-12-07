@@ -9,14 +9,13 @@ def least_role(method, path):
     """The least role that may make a request in shared mode, or None for what no one may there (switch:
     a shared preview serves one document; agent/revise: the agent hook runs a program of the owner's on this
     machine, which shared mode never does; POST /synctex: opens the owner's host editor on a path from build/);
-    whatever is not listed is the owner's (open, instances,
-    papers, commit, and the arXiv package, which holds every source file the build reads: arxiv).
+    whatever is not listed is the owner's (open, instances, papers, commit, and the arXiv package, which holds every
+    source file the build reads: arxiv).
     Downloading the paper without its notes (export) or with its notes in the margin (review) is
     reading it: each builds at most once per build of the document (start_export,
     start_review), and the baselines that change highlights compare with (editors) once per commit
     (base_status); each starts only with a POST, whose Origin says it comes from the viewer's own page.
-    Anyone signed in may sign
-    out (logout). The checks quote the sources' comments and the text in their false branches, the build's log
+    Anyone signed in may sign out (logout). The checks quote the sources' comments and the text in their false branches, the build's log
     quotes the sources, the Notes tab's hint names macros they define and declare (notehint), and the baselines
     show earlier versions of the text, which only editors see (shared_pdfs,
     viewer_status). The bibliography is the editors' too (bib): it adds to the .bib files and, with

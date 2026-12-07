@@ -13,6 +13,7 @@ Chromium's path). Only the checks use Playwright: latex-live itself needs nothin
 
 import json
 import os
+import urllib.parse
 
 from .base import fail, ok
 
@@ -232,7 +233,8 @@ def cut_checks(page, url, errors):
 def dblclick_checks(open_page, url, errors):
     """Double-clicking the PDF under the hub's /p/<paper>/<doc>/: a current server receives POST /synctex,
     while a server older than this viewer (whose /me omits can.synctexPost) receives GET /synctex?...&json=1
-    followed by POST /open instead of POST /synctex."""
+    followed by POST /open instead of POST /synctex. (Such a server opens the editor itself on a GET without
+    json=1, so the check asks for it on every GET /synctex: the server here answers JSON either way.)"""
     # 1. Current server: double-click sends POST /synctex under the hub prefix.
     page = open_page()
     try:
@@ -257,8 +259,12 @@ def dblclick_checks(open_page, url, errors):
             body.get("can", {}).pop("synctexPost", None)
             route.fulfill(response=r, body=json.dumps(body))
         page.route("**/me", older_me)
-        page.on("request", lambda req: (req.url.split("?")[0].endswith(("/synctex", "/open"))
-                                        and seen.append((req.method, req.url.split("?")[0].rsplit("/", 1)[-1]))))
+        def asked(req):
+            path, _, query = req.url.partition("?")
+            if path.endswith(("/synctex", "/open")):
+                json_asked = urllib.parse.parse_qs(query).get("json") == ["1"]
+                seen.append((req.method, path.rsplit("/", 1)[-1] + ("?json=1" if json_asked else "")))
+        page.on("request", asked)
         page.goto(url)
         page.wait_for_selector(".page canvas", timeout=30_000)
         word = page.locator(".page[data-page-number='1'] .textLayer span", has_text="Quokka").first
@@ -266,7 +272,8 @@ def dblclick_checks(open_page, url, errors):
         with page.expect_response(lambda r: r.request.method == "POST" and r.url.split("?")[0].endswith("/open"),
                                   timeout=15_000) as resp:
             word.dblclick()
-        if resp.value.status != 200 or ("POST", "synctex") in seen or ("GET", "synctex") not in seen:
+        if (resp.value.status != 200 or ("POST", "synctex") in seen or ("GET", "synctex?json=1") not in seen
+                or ("GET", "synctex") in seen):
             errors.append(f"double-click on older server (/me without synctexPost): POST /open {resp.value.status}, requests {seen}")
     finally:
         page.close()
