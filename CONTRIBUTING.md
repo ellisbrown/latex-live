@@ -132,10 +132,14 @@ How the pieces meet:
   `config.default_port`), so users forward one port.
 - **Every request.** A server answers only to its own host names
   (`auth.host_kinds`), exchanges a link's token for a signed session cookie
-  (`auth.new_session`, checked in `BaseHandler.authorize`), and acts only on a
-  POST whose `Origin` is the viewer's own page (`BaseHandler.origin_allowed`,
-  before the body is read). Every page carries a policy that runs only the
-  server's own scripts (`web.page_policy`).
+  (`auth.new_session`, checked in `BaseHandler.authorize`; in local mode,
+  accepts connections only from this machine on loopback host names without a
+  token and checks `Sec-Fetch-Site`), and acts only on a POST whose `Origin` is
+  the viewer's own page (`BaseHandler.origin_allowed`, before the body is read;
+  in local mode, a missing `Origin` is refused too). Every response carries
+  `Cross-Origin-Resource-Policy: same-origin` and `X-Content-Type-Options:
+  nosniff`, and every page carries a policy that runs only the server's own
+  scripts (`web.page_policy`).
 - **Shared mode** (`LATEX_LIVE_USERS`): roles from the users file
   (`Handler.permitted`, `roles.least_role`), exactly `--port`, loopback peers
   only (`web.LoopbackServer`), no hub, per-user request caps
@@ -199,7 +203,7 @@ information between latex-live's own processes:
   standbys; `LATEX_LIVE_STANDBY_LABEL`: a standby's container label.
 - `LATEX_LIVE_EARLY_LABEL`, `LATEX_LIVE_CLEAN_PASS`: what ties a notes-free
   pass's runs to it.
-- `LATEX_LIVE_CHECK_PORT` (the first of the 27 ports `check.py` takes) and
+- `LATEX_LIVE_CHECK_PORT` (the first of the 30 ports `check.py` takes) and
   `LATEX_LIVE_CHECK_CHROMIUM` (a Chromium for the browser checks): for
   `check.py` only.
 
@@ -214,7 +218,7 @@ its top what it checks; each `ok` line says what passed.
 
 | Part | Modules |
 |---|---|
-| Foundation | `base` (where the checks run: the checkout, 27 ports, the instances' environment; `ok`, `fail`, `wait_for`, `in_thread`), `helpers` (files, git, instances and requests to them, `fake_server`, `patched`, stand-ins, the image probe), `papers` (the scratch paper) |
+| Foundation | `base` (where the checks run: the checkout, 30 ports, the instances' environment; `ok`, `fail`, `wait_for`, `in_thread`), `helpers` (files, git, instances and requests to them, `fake_server`, `patched`, stand-ins, the image probe), `papers` (the scratch paper) |
 | Building blocks | `access` (who reaches the owner's preview), `browser` (the viewer in headless Chromium, with Playwright) |
 | The checkout as it is | `static` (the checkout as it is: the Python compiles, also with 3.9; the import map; the viewer's modules parse and link, through `link.mjs` in Node; every setting documented) |
 | The server's parts | `shared_units`, `perf_units`, `bib_units`, `files_units`, `history_units`, `agent_units`, `notes_units`, and `units`, which runs them (the server's parts without an instance; also that every route has a role case, `CAPS` is complete, and no unit check writes in the state folder every check sees, which would be the user's) |
@@ -233,8 +237,9 @@ A check patches a function where the code that calls it looks it up (e.g.
   when the thread that started it exits. Request handlers hand such work to the
   main loop (`on_main_thread`).
 - **Never print the token**, a URL containing `?t=`, a personal link's token
-  from a users file, or a session cookie. Every request needs one, and anything
-  that reaches the port can send requests.
+  from a users file, or a session cookie. Outside local mode (loopback-only,
+  single-user machines, never in shared mode), every request needs one, and
+  anything that reaches the port can send requests.
 - **Nothing acts on a GET, in any mode.** Actions and builds made on request
   are POSTs (`handler.POSTS`), which go through the `Origin` check and take a
   JSON object.

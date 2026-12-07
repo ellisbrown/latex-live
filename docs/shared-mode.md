@@ -520,7 +520,8 @@ instance treats the paper and everything TeX writes as theirs.
 - **Agent plugins.** A shared instance never runs an [agent
   plugin](agent-plugins.md), whatever `LATEX_LIVE_AGENT_CMD` says, not even for
   the owner.
-- **Links and tokens.** Anyone with a personal link is that person: send links
+- **Links and tokens.** Shared mode never runs in local mode (`--local` and
+  `LATEX_LIVE_LOCAL=1` are refused). Anyone with a personal link is that person: send links
   privately, and delete a token to end that access. The instance's owner token
   (in `$LATEX_LIVE_STATE`) opens everything: keep it to yourself; if others can
   read its file, the instance makes it private at the start and says so. The

@@ -9,7 +9,7 @@ import { readBody, signInPage, unreachable } from "./net.js";
 // this viewer has no /me: the owner then, as before, without the browser editor (and with the GET
 // forms of switch, diff and open, the only ones it knows).
 const ALL_CAN = { comment: true, edit: true, rebuild: true, compare: true, switch: true, openHost: true, download: true };
-export let me = { id: "", name: "", macro: "", role: "owner", shared: false, owner: "", legacy: true, can: ALL_CAN };
+export let me = { id: "", name: "", macro: "", role: "owner", shared: false, local: false, owner: "", legacy: true, can: ALL_CAN };
 export const isCollaborator = () => me.shared && me.role !== "owner";
 export const ownerName = () => me.owner || "the owner";
 

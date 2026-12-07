@@ -62,7 +62,7 @@ From left to right:
 | ↻ | Rebuilds from scratch, e.g. after another build (`make`) replaced the PDF and SyncTeX no longer matches it. |
 | Pages, status | The [page badge](#page-limit-and-space) and the build's status. |
 | Sun or moon | The light or dark theme. |
-| ⋯ | The look ([layout](#the-layout)), Compare with an earlier version, Keyboard shortcuts, the Welcome guide, Sign out (the browser forgets its sign-in, for every preview at that address, until you open the link with `?t=` again), and the version, which links to the repository. On a narrow window, the top bar stays one row: the controls that don't fit move into this menu, least used first. |
+| ⋯ | The look ([layout](#the-layout)), Compare with an earlier version, Keyboard shortcuts, the Welcome guide, Sign out (in token and personal-link modes: the browser forgets its sign-in, for every preview at that address, until you open the link with `?t=` again; hidden in local mode and behind a trusted proxy), and the version, which links to the repository. On a narrow window, the top bar stays one row: the controls that don't fit move into this menu, least used first. |
 
 ## The PDF's bar
 

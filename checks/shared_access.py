@@ -258,7 +258,8 @@ def role_checks(sh):
     page = via_proxy("vw", "/viewer.html?file=main.pdf")
     import_map = re.search(rb'<script type="importmap">(.*?)</script>', page[2], re.S).group(1)
     hashed = f"'sha256-{base64.b64encode(hashlib.sha256(import_map).digest()).decode()}'"
-    for name, want in (("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY"), ("Referrer-Policy", "no-referrer"),
+    for name, want in (("X-Content-Type-Options", "nosniff"), ("Cross-Origin-Resource-Policy", "same-origin"),
+                       ("X-Frame-Options", "DENY"), ("Referrer-Policy", "no-referrer"),
                        ("Content-Security-Policy", "frame-ancestors 'none'"),
                        ("Content-Security-Policy", f"script-src 'self' 'wasm-unsafe-eval' {hashed};"),
                        ("Content-Security-Policy", "object-src 'none'"), ("Content-Security-Policy", "base-uri 'none'")):

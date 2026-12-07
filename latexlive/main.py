@@ -10,6 +10,7 @@ import signal
 import sys
 import threading
 import time
+import webbrowser
 
 from . import DESCRIPTION, config
 from .auth import load_token, load_users, secure_token_file, users
@@ -18,7 +19,7 @@ from .commits import commit_at_exit, start_commits
 from .files import pdf_path
 from .git import git_user
 from .handler import Handler
-from .hub import hub_path, hub_port, hub_watch, replace_stuck_hub
+from .hub import hub_conflict, hub_path, hub_port, hub_watch, replace_stuck_hub
 from .instances import instance_answers, instances, paper_id, record_port, runs_here, stop_instance, take_lock
 from .latex import paper_root_of, pick_doc, root_docs
 from .navigation import open_in_editor
@@ -40,7 +41,7 @@ def serve(paper_root, default_pdf, port, page_limit, hub_port=None):
     # port: the proxy sends coauthors there, and must not reach another preview that holds it.
     for p in [port] if config.SHARED else range(port, port + 10):
         try:
-            server = (LoopbackServer if config.SHARED else DualStackServer)(("::", p), Handler)
+            server = (LoopbackServer if config.SHARED or config.LOCAL else DualStackServer)(("::", p), Handler)
             break
         except OSError:
             continue
@@ -111,11 +112,18 @@ def image_label():
     return "TeX Live 2024" if config.TEXLIVE_IMAGE == config.DEFAULT_IMAGE else f"the image {config.TEXLIVE_IMAGE}"
 
 
-def print_urls(port, path="/"):
+def print_urls(port, path="/", local=None):
+    is_local = config.LOCAL if local is None else local
+    if is_local:
+        url = f"http://localhost:{port}{path}"
+        print(f"=== latex-live: viewer: {url}", flush=True)
+        return url
     token = load_token()
-    print(f"=== latex-live: viewer (on a remote machine, forward port {port} first): http://localhost:{port}{path}?t={token}", flush=True)
+    url = f"http://localhost:{port}{path}?t={token}"
+    print(f"=== latex-live: viewer (on a remote machine, forward port {port} first): {url}", flush=True)
     if config.HOST and not config.SHARED:  # (a shared instance answers only on this machine)
         print(f"=== latex-live: viewer, direct: http://{config.HOST}:{port}{path}?t={token}", flush=True)
+    return url
 
 
 def print_shared_urls(port):
@@ -161,16 +169,18 @@ def check_shared(args):
         del os.environ[key]                                            # the commits go to the paper's own checkout, as theirs)
 
 
-def print_hub_urls(doc, fallback_port, wait=0):
-    """The doc's viewer URLs through the hub (waiting up to wait seconds for one to serve it),
-    else on fallback_port."""
-    end = time.monotonic() + wait
-    while not (hub := hub_port()) and time.monotonic() < end:
-        time.sleep(0.2)
+def print_hub_urls(doc, fallback_port, wait=0, use_hub=True, local=None):
+    """The doc's viewer URLs through the hub (waiting up to wait seconds for one in the same mode to serve it),
+    else on fallback_port. Returns the localhost URL printed."""
+    is_local = config.LOCAL if local is None else local
+    hub = None
+    if use_hub:
+        end = time.monotonic() + wait
+        while not (hub := hub_port(local=is_local)) and time.monotonic() < end:
+            time.sleep(0.2)
     if hub:
-        print_urls(hub, hub_path(paper_id(os.getcwd()), doc))
-    else:
-        print_urls(fallback_port)
+        return print_urls(hub, hub_path(paper_id(os.getcwd()), doc), local=is_local)
+    return print_urls(fallback_port, local=is_local)
 
 
 def main():
@@ -189,11 +199,19 @@ def main():
     ap.add_argument("--build-dir", default="build", help="build directory, relative to the paper root (default: build);"
                     " any other also receives <doc>.pdf, e.g. to run beside the usual instance")
     ap.add_argument("--no-build", action="store_true", help="viewer only; don't run latexmk")
-    ap.add_argument("--no-open", action="store_true", help="don't open the PDF in a VS Code editor tab")
+    ap.add_argument("--no-open", action="store_true", help="don't open the viewer in the browser (local mode) or the PDF in a VS Code editor tab")
     ap.add_argument("--host-tex", action="store_true", help="use the host's TeX installation, not the TeX Live 2024 image")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--local", action="store_true", help="local mode: accept connections only from this machine, need"
+                      " no token, and open the browser (single-user machines only; default on macOS outside SSH and shared mode)")
+    mode.add_argument("--token", action="store_true", help="require the token (turn off local mode even on macOS)")
     ap.add_argument("--replace", action="store_true", help="stop another instance building the same document and run here"
                     " (one that no longer answers is replaced anyway)")
     args = ap.parse_args()
+    local, err = config.resolve_local(args.local, args.token)
+    if err:
+        sys.exit(f"latex-live: {err}")
+    config.LOCAL = local
     if args.port is None:
         if config.SHARED:  # (it would otherwise take the hub's port, which the owner's previews use)
             sys.exit("latex-live: a shared instance (LATEX_LIVE_USERS) needs --port: the port its proxy connects to")
@@ -230,14 +248,14 @@ def main():
         holder = f"process {pid}, port {port}" if pid else f"port {port}"
         if port and instance_answers(port) and not args.replace:
             print(f"=== latex-live: already running for {doc}.tex ({holder}; another terminal or window)", flush=True)
-            listed = any(e["pid"] == pid and e.get("id") for e in instances())  # (the port in build/ is a hint: take_lock)
+            existing = next((e for e in instances() if e["pid"] == pid and e.get("id")), None)  # (the port in build/ is a hint: take_lock)
             if isinstance(state, str) and os.path.realpath(state) != os.path.realpath(config.STATE):  # (its token is not ours)
                 where = state if state.isprintable() else "another folder"
                 print(f"=== latex-live: it keeps its state in {where} (LATEX_LIVE_STATE), so its link is not printed here", flush=True)
             elif config.SHARED:
                 print_shared_urls(port)
-            elif listed:
-                print_hub_urls(doc, port)
+            elif existing:
+                print_hub_urls(doc, port, local=bool(existing.get("local")))
             else:  # (not in this user's list of instances: its port is not trusted with the token)
                 print(f"=== latex-live: it is not in {config.INSTANCES}, so its link is not printed here", flush=True)
             print("=== latex-live: --replace stops that one and runs here", flush=True)
@@ -258,7 +276,8 @@ def main():
             time.sleep(0.1)
         else:
             sys.exit(f"latex-live: {doc}.tex is still locked; retry")
-    if not config.SHARED:  # (a shared instance takes no part in the hub)
+    conflict = None if config.SHARED else hub_conflict()
+    if not config.SHARED and not conflict:  # (a shared instance takes no part in the hub; never replace an opposite-mode hub)
         replace_stuck_hub()
     secure_token_file()
     server = serve(os.getcwd(), f"{doc}.pdf", args.port if config.SHARED else args.port + 1, args.page_limit,  # (the hub has --port)
@@ -268,14 +287,27 @@ def main():
     set_doc(server, doc)
     record_port(server)
     start_timing(server)
+    viewer_url = None
     if config.SHARED:  # (what the last run left uncommitted is committed before the first request: start_commits)
         start_commits(server)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         print_shared_urls(server.server_address[1])
     else:
         threading.Thread(target=server.serve_forever, daemon=True).start()
+        # Always start hub_watch so this preview can take over (or be reached through) a same-mode hub once an
+        # opposite-mode hub stops; while the opposite-mode hub runs, it ignores this preview and we print our own port.
         threading.Thread(target=hub_watch, args=(args.port,), daemon=True).start()
-        print_hub_urls(doc, server.server_address[1], wait=3)
+        if conflict:
+            other_mode = "local" if conflict.get("local") else "token"
+            our_mode = "local" if config.LOCAL else "token"
+            print(f"=== latex-live: the hub on port {conflict['port']} runs in {other_mode} mode; refusing to join it from"
+                  f" {our_mode} mode, so this preview uses its own port ({server.server_address[1]}) until that hub stops"
+                  f" (pass --{other_mode} or set LATEX_LIVE_STATE to share a hub)", flush=True)
+            viewer_url = print_urls(server.server_address[1])
+        else:
+            viewer_url = print_hub_urls(doc, server.server_address[1], wait=3)
+        if config.LOCAL:
+            print("=== latex-live: local mode: connections from this machine only, no token; anyone with an account on this machine can open it", flush=True)
         if config.flag("LATEX_LIVE_COMMIT", False):
             print("=== latex-live: LATEX_LIVE_COMMIT works in shared mode only (LATEX_LIVE_USERS), so nothing is committed",
                   flush=True)
@@ -283,7 +315,11 @@ def main():
     print(f"=== latex-live {config.VERSION}: building {doc}.tex" + (f"; the viewer switches to {', '.join(others)}" if others else ""),
           flush=True)
     if not args.no_open:
-        threading.Thread(target=open_in_editor, args=(pdf_path(os.getcwd(), f"{doc}.pdf"),), daemon=True).start()
+        if config.LOCAL and viewer_url:
+            if not args.replace:  # (replacing an existing preview keeps its already-open browser tab)
+                threading.Thread(target=webbrowser.open, args=(viewer_url,), daemon=True).start()
+        else:
+            threading.Thread(target=open_in_editor, args=(pdf_path(os.getcwd(), f"{doc}.pdf"),), daemon=True).start()
 
     server.no_build = args.no_build
     server.env = build_env()

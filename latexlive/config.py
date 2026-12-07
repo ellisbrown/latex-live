@@ -25,6 +25,9 @@ IMAGE_MISSING = f"{TEXLIVE_IMAGE} is not pulled (to fix: podman pull {TEXLIVE_IM
 # so a second instance can run beside the usual build without touching its files.
 BUILD = os.environ.get("LATEX_LIVE_BUILD", "build")
 PUBLISH = "" if BUILD == "build" else BUILD
+# Local mode (--local / LATEX_LIVE_LOCAL=1, or auto-on on macOS outside SSH/shared/named-host):
+# localhost only, no token, opens the browser; main sets this before serving.
+LOCAL = False
 # Per-user state, shared by every checkout (a pinned version and a development one see the same
 # token and the same instances): the token, and one <pid>.json per running instance (record_port).
 # (Absolute: main changes into the paper root.)
@@ -60,6 +63,28 @@ def flag(name, default, strict=False, invalid=None):
     else:  # (warn, not exit: forward.py imports this module too)
         print(f"=== latex-live: {message}: taken as {'on' if result else 'off'}", file=sys.stderr, flush=True)
     return result
+
+
+def resolve_local(cli_local=False, cli_token=False):
+    """Whether local mode (connections from this machine only, no token, open browser) is on, and any startup error.
+
+    Precedence: --token turns it off; --local turns it on; else LATEX_LIVE_LOCAL (1/0; invalid values fail closed
+    to token mode); else auto-on on macOS when not in shared mode, without LATEX_LIVE_HOST or
+    LATEX_LIVE_ALLOWED_HOSTS, and outside SSH. Never allowed in shared mode or with non-loopback host names."""
+    auto = (sys.platform == "darwin" and not SHARED and not NAMED_HOSTS
+            and not any(os.environ.get(v) for v in ("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY")))
+    if cli_token:
+        local = False
+    elif cli_local:
+        local = True
+    else:
+        local = flag("LATEX_LIVE_LOCAL", auto, invalid=False)
+    if local and SHARED:
+        return False, "local mode (--local / LATEX_LIVE_LOCAL=1) cannot be used in shared mode (LATEX_LIVE_USERS)"
+    if local and NAMED_HOSTS:
+        return False, ("local mode (--local / LATEX_LIVE_LOCAL=1) answers only to localhost, not LATEX_LIVE_HOST or"
+                       " LATEX_LIVE_ALLOWED_HOSTS (pass --token or unset them)")
+    return local, None
 
 
 def read_text(path):
