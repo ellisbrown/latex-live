@@ -31,6 +31,7 @@ from .helpers import (
     CAPS, JS_TYPE_RE, agent_example, editor_calls, editor_stub, get, hub_get, post, post_length, put, read_bytes, read_hub, request, start,
     stop, read_text, texlive_image, text_point)
 from .landscape import landscape_run
+from .templates import templates_run
 from .papers import composed, make_paper
 from .shared import shared_checks
 from .shared_setup import shared_setup
@@ -86,6 +87,7 @@ def live_checks(tmp):
     early = in_thread("early notes-free pass checks", early_run, tmp)  # (likewise)
     clean_standby = in_thread("notes-free standby checks", clean_standby_run, tmp)  # (likewise)
     landscape = in_thread("turned page checks", landscape_run, tmp)  # (likewise)
+    templates = in_thread("template paper checks", templates_run, tmp)  # (likewise)
     try:
         sh = shared_setup(tmp, sharing)  # (it builds while the hub's checks run; None without podman or the image)
         build = os.path.join(paper, "build")
@@ -352,7 +354,7 @@ def live_checks(tmp):
         # (another instance may have taken the hub while the new one still starts: an instance stopped before it has
         # started latexmk exits without removing itself from the list, so let it build first)
         wait_for("extra.pdf through the hub", lambda: _quiet(lambda: get("/status/extra.pdf", token, "extra")["version"]))
-        for thread in (*shared, standby, early, clean_standby, landscape):
+        for thread in (*shared, standby, early, clean_standby, landscape, templates):
             thread.join()
             if thread.failed:
                 sys.exit(1)

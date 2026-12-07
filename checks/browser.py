@@ -422,6 +422,59 @@ def landscape_browser_checks(url):
        " wider aspect ratio, and margin-bubble author labels meet 4.5:1 contrast")
 
 
+def templates_browser_checks(url, docs, show):
+    """In headless Chromium, on each template paper (docs: [(doc, want)], built when show(doc) returns): the page badge
+    measures the main text to the page, column and height where want has it end, against want's limit, and its tooltip
+    names the venue."""
+    try:
+        from playwright.sync_api import Error, sync_playwright
+    except ImportError:
+        return print("skip: no playwright, so the template papers' page badges are not checked in a browser", flush=True)
+    errors = []
+    with sync_playwright() as p:
+        try:
+            browser = p.chromium.launch(executable_path=os.environ.get("LATEX_LIVE_CHECK_CHROMIUM") or None)
+        except Error as e:
+            return print(f"skip: no Chromium for playwright ({str(e).strip().splitlines()[0]}), so the template papers' page"
+                         " badges are not checked in a browser", flush=True)
+        try:
+            for doc, want in docs:
+                show(doc)
+                # (a page of its own: the last one follows the preview to the next document by itself)
+                page = browser.new_page(viewport={"width": 1400, "height": 900})
+                page.on("pageerror", lambda e, doc=doc: errors.append(f"{doc}: page error: {e}"))
+                page.goto(url)
+                page.wait_for_selector("#pages:not(:empty)", timeout=30_000)
+                got = page.evaluate("""async () => {
+                    const pages = await import(new URL("viewer/pages.js", document.baseURI).href);
+                    const r = pages.displayedResult();
+                    const badge = document.getElementById("pages");
+                    return r && { page: r.page, col: r.endCol, top: r.endTop, limit: r.limit, value: r.value,
+                                  badge: badge.textContent, title: badge.title };
+                }""")
+                page.close()
+                if not got:
+                    errors.append(f"{doc}: the main text was not measured")
+                    continue
+                after = want.get("after")  # (a heading in the main text: (page, column, top) before where it ends)
+                inside = not after or tuple(after) < (got["page"], got["col"], got["top"])
+                badge = f"{got['value']:.1f}" + (f" / {want['limit']}" if want["limit"] else "") + " pp"
+                if (got["page"], got["col"], got["limit"]) != (want["page"], want["col"], want["limit"]) or \
+                        abs(got["top"] - want["top"]) > want["slack"] or not inside or got["badge"] != badge or \
+                        (want["venue"] or "venues such as ICLR and ICML") not in got["title"]:
+                    errors.append(f"{doc}: the main text ends at {got}, not {want}")
+        except Error as e:
+            lines = str(e).strip().splitlines()
+            errors.append(f"{type(e).__name__}: {lines[0]}{''.join(f' ({l.strip()})' for l in lines if l.strip().startswith('waiting for'))}")
+        finally:
+            browser.close()
+    if errors:
+        fail("the template papers' page badges in a browser:\n" + "\n".join(errors))
+    ok("in a browser, the page badge ends the main text where each venue does: a plain article's and an ICLR-style"
+       " paper's at an unnumbered statement, an ACL-style one's at its Limitations in the left column though the"
+       " references start higher up in the right one, and a CVPR-style one's at the references, after its acknowledgments")
+
+
 def fulfil(route, answer, origin):
     """Answer a request of the browser's to origin with answer(method, path and query, body); refuse any other."""
     request = route.request

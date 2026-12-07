@@ -1055,19 +1055,49 @@ def diff_retry_checks():
 
 
 def venue_checks():
-    """The page limit and the sections left out of the main text, from the venue style the document loads
-    (document.page_limit, uncounted_sections), and --page-limit over it."""
+    """The venue whose style the document loads (document.venue: its page limit and the statements its limit leaves
+    out), by a package or the class, named in full and not in a comment; --page-limit over its limit; each venue's
+    style matches its own entry alone, and no style that venues with other limits share matches one; and each kind of
+    statement that a venue leaves out has its heading in the viewer (pages.js STATEMENTS)."""
     from latexlive import document
+    found = []
     with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp:
-        found = []
-        for style, limit in (("{iclr2027_conference}", None), ("[review]{acl}", None), ("[submission]{aaai2026}", None),
-                             ("[review,year=2026,ID=1]{eccv}", None), ("{times}", None), ("[review]{acl}", 9)):
-            put(os.path.join(tmp, "main.tex"), f"\\documentclass{{article}}\\usepackage{style}\n")
+        for i, (preamble, limit) in enumerate((
+                ("\\documentclass{article}\\usepackage{iclr2027_conference,times}", None),
+                ("\\documentclass[11pt]{article}\n\\usepackage[review]{acl}", None),
+                ("\\documentclass[accepted]{uai2026}", None), ("\\documentclass{bmvc2k}", None),
+                ("\\documentclass[runningheads]{llncs}\n\\usepackage[review,year=2026,ID=1]{eccv}", None),
+                ("\\documentclass{article}\\usepackage [final] {corl_2026}", None),
+                ("\\documentclass{article}\\usepackage{times}", None),
+                ("\\documentclass{article}\n% \\usepackage{neurips_2026}\n\\usepackage{aclweb,icml2027x}", None),
+                ("\\documentclass[11pt]{article}\\usepackage[review]{acl}", 4))):
+            put(os.path.join(tmp, f"main{i}.tex"), preamble + "\n\\begin{document}\n\\end{document}\n")
             server = fake_server(tmp, page_limit=limit)
-            found.append((document.page_limit(server, "main.pdf"), document.uncounted_sections(server, "main.pdf")))
-    if found != [(9, []), (8, ["limitations"]), (7, []), (14, []), (None, []), (9, ["limitations"])]:
-        fail(f"page limits and sections left out by venue style: {found}")
-    ok("the venue style sets the page limit (ICLR, ACL, AAAI, ECCV), and ACL's leaves out its Limitations")
+            v = document.venue(server, f"main{i}.pdf")
+            found.append((v and v["name"], document.page_limit(server, f"main{i}.pdf"), v and v["uncounted"]))
+    acl = ["limitations", "ethics", "acknowledgments"]
+    if found != [("ICLR", 9, ["ai use", "ethics", "reproducibility", "acknowledgments"]), ("ACL", 8, acl), ("UAI", 8, []),
+                 ("BMVC", 14, []), ("ECCV", 14, []), ("CoRL", 8, ["acknowledgments"]), (None, None, None),
+                 (None, None, None), ("ACL", 4, acl)]:
+        fail(f"venues, page limits and statements left out by the style a document loads: {found}")
+    styles = {"ICLR": "iclr2027_conference", "NeurIPS": "neurips_2026", "COLM": "colm2026_conference", "ICML": "icml2027",
+              "AISTATS": "aistats2027", "UAI": "uai2026", "CoRL": "corl_2026", "CVPR": "cvpr", "ICCV": "iccv", "WACV": "wacv",
+              "ECCV": "eccv", "BMVC": "bmvc2k", "ACL": "acl", "AAAI": "aaai2027", "IJCAI": "ijcai27"}
+    matches = {style: [name for pattern, name, *_ in document.VENUES if re.fullmatch(pattern, style)]
+               for style in (*styles.values(), "article", "llncs", "spconf", "acmart", "IEEEtran", "ieeeconf", "tmlr",
+                             "Interspeech", "times", "aclweb", "cvpr_v2", "neurips")}
+    if sorted(name for _, name, *_ in document.VENUES) != sorted(styles) or \
+            any(matches[style] != [name] for name, style in styles.items()) or \
+            any(hits for style, hits in matches.items() if style not in styles.values()):
+        fail(f"which venues each style matches: {matches}")
+    with open(os.path.join(HERE, "viewer", "pages.js"), encoding="utf-8") as f:
+        block = re.search(r"^const STATEMENTS = \{(.*?)^\};", f.read(), re.S | re.M)
+    kinds = set(re.findall(r'^\s*"?([\w ]+?)"?: \[', block.group(1), re.M)) if block else set()
+    missing = {kind for *_, uncounted in document.VENUES for kind in uncounted} - kinds
+    if missing or not kinds:
+        fail(f"statements that venues leave out with no heading in the viewer (pages.js STATEMENTS): {sorted(missing) or kinds}")
+    ok(f"the style a document loads (a package or the class) sets its venue, the page limit and what that leaves out, for"
+       f" {len(document.VENUES)} venues, each style matching its own alone and no shared one; --page-limit over it")
 
 
 def arxiv_strip_checks():
