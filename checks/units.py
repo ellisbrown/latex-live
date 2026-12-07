@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -68,12 +69,125 @@ def scratch_state(state):
 def run_unit_checks():
     """The unit checks, in order."""
     for check in (layout_checks, matching_checks, confinement_checks, build_link_checks, build_folder_checks, shared_build_checks, shutdown_tool_checks, shown_notes_checks, stale_source_checks, bounds_checks, failed_export_checks,
-                  waiting_download_checks, tool_timeout_checks, runner_checks, settings_checks, guard_checks, open_request_checks, standby_snapshot_checks, timing_checks,
+                  waiting_download_checks, tool_timeout_checks, runner_checks, settings_checks, guard_checks, open_request_checks, standby_snapshot_checks, parent_watch_checks, timing_checks,
                   code_updated_checks, static_file_checks, source_swap_checks, forward_cache_checks, forward_script_checks, link_checks, completion_checks, assets_checks, search_checks, logs_checks, presence_checks, word_column_checks, venue_checks, diff_retry_checks,
                   arxiv_strip_checks, graphics_synctex_checks, turned_page_checks, shown_synctex_checks, baseline_failure_checks, connection_cap_checks,
                   header_deadline_checks, tex_text_checks, note_display_checks, failed_answer_checks, missing_source_checks, in_flight_checks, note_limit_checks, perf_checks, bib_checks, files_checks, history_checks, agent_checks,
                   notes_checks):
         check()
+
+
+def parent_watch_checks():
+    """The non-Linux (macOS) parent-death supervisor (latexlive/parent_watch.py): SIGKILL on the parent stops
+    both the child and grandchildren in its process group, normal exit propagates its exit status, repeated
+    SIGTERM tears down the group cleanly, and start_latexmk checks for latexmk up front."""
+    from latexlive import build
+    from latexlive.standby import alive
+    script = os.path.join(HERE, "latexlive", "parent_watch.py")
+    with tempfile.TemporaryDirectory(prefix="latex-live-watch-") as tmp:
+        # 1. Parent SIGKILL stops the child and a grandchild in its process group (even if the leader exits quickly).
+        pidfile = os.path.join(tmp, "pids")
+        child_code = (
+            "import os, subprocess, sys, time\n"
+            "g = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+            f"open({pidfile!r}, 'w').write(f'{{os.getpid()}} {{g.pid}}')\n"
+            "time.sleep(60)\n"
+        )
+        parent_code = (
+            "import os, subprocess, sys, time\n"
+            "r_fd, w_fd = os.pipe()\n"
+            f"subprocess.Popen([sys.executable, '-I', {script!r}, str(r_fd), sys.executable, '-c', {child_code!r}], pass_fds=(r_fd,))\n"
+            "os.close(r_fd)\n"
+            "time.sleep(60)\n"
+        )
+        parent = subprocess.Popen([sys.executable, "-c", parent_code])
+        try:
+            pids = wait_for("the supervised child and grandchild pids",
+                            lambda: [int(p) for p in read_text(pidfile).split()] if os.path.isfile(pidfile) and len(read_text(pidfile).split()) == 2 else None,
+                            timeout=10, step=0.05)
+            os.kill(parent.pid, signal.SIGKILL)
+            parent.wait(10)
+            wait_for("the supervised process group to stop after SIGKILL on its parent",
+                     lambda: all(not alive(p) for p in pids), timeout=10, step=0.05)
+        finally:
+            if parent.poll() is None:
+                parent.kill()
+                parent.wait()
+        # 2. Normal child exit propagates its exit status.
+        r_fd, w_fd = os.pipe()
+        try:
+            watcher = subprocess.Popen([sys.executable, "-I", script, str(r_fd),
+                                        sys.executable, "-c", "import sys; sys.exit(42)"], pass_fds=(r_fd,))
+            os.close(r_fd)
+            r_fd = None
+            if watcher.wait(10) != 42:
+                fail(f"parent_watch.py did not propagate exit status 42: {watcher.returncode}")
+        finally:
+            for fd in (r_fd, w_fd):
+                if fd is not None:
+                    os.close(fd)
+        # 3. Repeated SIGTERM (e.g. Ctrl+C followed by stop_latexmk) stops the whole group cleanly.
+        r_fd, w_fd = os.pipe()
+        pidfile2 = os.path.join(tmp, "pids2")
+        child_code2 = (
+            "import os, subprocess, sys, time\n"
+            "g = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+            f"open({pidfile2!r}, 'w').write(f'{{os.getpid()}} {{g.pid}}')\n"
+            "time.sleep(60)\n"
+        )
+        try:
+            watcher = subprocess.Popen([sys.executable, "-I", script, str(r_fd), sys.executable, "-c", child_code2],
+                                       pass_fds=(r_fd,))
+            os.close(r_fd)
+            r_fd = None
+            pids2 = wait_for("the second supervised group's pids",
+                             lambda: [int(p) for p in read_text(pidfile2).split()] if os.path.isfile(pidfile2) and len(read_text(pidfile2).split()) == 2 else None,
+                             timeout=10, step=0.05)
+            watcher.terminate()
+            watcher.terminate()
+            watcher.wait(10)
+            wait_for("the supervised group to stop after repeated SIGTERM",
+                     lambda: all(not alive(p) for p in pids2), timeout=10, step=0.05)
+        finally:
+            for fd in (r_fd, w_fd):
+                if fd is not None:
+                    os.close(fd)
+        # 4. A paused supervisor (SIGSTOP, as after Ctrl+Z) is resumed by stop_latexmk and tears down its group.
+        r_fd, w_fd = os.pipe()
+        pidfile3 = os.path.join(tmp, "pids3")
+        child_code3 = (
+            "import os, subprocess, sys, time\n"
+            "g = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+            f"open({pidfile3!r}, 'w').write(f'{{os.getpid()}} {{g.pid}}')\n"
+            "time.sleep(60)\n"
+        )
+        watcher3 = subprocess.Popen([sys.executable, "-I", script, str(r_fd), sys.executable, "-c", child_code3],
+                                    pass_fds=(r_fd,))
+        os.close(r_fd)
+        srv_paused = fake_server(tmp)
+        srv_paused.latexmk, srv_paused.latexmk_pipe = watcher3, w_fd
+        try:
+            pids3 = wait_for("the third supervised group's pids",
+                             lambda: [int(p) for p in read_text(pidfile3).split()] if os.path.isfile(pidfile3) and len(read_text(pidfile3).split()) == 2 else None,
+                             timeout=10, step=0.05)
+            os.kill(watcher3.pid, signal.SIGSTOP)
+            build.stop_latexmk(srv_paused)
+            wait_for("the paused supervisor's group to stop",
+                     lambda: all(not alive(p) for p in pids3), timeout=10, step=0.05)
+        finally:
+            if srv_paused.latexmk is not None:
+                build.stop_latexmk(srv_paused)
+        # 5. Missing latexmk fails up front on both platforms.
+        server = fake_server(tmp)
+        server.no_build, server.env = False, {}
+        with patched(build.shutil, which=lambda name: None):
+            try:
+                build.start_latexmk(server)
+                fail("start_latexmk did not fail up front when latexmk is missing")
+            except FileNotFoundError:
+                pass
+    ok("parent_watch stops the child and its process group after SIGKILL, repeated SIGTERM, or SIGSTOP+stop_latexmk,"
+       " propagates exit status, and start_latexmk checks for latexmk up front")
 
 
 def timing_checks():

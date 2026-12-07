@@ -37,10 +37,12 @@ git --version
   `sudo apt install latexmk poppler-utils podman git` or the same with `dnf`.
   Without root, ask the machine's admin for these.
 - **macOS:** `xcode-select --install` (python3 and git),
-  `brew install --cask mactex-no-gui` (TeX Live with latexmk and synctex), and
-  `brew install poppler`. Skip podman: without it, latex-live uses the host's
-  TeX. On macOS, GitHub's CI runs the static and unit checks; the preview and
-  shared mode are untested there, so please report problems.
+  `brew install --cask mactex-no-gui` (TeX Live with latexmk and synctex; open a
+  new terminal afterwards, or run `eval "$(/usr/libexec/path_helper)"`, so
+  `/Library/TeX/texbin` is on `PATH`), and `brew install poppler`. Skip podman:
+  without it, latex-live uses the host's TeX (warm standbys too). Previews work
+  on macOS; shared mode needs rootless podman (and Linux for
+  `LATEX_LIVE_IDENTITY_HEADER`).
 
 ## 2. Get the code and the TeX image
 
@@ -336,9 +338,9 @@ instance refuses to start with one in `LATEX_LIVE_COMMIT` or
   without it. A waiting standby holds about 100-150 MB of memory (pdflatex, its podman
   client and its keeper): each preview keeps at most one waiting for its
   build and one for the view without notes, plus those in use while it
-  builds. It runs only in the TeX Live image (or with `--host-tex` on the
-  host's TeX), and not in shared mode. `LATEX_LIVE_STANDBY=0` turns off
-  both.
+  builds. It runs only in the TeX Live image (or on the host's TeX, with
+  `--host-tex` or without podman), and not in shared mode. `LATEX_LIVE_STANDBY=0`
+  turns off both.
 - `LATEX_LIVE_CLEAN_STANDBY=0`: turn off only the standby of the view
   without notes (see `LATEX_LIVE_STANDBY`), e.g. to save its memory.
 - `LATEX_LIVE_TIMING=1`: measure where the time goes between a save and the
@@ -406,11 +408,11 @@ missing.
 | "restart to update" in the viewer | latex-live changed on disk (e.g. after a pull) since the task started. Restart the task, then reload. |
 | 403 in the browser | Open the full URL with `?t=` once. The token is in `~/.config/latex-live/token`. |
 | 403 `this preview does not answer to <name>` | The browser reaches the preview under a name or port it doesn't answer to (see [Ports and the token](#ports-and-the-token)): forward the port to the same number, or add the name to `LATEX_LIVE_HOST` or `LATEX_LIVE_ALLOWED_HOSTS` in the task's `options.env`, and restart the task. |
-| Stopping the task leaves latexmk running | Your `python3` may be a wrapper that doesn't pass signals on. Use the interpreter itself, e.g. `/usr/bin/python3`. On macOS, a server killed with `kill -9` leaves latexmk running; stop it by hand. |
+| Stopping the task leaves latexmk running | Your `python3` may be a wrapper that doesn't pass signals on. Use the interpreter itself, e.g. `/usr/bin/python3`. |
 | Double-click opens the browser editor, not VS Code | latex-live runs outside a VS Code terminal, so `code` can't reach the window. Start it with the VS Code task, or set `LATEX_LIVE_EDITOR`. |
 | Double-click does nothing, or says the image is not pulled | Without a `synctex` on the host, SyncTeX runs in the image: pull it (step 2). |
 | `port 44100 is taken, so the hub waits for it` | Another program holds 44100, or, if the message says it is among the ports for outgoing connections, a connection may hold it for a while. Move latex-live for good with `echo 28100 > ~/.config/latex-live/port` (or the port the message suggests; every preview reads it; the previews' own ports follow, from 28101), restart the preview tasks, and update the ports in step 5. Meanwhile each viewer works on its preview's own port, which the task prints; forward that port by hand. |
 | Every `localhost:44100/p/...` viewer hangs | The preview serving the hub is paused (Ctrl+Z in its terminal: run `fg` there) or stuck. Starting a preview of another document (or with `--replace`) replaces a stuck one after about 10 s. |
-| `no free port in 44101-44110` | Too many previews: stop old ones (`pgrep -af latex-live/live.py`). |
+| `no free port in 44101-44110` | Too many previews: stop old ones (`pgrep -af latex-live/live.py` on Linux; `pgrep -fl latex-live/live.py` on macOS). |
 | Viewer shows an old PDF with a red banner | The last build failed and the previous PDF was kept. Click the error to open it. |
 | `=== latex-live: this pass ran without the warm standby: ...` (or `no warm standby ...`) | Nothing to fix: that pass ran normally, as without the standby, and the line says why. Typical reasons are a change to the preamble or to a file it reads (the standby is then rebuilt and checked) and a new file in the paper, such as the first build's `<doc>.pdf`. Set `LATEX_LIVE_STANDBY=0` to turn the standby off. |

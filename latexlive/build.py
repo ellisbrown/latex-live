@@ -3,7 +3,9 @@ stopped on the main thread, rebuilds and document switches, and the build's stat
 
 import contextlib
 import ctypes
+import errno
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -68,13 +70,27 @@ def start_latexmk(server, force=False):
     env["LATEX_LIVE_CLEAN_STANDBY"] = "1" if config.CLEAN_STANDBY else "0"  # (latex_report.py's notes-free pass)
     if config.PUBLISH:
         env["LATEX_LIVE_PUBLISH"] = os.path.join(config.PUBLISH, server.default_pdf)  # latex_report.py
-    # On Linux, PR_SET_PDEATHSIG: latexmk gets SIGTERM if this process dies, however it dies.
-    # Elsewhere (macOS), main's signal handlers stop it.
-    server.latexmk = subprocess.Popen(
-        ["latexmk", "-r", os.path.join(config.HERE, "latexmkrc"), "-pvc", *(["-g"] if force else []), f"-jobname={doc}-live", doc],
-        env=env,
-        preexec_fn=(lambda: ctypes.CDLL("libc.so.6").prctl(1, signal.SIGTERM)) if sys.platform.startswith("linux") else None,
-    )
+    if not shutil.which("latexmk"):
+        raise FileNotFoundError(errno.ENOENT, "latexmk not found on PATH", "latexmk")
+    cmd = ["latexmk", "-r", os.path.join(config.HERE, "latexmkrc"), "-pvc", *(["-g"] if force else []), f"-jobname={doc}-live", doc]
+    if sys.platform.startswith("linux"):
+        # On Linux, PR_SET_PDEATHSIG: latexmk gets SIGTERM if this process dies, however it dies.
+        server.latexmk = subprocess.Popen(cmd, env=env, preexec_fn=lambda: ctypes.CDLL("libc.so.6").prctl(1, signal.SIGTERM))
+    else:
+        # Elsewhere (macOS), run latexmk under parent_watch.py holding the read end of an O_CLOEXEC pipe.
+        r_fd, w_fd = os.pipe()
+        try:
+            server.latexmk = subprocess.Popen(
+                [sys.executable or "python3", "-I", os.path.join(config.HERE, "latexlive", "parent_watch.py"), str(r_fd), *cmd],
+                env=env,
+                pass_fds=(r_fd,),
+            )
+        except Exception:
+            os.close(w_fd)
+            raise
+        finally:
+            os.close(r_fd)
+        server.latexmk_pipe = w_fd
 
 
 def retry_build(server):
@@ -103,13 +119,19 @@ def retry_build(server):
 
 def stop_latexmk(server):
     proc, server.latexmk = server.latexmk, None
+    pipe, server.latexmk_pipe = getattr(server, "latexmk_pipe", None), None
     if proc:
         proc.terminate()
+        with contextlib.suppress(OSError):  # (a paused supervisor or latexmk — Ctrl+Z — handles SIGTERM once resumed)
+            proc.send_signal(signal.SIGCONT)
         try:
             proc.wait(10)
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait()
+    if pipe is not None:
+        with contextlib.suppress(OSError):
+            os.close(pipe)
 
 
 def stop_doc_standbys(server, doc=None):

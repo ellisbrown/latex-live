@@ -70,8 +70,9 @@ and troubleshooting.
 ## Status
 
 latex-live is at 0.x (see `VERSION`): no stability promise yet. Releases are
-tagged `v<VERSION>`; track `main` to follow development. It is used on Linux;
-macOS with MacTeX should work, though only the static and unit checks run on it (in CI). Known limits:
+tagged `v<VERSION>`; track `main` to follow development. Previews work on
+Linux and on macOS with MacTeX on the host; shared mode needs rootless podman
+(and Linux for trusted-proxy identity headers). Known limits:
 
 - Notes are the paper's one-argument note macros: those that go through `\todotxt`,
   and those it [declares](docs/viewer.md#notes) in a comment.

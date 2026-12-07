@@ -85,6 +85,7 @@ its top what it is for.
 |---|---|---|
 | Settings | `config` | Every setting (`LATEX_LIVE_*`), read as `config.NAME` at the time of use, and the bounds on reading what TeX writes |
 | Warm standby | `standby` | A pdflatex that has read the preamble and waits; latexmkrc runs it as a script and `latex_report.py` loads it, so it imports nothing from the package |
+| | `parent_watch` | Parent-death supervisor for `latexmk` on non-Linux platforms (macOS), run with `-I` over an `O_CLOEXEC` pipe so it imports nothing from the package |
 | Who is asking | `auth` | The token, sessions, the users file and personal links, the Host and peer checks |
 | | `roles` | What each role may do in shared mode (`least_role`) and see |
 | Files and processes | `files` | Where the paper's and the build's files are, path containment, reading and copying `build/` without following links |

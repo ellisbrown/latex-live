@@ -35,19 +35,53 @@ STANDBY_BODY = ("\\typeout{" + "A message in the log. " * 20 + "}\n"
                 "Aardvark one.\n\nPlatypus two, on the fourth line.\n\nCapybara three.\n")
 
 
-def standby_keepers(paper):
-    """The pids of the warm standbys' keepers working in paper (on Linux, from /proc; elsewhere none are found)."""
-    found = []
-    for pid in filter(str.isdigit, os.listdir("/proc") if os.path.isdir("/proc") else []):
-        try:
-            with open(f"/proc/{pid}/cmdline", "rb") as f:
-                argv = f.read().split(b"\0")
-            if b"--keep" in argv and any(a.endswith(b"standby.py") for a in argv) and \
-                    os.path.realpath(f"/proc/{pid}/cwd") == os.path.realpath(paper):
-                found.append(int(pid))
-        except OSError:
-            pass
+def pids_in(paper, match):
+    """Pids of processes whose command line satisfies match(cmd) and whose working directory is paper
+    (from /proc on Linux, else ps and lsof on macOS)."""
+    root = os.path.realpath(paper)
+    if os.path.isdir("/proc"):
+        found = []
+        for pid in filter(str.isdigit, os.listdir("/proc")):
+            try:
+                with open(f"/proc/{pid}/cmdline", "rb") as f:
+                    cmd = f.read().decode(errors="replace").replace("\0", " ")
+                if match(cmd) and os.path.realpath(f"/proc/{pid}/cwd") == root:
+                    found.append(int(pid))
+            except OSError:
+                pass
+        return found
+    out = subprocess.run(["ps", "-ax", "-o", "pid=,command="], capture_output=True, text=True).stdout
+    candidates = []
+    for line in out.splitlines():
+        parts = line.strip().split(None, 1)
+        if len(parts) == 2 and parts[0].isdigit() and match(parts[1]):
+            candidates.append(int(parts[0]))
+    if not candidates or not shutil.which("lsof"):
+        return []
+    lsof = subprocess.run(["lsof", "-a", "-d", "cwd", "-Fn", "-p", ",".join(map(str, candidates))],
+                          capture_output=True, text=True).stdout
+    found, cur = [], None
+    for line in lsof.splitlines():
+        if line.startswith("p") and line[1:].isdigit():
+            cur = int(line[1:])
+        elif line.startswith("n") and cur is not None and os.path.realpath(line[1:]) == root:
+            found.append(cur)
     return found
+
+
+def standby_keepers(paper):
+    """The pids of the warm standbys' keepers working in paper."""
+    return pids_in(paper, lambda cmd: "standby.py" in cmd and " --keep " in f" {cmd} ")
+
+
+def latexmk_pids(paper):
+    """The pids of latex-live's latexmk processes working in paper (not the parent_watch supervisor)."""
+    return pids_in(paper, lambda cmd: "latexmk" in cmd and "latexmkrc" in cmd and "parent_watch.py" not in cmd)
+
+
+def parent_watch_pids(paper):
+    """The pids of latex-live's parent_watch supervisors working in paper."""
+    return pids_in(paper, lambda cmd: "parent_watch.py" in cmd)
 
 
 def paper_processes(paper):
@@ -202,20 +236,25 @@ def standby_run(tmp):
             fail(f"inverse search on a box that the preamble made, after a pass from the warm standby: {found}")
         ok("SyncTeX after a pass from the warm standby: forward and inverse search, also of a box the preamble made")
 
+        wait_for("latexmk for the warm standby's paper", lambda: latexmk_pids(paper), timeout=10)
         os.kill(procs[0].pid, signal.SIGKILL)
         procs[0].wait()  # (as its parent would)
-        wait_for("the standbys to stop once live.py is killed (kill -9)",
-                 lambda: not standby_keepers(paper) and not standby_containers(paper), timeout=30)
+        wait_for("latexmk, its supervisor and the standbys to stop once live.py is killed (kill -9)",
+                 lambda: not latexmk_pids(paper) and not parent_watch_pids(paper)
+                 and not standby_keepers(paper) and not standby_containers(paper), timeout=30)
         procs.append(start(paper, "main", *extra, env=env, port=STANDBY_PORT))
         wait_for("the restarted instance", lambda: _quiet(lambda: read_json_file(os.path.join(build, "main-live.lock"))["pid"]
                                                           == procs[-1].pid) and idle())
         save("body.tex", body + "% Restarted.\n", ready=False)  # (its latexmk found nothing to do: a pass starts a standby)
         wait_for("a standby of the restarted instance", waiting, timeout=60)
+        # When running under parent_watch (macOS), pause the supervisor (as Ctrl+Z does) before stopping live.py.
+        for wp in parent_watch_pids(paper):
+            os.kill(wp, signal.SIGSTOP)
         stop(procs[-1])
-        left = standby_left(paper)
+        left = standby_left(paper) + latexmk_pids(paper) + parent_watch_pids(paper)
         if left:
-            fail(f"the warm standbys left keepers, containers or folders behind: {left}")
-        ok("no standby keeper, container or folder outlives live.py, killed (kill -9) or stopped")
+            fail(f"stopping live.py left latexmk, supervisor, standby keepers, containers or folders behind: {left}")
+        ok("latexmk and standby keepers stop after kill -9 on live.py, and standby artifacts are cleaned up after stop")
 
         if os.path.isdir("/proc"):
             midpass_stop_check(paper, procs, extra, env, idle, body)

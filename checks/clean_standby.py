@@ -136,7 +136,7 @@ def clean_standby_run(tmp):
     def taken_by_early():  # ((folder, pid) of a notes-free standby that an early pass has taken, or None)
         for name in os.listdir(folder) if os.path.isdir(folder) else ():
             who = _quiet(lambda: read_text(os.path.join(folder, name, "claimed")).strip()) or ""
-            if name.startswith("main-clean-") and who.isdigit() and b"--early" in (_quiet(lambda: read_bytes(f"/proc/{who}/cmdline")) or b""):
+            if name.startswith("main-clean-") and who.isdigit() and "--early" in standby_module.command_line(who):
                 return name, int(who)
         return None
 
@@ -166,8 +166,8 @@ def clean_standby_run(tmp):
         write_text(paper, "body.tex", body + CLEAN_SLOW)
         taken = wait_for("an early notes-free pass to take a standby", taken_by_early, timeout=60)
         wait_for("the early pass to be dropped", lambda: (_quiet(lambda: read_json_file(outcomes)) or {}).get("dropped", 0) > dropped, timeout=60)
-        left = [what for what, there in (("its folder", os.path.isdir(os.path.join(folder, taken[0]))), ("the pass", os.path.exists(f"/proc/{taken[1]}")),
-                ("its keeper", any(taken[0].encode() in (_quiet(lambda: read_bytes(f"/proc/{k}/cmdline")) or b"") for k in standby_keepers(paper))),
+        left = [what for what, there in (("its folder", os.path.isdir(os.path.join(folder, taken[0]))), ("the pass", standby_module.alive(taken[1])),
+                ("its keeper", any(taken[0] in standby_module.command_line(k) for k in standby_keepers(paper))),
                 ("its container", shutil.which("podman") and subprocess.run(["podman", "ps", "-aq", "--filter", f"label=latex-live.run={taken[0]}"],
                                                                             capture_output=True, text=True, timeout=60).stdout.strip())) if there]
         now = {n: read_bytes(os.path.join(build, "clean", n)) for n in os.listdir(os.path.join(build, "clean")) if n != "pid"}
