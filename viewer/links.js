@@ -29,25 +29,46 @@ container.addEventListener("dblclick", async (e) => {
   flash(pageView.id, [sx - 6, sy - 6, sx + 6, sy + 6], "dot");
   if (isDiff) return setStatus("inverse search is off in the diff view", "error");
   const top = pageView.pdfPage.view[3] - y; // synctex measures y down from the page top (as stored, before its /Rotate)
-  const q = new URLSearchParams({ file, page: pageView.id, x: x.toFixed(1), y: top.toFixed(1), ...cleanParam(),
-                                  ...clickedWord(pageDiv, e.clientX, e.clientY) });
+  const spot = { file, page: pageView.id, x: +x.toFixed(1), y: +top.toFixed(1), ...cleanParam(),
+                 ...clickedWord(pageDiv, e.clientX, e.clientY) };
+  const q = new URLSearchParams(spot);
   try {
     let why = null; // (VS Code's failure to open, when the source pane opens instead)
-    // (the server opens VS Code itself, as it always has; not for a pop-out, whose main window may have the pane open)
-    if (me.legacy || (!me.shared && me.can.openHost && !opensInBrowser() && !isPopout && hostFailed === null)) {
-      const r = await fetch(`synctex?${q}`);
+    let found = null; // (already looked up if a legacy GET /synctex returned JSON from a newer server whose /me failed)
+    const wantHost = !me.shared && me.can.openHost && !opensInBrowser() && !isPopout && hostFailed === null;
+    if (wantHost && me.can.synctexPost) {
+      // (a current server opens VS Code via POST /synctex; not for a pop-out, whose main window may have the pane open)
+      const r = await fetch("synctex", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(spot) });
       const text = await r.text();
       // 409: found, but VS Code did not open (e.g. not run in a VS Code terminal); the pane, then
       if (r.status !== 409 || !editorAllowed()) return setStatus(r.ok ? `→ ${text}` : text, r.ok ? "fresh" : "error");
       why = text;
+    } else if (me.legacy) {
+      const r = await fetch(`synctex?${q}`);
+      if ((r.headers.get("content-type") || "").includes("application/json")) {
+        // (a newer server whose /me had failed: GET /synctex is JSON; open via POST /open, or pane on 409)
+        found = await readBody(r);
+        if (!r.ok) return setStatus(found.error || `no source line here (${r.status})`, "error");
+        if (!found.file) return setStatus(found.reason || "no source file here", "error");
+        const opened = await sendJSON("open", { file: found.file, line: found.line, ...(found.column ? { column: found.column } : {}) });
+        if (opened.ok) return setStatus(`→ ${found.file}:${found.line}`, "fresh");
+        if (opened.status !== 409 || !editorAllowed()) return setStatus(opened.error, "error");
+        why = opened.error;
+      } else {
+        const text = await r.text();
+        if (r.status !== 409 || !editorAllowed()) return setStatus(r.ok ? `→ ${text}` : text, r.ok ? "fresh" : "error");
+        why = text;
+      }
     } else if (hostFailed !== null && !opensInBrowser() && !isPopout) {
       why = hostFailed;
     }
-    q.set("json", "1"); // (just where it is; the viewer opens it)
-    const r = await fetch(`synctex?${q}`);
-    const found = await readBody(r);
-    if (!r.ok) return setStatus(found.error || `no source line here (${r.status})`, "error");
-    if (!found.file) return setStatus(found.reason || "no source file here", "error");
+    if (!found) {
+      q.set("json", "1"); // (just where it is; the viewer opens it — also for servers with /me that predate POST /synctex)
+      const r = await fetch(`synctex?${q}`);
+      found = await readBody(r);
+      if (!r.ok) return setStatus(found.error || `no source line here (${r.status})`, "error");
+      if (!found.file) return setStatus(found.reason || "no source file here", "error");
+    }
     if (why === null) {
       setStatus(`→ ${found.file}:${found.line}`, "fresh");
       return canOpenFile(found.file) && openSource(found.file, found.line, found.column);

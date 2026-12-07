@@ -177,15 +177,44 @@ def source_words(text):
     return words
 
 
+def _strict_int(value, signed=False):
+    """Parse value as an exact integer (not a bool, fractional float, infinity or NaN), or None."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        if not math.isfinite(value) or not value.is_integer():
+            return None
+        try:
+            return int(value)
+        except OverflowError:
+            return None
+    if isinstance(value, str):
+        text = value.strip()
+        if re.fullmatch(r"-?[0-9]+" if signed else r"[0-9]+", text):
+            return int(text)
+    return None
+
+
 def clicked_word(query):
     """The double-clicked word that the viewer sends with an inverse search ({"word", "before", "after", "occurrence",
-    "count"}), or None."""
-    get = lambda key: query.get(key, [""])[0][:100]
-    word = word_key(get("word"))
+    "count"}), or None. Accepts either a query-string mapping (values are lists) or a JSON object."""
+    def raw(key):
+        value = query.get(key)
+        return (value[0] if value else None) if isinstance(value, list) else value
+
+    def text(key):
+        value = raw(key)
+        return "" if value is None or isinstance(value, bool) else str(value)[:100]
+
+    word = word_key(text("word"))
     if not word:
         return None
-    return {"word": word, "before": word_key(get("before")), "after": word_key(get("after")),
-            "occurrence": to_int(get("occurrence"), -1), "count": to_int(get("count"), 0)}
+    occ = _strict_int(raw("occurrence"), signed=True)
+    cnt = _strict_int(raw("count"), signed=True)
+    return {"word": word, "before": word_key(text("before")), "after": word_key(text("after")),
+            "occurrence": -1 if occ is None else occ, "count": 0 if cnt is None else cnt}
 
 
 def word_column(path, line, word):
@@ -225,7 +254,7 @@ def word_column(path, line, word):
 
 
 def synctex_lookup(server, query, user=None):
-    """/synctex?file&page&x&y[&clean=1]&json=1: inverse search for the browser editor, which opens
+    """GET /synctex?file&page&x&y[&clean=1]: read-only inverse search returning JSON, which opens
     nothing here. Returns (status, {"file": the source's path in the editor's list (editable_files),
     "line"}, with "column" when the query names the double-clicked word (word, before, after, occurrence,
     count: clicked_word) and the line has it), or {"file": None, "reason"} (200) for a spot whose source
@@ -273,24 +302,31 @@ def synctex_spot(server, query):
     return 200, {"file": rel, "line": line, **({"column": column} if column is not None else {})}
 
 
-def synctex_edit(server, query):
-    """Inverse search: PDF position -> source file:line, opened in VS Code. Returns (status, text).
+def synctex_edit(server, req):
+    """POST /synctex {file, page, x, y, clean?, word?, ...}: inverse search that opens the source line
+    in VS Code (outside shared mode only). Returns (status, text).
 
-    query: file (published PDF name), page, and x, y in PDF points from the page's top-left;
-    clean=1 for a position in the notes-free PDF; the double-clicked word (clicked_word), to open at.
+    req: file (published PDF name), page (positive integer), and finite x, y in PDF points from the page's top-left;
+    clean: true or 1 for a position in the notes-free PDF; the double-clicked word (clicked_word), to open at.
     """
+    if config.SHARED:
+        return 403, "not in shared mode"
+    name, page, x, y = req.get("file"), _strict_int(req.get("page")), req.get("x"), req.get("y")
+    if not isinstance(name, str) or page is None or page <= 0 or any(isinstance(v, bool) for v in (x, y)):
+        return 400, "expected file, page, x, y"
     try:
-        name = query["file"][0]
-        page, x, y = int(query["page"][0]), float(query["x"][0]), float(query["y"][0])
-    except (KeyError, ValueError):
+        x, y = float(x), float(y)
+    except (TypeError, ValueError, OverflowError):
+        return 400, "expected file, page, x, y"
+    if not (math.isfinite(x) and math.isfinite(y)):
         return 400, "expected file, page, x, y"
     paper_root = server.paper_root
-    found = inverse_search(paper_root, name, page, x, y, query.get("clean") == ["1"], bib=True,
+    found = inverse_search(paper_root, name, page, x, y, req.get("clean") in (True, 1, "1"), bib=True,
                            look_up=lambda *spot: cached_input(server, *spot))
     if isinstance(found[0], int):
         return found
     src, line = found
-    return open_in_vscode(src, line, paper_root, word_column(src, line, clicked_word(query)) or 0)
+    return open_in_vscode(src, line, paper_root, word_column(src, line, clicked_word(req)) or 0)
 
 
 INVERSE_STEP = 0.5  # (points: inverse search's clicks are looked up at this grain, and each once per build)

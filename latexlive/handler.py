@@ -57,6 +57,7 @@ def me(server, user):
             "can": {"comment": can("/note") and (user["role"] == "owner" or defined), "edit": can("/file"),
                     "rebuild": can("/rebuild"), "compare": can("/diff"), "switch": can("/switch"),
                     "openHost": can("/open") and (not config.SHARED or editor_cli() is not None),
+                    "synctexPost": can("/synctex"),
                     "download": can("/export") and can("/review"), "arxiv": can("/arxiv"), "checks": allowed(user, "GET", "/check/"),
                     "logs": allowed(user, "GET", "/logs/"), "history": allowed(user, "GET", "/history"),
                     "restore": can("/history/restore"), "agent": agent_enabled() and user["role"] == "owner",
@@ -85,7 +86,7 @@ def static_file(path):
 # which shares three slots with the builds made on request, git for the commits and their diffs, and a note's inverse
 # search). Past that, 429. Counted per user, so a person's tabs and sign-ins share them; the owner's are not counted.
 USER_REQUESTS, USER_SPAWNS = 32, 2
-SPAWNING = {("GET", "/synctex"), ("GET", "/forward"), ("GET", "/history"), ("GET", "/history/diff"), ("GET", "/commits"),
+SPAWNING = {("GET", "/synctex"), ("POST", "/synctex"), ("GET", "/forward"), ("GET", "/history"), ("GET", "/history/diff"), ("GET", "/commits"),
             ("POST", "/note")}
 IN_FLIGHT, IN_FLIGHT_LOCK = collections.Counter(), threading.Lock()
 
@@ -211,11 +212,8 @@ class Handler(BaseHandler):
             self.send_json(200, value)
         elif path == "/me":
             self.send_json(200, me(self.server, self.principal))
-        elif path == "/synctex":  # (JSON for the browser; without shared mode and json=1 it opens the editor here)
-            if config.SHARED or query.get("json") == ["1"]:
-                self.send_json(*synctex_lookup(self.server, query, self.principal))
-            else:
-                self.send_text(*synctex_edit(self.server, query))
+        elif path == "/synctex":  # (read-only lookup: opening the editor is POST /synctex, never a GET)
+            self.send_json(*synctex_lookup(self.server, query, self.principal))
         elif path == "/files":
             self.send_json(200, files_listing(self.server, self.principal))
         elif path == "/asset":
@@ -285,7 +283,7 @@ class Handler(BaseHandler):
 
     def do_POST(self):
         """Actions (POST /note, /file, the Files tab's /file/create, /file/upload, /file/rename and /file/delete, the History
-        tab's /history/restore, the source pane's /agent/revise, /rebuild, /switch, /diff, /open, /commit, /logout, /presence), and the builds made on
+        tab's /history/restore, the source pane's /agent/revise, /rebuild, /switch, /diff, /open, /synctex, /commit, /logout, /presence), and the builds made on
         request (POST /export, /review, /arxiv, and in shared mode /baseline). Only with the session cookie, which
         SameSite=Strict keeps off other sites' requests, a JSON body, which other sites can't send without asking
         first, and from the viewer's own page (origin_allowed), as the role allows; both are checked before the body
@@ -375,6 +373,7 @@ POSTS = {
     "/switch": lambda h, req: h.send_json(*request_switch(h.server, req.get("doc"))),
     "/diff": lambda h, req: h.send_json(*start_diff(h.server, req.get("rev"), any_rev=h.principal["role"] == "owner")),
     "/open": lambda h, req: h.send_text(*open_source(h.server.paper_root, req)),
+    "/synctex": lambda h, req: h.send_text(*synctex_edit(h.server, req)),
     "/export": lambda h, req: h.send_json(*start_export(h.server)),
     "/review": lambda h, req: h.send_json(*start_review(h.server)),
     "/arxiv": lambda h, req: h.send_json(*start_arxiv(h.server)),
