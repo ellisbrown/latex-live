@@ -201,43 +201,56 @@ def parsed_file(path, parse, read=read_text, cache={}, lock=threading.Lock()):
     return value
 
 
+def tex_order(paper_root, paths, read):
+    """The parts of the files at paths (the project's .tex files the build read, in reading order) in the order TeX
+    reads them, for definitions that depend on it, as (text, start, end, reached): from the root file (the first one)
+    down through \\input/\\include, each file's text up to an input, that input's file, then on; then the files not
+    reached that way (reached False), each whole. read(path) gives a file's text (comments taken out)."""
+    done = set()
+
+    def walk(path, reached):
+        done.add(path)
+        try:
+            text = read(path)
+        except OSError:
+            return
+        pos = 0
+        for m in [*INPUT_RE.finditer(text), None]:
+            yield text, pos, m.start() if m else len(text), reached
+            if m:
+                pos = m.end()
+                child = os.path.normpath(os.path.join(paper_root, m.group(1).strip()))
+                child = next((c for c in (child, child + ".tex") if c in paths and c not in done), None)
+                if child:
+                    yield from walk(child, reached)
+
+    if paths:
+        yield from walk(paths[0], True)
+    for path in paths:
+        if path not in done:
+            yield from walk(path, False)
+
+
 def project_macros(paper_root, fls):
     """Zero-argument macro definitions from the project's .tex files (those the build read).
 
-    Definitions are read in TeX's order, from the root file (the first one read) down through
+    Definitions are read in TeX's order (tex_order), from the root file (the first one read) down through
     \\input/\\include, so a redefinition wins as in TeX, e.g. one in the root after \\input{preamble}.
     Files not reached that way only add macros that are still undefined.
     """
     macros = {}
     paths = [os.path.normpath(os.path.join(paper_root, p)) for p in fls_inputs(fls) if p.endswith(".tex")]
     paths = [p for p in dict.fromkeys(paths) if in_paper(paper_root, p)]
-    done = set()
 
-    def read(path, define):
-        done.add(path)
-        try:
-            with open(path, errors="replace") as f:
-                text = re.sub(r"((?<!\\)(?:\\\\)*)%.*\n?[ \t]*", r"\1", f.read())  # (a comment also eats the line break)
-        except OSError:
-            return
-        pos = 0
-        for m in [*INPUT_RE.finditer(text), None]:
-            for d in MACRO_DEF_RE.finditer(text, pos, m.start() if m else len(text)):
-                body, _ = brace_group(text, d.end())
-                if "#" not in body:
-                    define(d.group(1) or d.group(2), body)
-            if m:
-                pos = m.end()
-                child = os.path.normpath(os.path.join(paper_root, m.group(1).strip()))
-                child = next((c for c in (child, child + ".tex") if c in paths and c not in done), None)
-                if child:
-                    read(child, define)
+    def read(path):
+        with open(path, errors="replace") as f:
+            return re.sub(r"((?<!\\)(?:\\\\)*)%.*\n?[ \t]*", r"\1", f.read())  # (a comment also eats the line break)
 
-    if paths:
-        read(paths[0], macros.__setitem__)
-    for path in paths:
-        if path not in done:
-            read(path, macros.setdefault)
+    for text, start, end, reached in tex_order(paper_root, paths, read):
+        for d in MACRO_DEF_RE.finditer(text, start, end):
+            body, _ = brace_group(text, d.end())
+            if "#" not in body:
+                (macros.__setitem__ if reached else macros.setdefault)(d.group(1) or d.group(2), body)
     return macros
 
 

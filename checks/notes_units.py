@@ -143,9 +143,11 @@ def declared_checks():
 
 def fallback_checks():
     """A fallback definition counts only where nothing is defined already, as in TeX: a \\providecommand of a note
-    macro defined before it, with a color or none, leaves it as it was (notes.note_colors), and so does a \\providecolor
-    of a name xcolor defines (notes.defined_colors): its base colors always, the dvipsnames and svgnames only when the
-    build read the file of their option (notes.NAME_FILES); one of a name the paper doesn't load is the paper's own."""
+    macro defined before it, with a color or none, leaves it as it was (notes.note_colors, reading the definitions in
+    TeX's order through \\input, and those of a file not reached that way only for what is still undefined), and so
+    does a \\providecolor of a name xcolor defines (notes.defined_colors): its base colors always, the dvipsnames and
+    svgnames only when the build read the file of their option (notes.NAME_FILES); one of a name the paper doesn't
+    load is the paper's own."""
     from latexlive import config, notes
     with tempfile.TemporaryDirectory(prefix="latex-live-check-") as root:
         put(os.path.join(root, "main.tex"),
@@ -155,8 +157,12 @@ def fallback_checks():
             "\\providecommand{\\ef}[1]{\\todotxt{\\textcolor{teal}{#1}}}\\renewcommand{\\gh}[1]{\\todotxt{\\textcolor{Emerald}{#1}}}\n"
             "\\providecolor{Crimson}{RGB}{10,200,30}\\providecolor{Emerald}{HTML}{0A0B0C}\\providecolor{Orange}{RGB}{1,2,3}\n"
             "\\providecolor{red}{RGB}{0,0,0}\\newcommand{\\ij}[1]{\\todotxt{\\textcolor{Crimson}{#1}}}\n"
-            "\\NewDocumentCommand{\\kl}{m}{\\todotxt{\\textcolor{red}{#1}}}\\ProvideDocumentCommand{\\kl}{m}{\\todotxt{\\textcolor{blue}{#1}}}\n")
-        put(os.path.join(root, "macros.tex"), "\\providecommand{\\gh}[1]{\\todotxt{\\textcolor{blue}{#1}}}\n")
+            "\\NewDocumentCommand{\\kl}{m}{\\todotxt{\\textcolor{red}{#1}}}\\ProvideDocumentCommand{\\kl}{m}{\\todotxt{\\textcolor{blue}{#1}}}\n"
+            "\\providecommand{\\mn}[1]{\\todotxt{\\textcolor{red}{#1}}}\\renewcommand{\\op}[1]{\\todotxt{\\textcolor{teal}{#1}}}\n")
+        put(os.path.join(root, "macros.tex"), "\\providecommand{\\gh}[1]{\\todotxt{\\textcolor{blue}{#1}}}\n"
+            "\\providecommand{\\mn}[1]{\\todotxt{\\textcolor{blue}{#1}}}\\newcommand{\\op}[1]{\\todotxt{\\textcolor{red}{#1}}}\n")
+        put(os.path.join(root, "extra.tex"), "\\newcommand{\\op}[1]{\\todotxt{\\textcolor{red}{#1}}}"
+            "\\newcommand{\\qr}[1]{\\todotxt{\\textcolor{blue}{#1}}}\n")  # (read, but not through \\input)
         fls = os.path.join(root, config.BUILD, "main-live.fls")
         svg, dvips = "INPUT /texlive/tex/latex/xcolor/svgnam.def\n", "INPUT /texlive/tex/latex/graphics/dvipsnam.def\n"
         for loaded, want_defined, want_colors in (
@@ -164,14 +170,16 @@ def fallback_checks():
                 (svg, {"Emerald"}, {"gh": "#0a0b0c", "ij": "#dc143c"}),
                 (dvips, {"Crimson"}, {"gh": "#00b1a0", "ij": "#0ac81e"}),
                 (svg + dvips, set(), {"gh": "#00b1a0", "ij": "#dc143c"})):
-            put(fls, f"PWD {root}\nINPUT main.tex\n{loaded}INPUT macros.tex\n")
+            put(fls, f"PWD {root}\nINPUT main.tex\n{loaded}INPUT macros.tex\nINPUT extra.tex\n")
             defined = set(notes.defined_colors(root, "main.pdf"))
             colors = {a["macro"]: a["color"] for a in notes.note_authors(root, "main.pdf")}
-            if defined != want_defined or colors != {"ab": "#ff0000", "cd": None, "ef": "#008080", "kl": "#ff0000", **want_colors}:
+            if defined != want_defined or colors != {"ab": "#ff0000", "cd": None, "ef": "#008080", "kl": "#ff0000", "mn": "#0000ff",
+                                                     "op": "#008080", "qr": "#0000ff", **want_colors}:
                 fail(f"fallback definitions with {loaded.split() or 'no name files'} read: the paper's colors are"
                      f" {sorted(defined)}, the note macros' {colors}")
-    ok("a \\providecommand of a note macro defined already leaves its color (or none), and a \\providecolor counts only"
-       " for a name xcolor doesn't define: not its base colors, nor the dvipsnames or svgnames when the paper loads them")
+    ok("a \\providecommand of a note macro defined already (in TeX's order through \\input) leaves its color (or none),"
+       " and a \\providecolor counts only for a name xcolor doesn't define: not its base colors, nor the dvipsnames or"
+       " svgnames when the paper loads them")
 
 
 def declared_shown_checks():
