@@ -14,7 +14,7 @@ from .files import shown_synctex, shown_synctexes, within
 from .notes import margin_notes, notes, shown_notes
 from .roles import at_least
 from .sources import editable_files
-from .synctex import bib_source, forward_target, inverse_search, stamp, synctex_input, to_int
+from .synctex import bib_source, forward_target, inverse_search, stamp, synctex_input
 from .tools import synctex_unavailable
 
 
@@ -177,8 +177,12 @@ def source_words(text):
     return words
 
 
+STRICT_INT_DIGITS = 100  # (far past any page or count; Python refuses to read a string of more than 4300 digits)
+
+
 def _strict_int(value, signed=False):
-    """Parse value as an exact integer (not a bool, fractional float, infinity or NaN), or None."""
+    """Parse value as an exact integer (not a bool, fractional float, infinity or NaN), or None: also for a string of
+    more than STRICT_INT_DIGITS digits, which is no page or count."""
     if isinstance(value, bool) or value is None:
         return None
     if isinstance(value, int):
@@ -192,7 +196,7 @@ def _strict_int(value, signed=False):
             return None
     if isinstance(value, str):
         text = value.strip()
-        if re.fullmatch(r"-?[0-9]+" if signed else r"[0-9]+", text):
+        if re.fullmatch(r"-?[0-9]{1,%d}" % STRICT_INT_DIGITS if signed else r"[0-9]{1,%d}" % STRICT_INT_DIGITS, text):
             return int(text)
     return None
 
@@ -254,12 +258,12 @@ def word_column(path, line, word):
 
 
 def synctex_lookup(server, query, user=None):
-    """GET /synctex?file&page&x&y[&clean=1]: read-only inverse search returning JSON, which opens
-    nothing here. Returns (status, {"file": the source's path in the editor's list (editable_files),
-    "line"}, with "column" when the query names the double-clicked word (word, before, after, occurrence,
-    count: clicked_word) and the line has it), or {"file": None, "reason"} (200) for a spot whose source
-    the editor doesn't open: a class file of TeX's, generated text in the build directory (for anyone but
-    the owner, without the file's name: SyncTeX knows every file the build read)."""
+    """GET /synctex?file&page&x&y[&clean=1]: inverse search that only reads. It answers where the spot's source is, as
+    JSON, and opens no editor (POST /synctex does that). Returns (status, body): body is {"file": the source's path in
+    the editor's list (editable_files), "line"}, with "column" when the query names the double-clicked word (word,
+    before, after, occurrence, count: clicked_word) and the line has it; or, with status 200, {"file": None, "reason"}
+    for a spot whose source the editor doesn't open (a class file of TeX's, or generated text in the build directory).
+    In shared mode, a coauthor's reason doesn't name the file (SyncTeX knows every file the build read)."""
     found = synctex_spot(server, query)
     if config.SHARED and user and user["role"] != "owner" and found[1].get("file") is None and "reason" in found[1]:
         return 200, {"file": None, "reason": "no source line the editor opens here"}
