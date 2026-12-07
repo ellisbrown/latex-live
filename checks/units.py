@@ -4,7 +4,8 @@ bounds, failures and waits, tool timeouts, the warm standby's snapshot, the
 timing lines, the restart prompt, the static files the server sends, what the status poll and the viewer ask for over
 and over (perf_units), the bibliography (bib_units), the Files tab (files_units), the History tab (history_units), the
 agent hook (agent_units) and the note styles beyond \\todotxt's (notes_units); and the guards that every route has a
-role case and CAPS is complete (guard_checks)."""
+role case and CAPS is complete (guard_checks). They run with a scratch state folder (scratch_state), which they must
+leave empty: each keeps its records in one of its own."""
 
 import contextlib
 import glob
@@ -20,7 +21,7 @@ import tempfile
 import threading
 import time
 
-from .base import HERE, fail, ok, wait_for
+from .base import ENV, HERE, fail, ok, wait_for
 from .helpers import fake_server, git, git_out, patched, put, put_bytes, read_bytes, read_text, tex_stand_in
 from .static import link_modules
 from .shared_units import baseline_failure_checks, build_folder_checks, build_link_checks, confinement_checks, shared_build_checks, shown_notes_checks, shutdown_tool_checks, stale_source_checks
@@ -33,7 +34,39 @@ from .notes_units import notes_checks
 
 
 def unit_checks():
-    """The checks of the server's parts on their own, without an instance (made-up input, stand-ins for TeX)."""
+    """The checks of the server's parts on their own, without an instance (made-up input, stand-ins for TeX), each with
+    its records in a state folder of its own: the state folder they all see is a scratch one that must stay empty."""
+    with tempfile.TemporaryDirectory(prefix="latex-live-units-state-") as state, scratch_state(state):
+        run_unit_checks()
+        left = sorted(os.path.relpath(os.path.join(folder, name), state) for folder, dirs, files in os.walk(state) for name in dirs + files)
+        if left:
+            fail(f"a unit check wrote in the state folder every check sees (config.STATE, LATEX_LIVE_STATE), which would be the"
+                 f" user's own, rather than in one of its own: {', '.join(left)}")
+    ok("the unit checks keep their records in state folders of their own, never in the one every check sees (the user's)")
+
+
+@contextlib.contextmanager
+def scratch_state(state):
+    """The state folder at state for the with block: config's (STATE and the files in it) and LATEX_LIVE_STATE, for
+    the processes the checks start, so that a check that reaches for the state folder rather than one of its own
+    (fake_server's, patched config.STATE) leaves the user's alone, and shows."""
+    from latexlive import config
+    saved = [(env, env.get("LATEX_LIVE_STATE")) for env in (os.environ, ENV)]
+    os.environ["LATEX_LIVE_STATE"] = ENV["LATEX_LIVE_STATE"] = state
+    try:
+        with patched(config, STATE=state, TOKEN_FILE=os.path.join(state, "token"), INSTANCES=os.path.join(state, "instances"),
+                     HUB_LOCK=os.path.join(state, "hub.lock"), HUB_FILE=os.path.join(state, "hub.json")):
+            yield
+    finally:
+        for env, value in saved:
+            if value is None:
+                env.pop("LATEX_LIVE_STATE", None)
+            else:
+                env["LATEX_LIVE_STATE"] = value
+
+
+def run_unit_checks():
+    """The unit checks, in order."""
     for check in (layout_checks, matching_checks, confinement_checks, build_link_checks, build_folder_checks, shared_build_checks, shutdown_tool_checks, shown_notes_checks, stale_source_checks, bounds_checks, failed_export_checks,
                   waiting_download_checks, tool_timeout_checks, runner_checks, settings_checks, guard_checks, open_request_checks, standby_snapshot_checks, timing_checks,
                   code_updated_checks, static_file_checks, source_swap_checks, forward_cache_checks, forward_script_checks, link_checks, completion_checks, assets_checks, search_checks, logs_checks, presence_checks, word_column_checks, venue_checks, diff_retry_checks,

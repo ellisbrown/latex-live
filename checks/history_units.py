@@ -189,10 +189,11 @@ def diff_checks(repo, root):
 def restore_checks(repo, root, state):
     """restore_request: over the file the editor opens, at the version given only; a removed file made again, listed, and
     committed as its restorer's; never over another file; sources only; a coauthor only from commits HEAD builds on."""
-    from latexlive import commits, file_actions, git as history, sources
+    from latexlive import commits, config, file_actions, git as history, sources
     server = fake_server(root, state)
     os.makedirs(os.path.join(state, "added"), exist_ok=True)
-    sources.load_added(server)
+    with patched(config, STATE=state):  # (load_added names the list's file in the state folder: this one's, not the user's)
+        sources.load_added(server)
     owner = {"id": "owner", "name": "Owner Example", "role": "owner", "macro": "", "via": "token"}
     ed = {"id": "ed", "name": "Eden Doyle", "email": "eden@example.org", "role": "editor", "macro": "ed", "via": "proxy"}
     shas = {c["subject"]: c["sha"] for c in history.history(root)["commits"]}
