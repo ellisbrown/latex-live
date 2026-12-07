@@ -962,6 +962,8 @@ def main():
             why = f"was written by another TeX installation ({previous['tex']})" if other else "was cut off (by an interrupted run?)"
             print(f"=== latex-live: {BUILD}/{root}.aux {why}; rebuilding from scratch")
         keep_early(root, doc, drop=True)
+    if "--run-end" in sys.argv[3:]:
+        note_time(root, "run-end")
 
 
 def run_duration(root):
