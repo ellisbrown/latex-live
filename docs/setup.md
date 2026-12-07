@@ -275,8 +275,8 @@ live.py [doc | PATH] [--port N] [--page-limit N] [--build-dir DIR] [--no-build] 
   runs in that file's paper and builds the file if it is a root one.
 - **`--page-limit N`:** the main-text page limit for the page badge. Without
   it, the limit comes from the venue style
-  ([the venues](viewer.md#page-limit-and-space)). Pass it for other venues and
-  for a camera-ready extra page.
+  ([the venues](viewer.md#page-limit-and-space)). Pass it for other venues,
+  for an ACL short paper (4), and for a camera-ready's extra page.
 - **`--replace`:** one instance runs per document. Another one for the same
   document prints the running viewer's URL and exits; `--replace` stops the
   running one and takes over. An instance that no longer answers is replaced

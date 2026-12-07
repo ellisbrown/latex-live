@@ -7,25 +7,45 @@ import { area, areaFraction, columnAt, textLines } from "./pagetext.js";
 import { goToPage } from "./navigation.js";
 
 // Main-text length, against the page limit when there is one. Main text runs from the page labeled
-// "1" (a draft ToC may come first) up to the references or an earlier unnumbered statement (AI
-// use, ethics, reproducibility, impact, acknowledgments), which venues such as ICLR and ICML do not
-// count; without references (refs null), to the end of the document.
-const UNCOUNTED = /^(ai use|llm usage|use of large language models|ethics statement|reproducibility statement|impact statement|acknowledge?ments?)\b/i;
-// More that the venue's style leaves out (live.py's status says), e.g. ACL's Limitations: a heading of just those words,
-// as a line of prose may start with them too.
-let venueUncounted = null;
-export function setUncounted(words) {
-  const source = words?.length ? `^(${words.map((w) => w.replace(/[^\w ]/g, "")).join("|")})[.:]?$` : null;
-  if (source !== (venueUncounted?.source ?? null)) venueUncounted = source && new RegExp(source, "i");
+// "1" (a draft ToC may come first) up to the references or an earlier unnumbered statement that
+// the venue does not count; without references (refs null), to the end of the document.
+// The statements that may come between the main text and the references, by kind (live.py's VENUES
+// says which kinds each venue leaves out): their headings, and their names in the badge's tooltip.
+// A heading is a capitalized line of the statement's words and at most a few more ("Acknowledgments and
+// Disclosure of Funding"), or of just the one common word (Limitations): a longer line is prose, and
+// so is a line in lowercase (two columns' lines are short).
+const heading = (words, more = 4) => new RegExp(`^(${words})(\\s+[^\\s,;]+){0,${more}}[.:]?$`, "i");
+const STATEMENTS = {
+  "ai use": [heading("ai (use|usage)|ai disclosure|disclosure of (generative )?ai|generative ai (use|usage)|llm usage|(the )?use of (generative ai|ai|llms?|large language models)"), "AI use"],
+  ethics: [heading("ethics statement|ethical considerations|ethics and broader impacts?"), "ethics"],
+  reproducibility: [heading("reproducibility statement"), "reproducibility"],
+  impact: [heading("impact statement|broader impacts? statement"), "impact"],
+  acknowledgments: [heading("acknowledge?ments?"), "acknowledgments"],
+  limitations: [heading("limitations", 0), "Limitations"],
+};
+// Without a venue that live.py knows (or from a live.py too old to say): what venues such as ICLR and ICML leave out.
+const USUAL = ["ai use", "ethics", "reproducibility", "impact", "acknowledgments"];
+let venue = null; // ({name, uncounted}: the venue whose style the document loads, from live.py's status)
+export function setVenue(v) { venue = v && Array.isArray(v.uncounted) ? v : null; }
+const leftOut = () => (venue ? venue.uncounted : USUAL).filter((kind) => STATEMENTS[kind]);
+const uncounted = (s) => /^[A-Z]/.test(s) && leftOut().some((kind) => STATEMENTS[kind][0].test(s));
+// What the main text ends at, for the badge's tooltip.
+function endsAt() {
+  const names = leftOut().map((kind) => STATEMENTS[kind][1]).join(", ");
+  if (!venue) return `Ends at the references or at an unnumbered statement (${names}), which venues such as ICLR and ICML do not count.`;
+  return names ? `Ends at the references or at a statement that ${venue.name} does not count (${names}).`
+               : `Ends at the references: ${venue.name} counts everything before them.`;
 }
-const uncounted = (s) => UNCOUNTED.test(s) || !!venueUncounted?.test(s);
 export async function checkPages(d, refs, limit) {
   const labels = await d.getPageLabels();
   const first = Math.max(0, labels?.indexOf("1") ?? 0) + 1;
   let end = refs ? { page: refs.page, top: refs.y, x: refs.x } : { page: d.numPages + 1, top: area.top }; // (then: to the last line)
   for (let p = Math.max(first, end.page - 2); refs && p <= refs.page; p++) {
-    const { lines } = await textLines(d, p);
-    const heading = lines.find((l) => l.str.length < 60 && uncounted(l.str) && (p < refs.page || l.top < refs.y));
+    const { lines, area: shown } = await textLines(d, p);
+    // (before the references: on an earlier page, or on theirs in a column before theirs or higher up in theirs)
+    const col = (l) => l.col || 1, refsCol = columnAt(refs.x, shown);
+    const before = (l) => p < refs.page || col(l) < refsCol || (col(l) === refsCol && l.top < refs.y);
+    const heading = lines.find((l) => l.str.length < 60 && uncounted(l.str) && before(l));
     if (heading) { end = { page: p, top: heading.top - 10, x: heading.left }; break; }
   }
   let page = end.page, fill, endTop, endCol;
@@ -63,7 +83,7 @@ export function renderPages() {
                                  `${main.value.toFixed(1)} pp with notes${shownTag("notes")}: ${main.range}.`
                : clean ? `Main text ${clean.value.toFixed(1)}${of} pp without the inline notes${shownTag("clean")}: ${clean.range}.`
                        : `Main text ${main.value.toFixed(1)}${of} pp: ${main.range}.`) +
-                "\nEnds at the references or at an unnumbered statement (AI use, ethics, reproducibility, impact, acknowledgments).";
+                `\n${endsAt()}`;
   if (sideOpen("thumbs")) markThumbLimit();
 }
 // The build that is not on screen is measured from its own copy of the PDF.

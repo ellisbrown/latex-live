@@ -357,12 +357,39 @@ Where the tabs don't fit with their names, they show their icons alone.
 
 ## Page limit and space
 
-- **Page badge:** main-text pages against the venue limit, with and without
-  notes. The main text ends at the references or at an earlier unnumbered
-  statement (AI use, ethics, reproducibility, impact, acknowledgments; with
-  ACL's style, also Limitations). The limit comes from the venue style (ICLR,
-  NeurIPS and COLM: 9 pages; ICML, CVPR, ICCV, WACV and ACL: 8; AAAI: 7; ECCV:
-  14) or `--page-limit`.
+- **Page badge:** main-text pages against the venue's limit, with and without
+  notes. The main text ends at the references, or at an earlier unnumbered
+  statement that the venue doesn't count; its tooltip names the venue and
+  those statements. The limit and the statements come from the style the
+  document loads (below); `--page-limit` sets another limit, e.g. 4 for an
+  ACL short paper, or a camera-ready's extra page. With another style, there
+  is no limit, and the main text ends at the statements that venues such as
+  ICLR and ICML don't count: AI use, ethics, reproducibility, impact, and
+  acknowledgments.
+
+  | Venue | Style | Pages | Also not counted |
+  |---|---|---|---|
+  | ICLR | `iclr<year>_conference` | 9 | AI use, ethics and reproducibility statements; acknowledgments |
+  | NeurIPS | `neurips_<year>` | 9 | Acknowledgments |
+  | COLM | `colm<year>_conference` | 9 | Ethics and reproducibility statements; acknowledgments |
+  | ICML | `icml<year>` | 8 | AI disclosure and impact statements; acknowledgments |
+  | AISTATS | `aistats<year>` | 8 | AI use statement |
+  | UAI | `uai<year>` (class) | 8 | |
+  | CoRL | `corl_<year>` | 8 | Acknowledgments |
+  | CVPR (and 3DV) | `cvpr` | 8 | LLM usage statement |
+  | ICCV | `iccv` | 8 | |
+  | WACV | `wacv` | 8 | |
+  | ACL, EMNLP, NAACL, EACL, COLING (ARR) | `acl` | 8 (long papers) | Limitations; ethical considerations; acknowledgments |
+  | AAAI | `aaai<year>` | 7 | |
+  | IJCAI | `ijcai<yy>` | 7 | Ethics statement |
+  | ECCV | `eccv` | 14 | |
+  | BMVC | `bmvc2k` (class) | 14 | |
+
+  The limits are those of the version for review, and the references and
+  everything after them never count. Anything else before them counts, e.g.
+  CoRL's Limitations and AAAI's ethics statements. TMLR has no page limit. A
+  style that venues with other limits share (`llncs`, `spconf`, `acmart`,
+  `IEEEtran`) sets none.
 - **Space hints (✂):** marks short last lines of paragraphs and large blank
   gaps in the main text, with arrows to step through them.
 - **Two columns:** LaTeX reports the page layout on each build. With two

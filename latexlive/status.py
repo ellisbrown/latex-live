@@ -11,7 +11,7 @@ from . import config
 from .auth import owner_name
 from .baselines import base_status
 from .build import build_running, build_status
-from .document import layout, page_limit, uncounted_sections
+from .document import layout, page_limit, venue
 from .files import file_hash, job_file, mtime, pdf_path, read_json
 from .sources import editable_files
 from .synctex import PENDING, refs_start
@@ -59,7 +59,7 @@ def status(server, pdf_name, push=False):
         "build": build_status(server, pdf_name),
         "forward": forward_asked(read_json(job_file(root, pdf_name, ".forward.json"))),
         "pageLimit": limit,
-        "uncounted": uncounted_sections(server, pdf_name),
+        "venue": venue(server, pdf_name),  # (and the statements its limit leaves out)
         "layout": layout(root, pdf_name),
         "doc": server.default_pdf,
     }

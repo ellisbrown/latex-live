@@ -75,7 +75,7 @@ macOS with MacTeX should work, though only the static and unit checks run on it 
 
 - Notes are the paper's one-argument note macros: those that go through `\todotxt`,
   and those it [declares](docs/viewer.md#notes) in a comment.
-- Page limits are built in for [ten venues](docs/viewer.md#page-limit-and-space);
+- Page limits are built in for [fifteen venues](docs/viewer.md#page-limit-and-space);
   pass `--page-limit` for others.
 - The token is required even on a laptop, where only localhost reaches the port.
 

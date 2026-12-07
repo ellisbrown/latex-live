@@ -9,7 +9,7 @@ from . import config
 from .files import (
     child_aux, clean_file, file_hash, fls_file, job_file, mtime, project_inputs, project_tex_files, read_capped, shown_synctex)
 from .git import pushed_commit, run_git
-from .latex import brace_group, project_macros, read_tex, tex_to_text
+from .latex import brace_group, parsed_file, project_macros, read_tex, strip_comments, tex_to_text
 from .synctex import synctex_boxes
 
 
@@ -39,31 +39,52 @@ def layout(paper_root, pdf_name, cache={}):
     return cache[log][1]
 
 
-# Main-text page limits of submission styles, for documents run without --page-limit.
-# The main text's page limit of a venue's style (ACL's for long papers; ECCV's without the references), and the
-# unnumbered sections, beyond the usual ones (pages.js UNCOUNTED), that a venue doesn't count either.
-VENUE_PAGE_LIMITS = {r"iclr\d{4}_conference": 9, r"neurips_\d{4}": 9, r"colm\d{4}_conference": 9, r"icml\d{4}": 8,
-                     r"cvpr": 8, r"iccv": 8, r"wacv": 8, r"acl(\d{4})?": 8, r"aaai\d{2,4}": 7, r"eccv": 14}
-VENUE_UNCOUNTED = {r"acl(\d{4})?": ["limitations"]}
-USEPACKAGE_RE = re.compile(r"\\usepackage\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}")
+# The venues whose submission style latex-live knows, for the page badge, as each venue's call for papers has them: the
+# style (the name of the package or class the document loads, in full), the venue, the main text's page limit (of the
+# version for review), and the unnumbered statements between the main text and the references that the limit doesn't
+# count (the kinds of heading in the viewer's STATEMENTS; the references and what follows them never count). ACL's
+# style serves its long and short papers alike: the limit is the long ones'. A style that venues with other limits
+# share has no entry (llncs, spconf, acmart, IEEEtran).
+VENUES = (
+    (r"iclr\d{4}_conference", "ICLR", 9, ("ai use", "ethics", "reproducibility", "acknowledgments")),
+    (r"neurips_\d{4}", "NeurIPS", 9, ("acknowledgments",)),
+    (r"colm\d{4}_conference", "COLM", 9, ("ethics", "reproducibility", "acknowledgments")),
+    (r"icml\d{4}", "ICML", 8, ("ai use", "impact", "acknowledgments")),
+    (r"aistats\d{4}", "AISTATS", 8, ("ai use",)),
+    (r"uai\d{4}", "UAI", 8, ()),
+    (r"corl_\d{4}", "CoRL", 8, ("acknowledgments",)),  # (its Limitations counts)
+    (r"cvpr", "CVPR", 8, ("ai use",)),  # (3DV uses it too)
+    (r"iccv", "ICCV", 8, ()),
+    (r"wacv", "WACV", 8, ()),
+    (r"eccv", "ECCV", 14, ()),
+    (r"bmvc2k", "BMVC", 14, ()),
+    (r"acl(\d{4})?", "ACL", 8, ("limitations", "ethics", "acknowledgments")),  # (ARR's venues, and COLING)
+    (r"aaai\d{2,4}", "AAAI", 7, ()),
+    (r"ijcai\d{2}", "IJCAI", 7, ("ethics",)),
+)
+STYLE_RE = re.compile(r"\\(?:usepackage|documentclass)\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}")
 
 
-def venue_style(server, pdf_name, table):
-    """The value in table (VENUE_PAGE_LIMITS, VENUE_UNCOUNTED) of the venue style the document loads, else None."""
-    packages = {p.strip() for m in USEPACKAGE_RE.finditer(read_tex(os.path.join(server.paper_root, pdf_name[:-4] + ".tex")))
-                for p in m.group(1).split(",")}
-    return next((v for pattern, v in table.items() if any(re.fullmatch(pattern, p) for p in packages)), None)
+def style_names(text):
+    """The packages and the class that a .tex file's text loads (STYLE_RE), comments aside."""
+    return frozenset(name.strip() for m in STYLE_RE.finditer(strip_comments(text)) for name in m.group(1).split(","))
+
+
+def venue(server, pdf_name):
+    """The venue (VENUES) whose style the document's root file loads: {"name", "limit", "uncounted"}, else None."""
+    try:
+        names = parsed_file(os.path.join(server.paper_root, pdf_name[:-4] + ".tex"), style_names)
+    except OSError:
+        return None
+    for pattern, name, limit, uncounted in VENUES:
+        if any(re.fullmatch(pattern, n) for n in names):
+            return {"name": name, "limit": limit, "uncounted": list(uncounted)}
+    return None
 
 
 def page_limit(server, pdf_name):
-    """--page-limit, else the limit of the venue style the document loads, else None."""
-    return server.page_limit or venue_style(server, pdf_name, VENUE_PAGE_LIMITS)
-
-
-def uncounted_sections(server, pdf_name):
-    """The unnumbered sections that the venue style the document loads leaves out of the main text, beyond the usual
-    ones (the viewer's UNCOUNTED): their headings' first words, lowercase."""
-    return venue_style(server, pdf_name, VENUE_UNCOUNTED) or []
+    """--page-limit, else the limit of the venue whose style the document loads, else None."""
+    return server.page_limit or (venue(server, pdf_name) or {}).get("limit")
 
 
 TOC_LEVELS = {"part": 0, "chapter": 0, "section": 1, "subsection": 2, "subsubsection": 3, "paragraph": 4}
