@@ -193,11 +193,23 @@ def inverse_cache_checks():
         found = navigation.cached_input(server, "main.pdf", 3, 50, 50, False)
         bad = navigation.cached_input(server, "../main.pdf", 3, 50, 50, False)
         nan = [navigation.cached_input(server, "main.pdf", 3, x, 50, False)[0] for x in (float("nan"), float("inf"), 1e308)]
-        status, text = navigation.synctex_edit(server, {"file": ["main.pdf"], "page": ["2"], "x": ["100.1"], "y": ["200.2"]})
+        from latexlive import config
+        status, text = navigation.synctex_edit(server, {"file": "main.pdf", "page": 2, "x": 100.1, "y": 200.2})
+        bad_edit = [navigation.synctex_edit(server, req)[0] for req in (
+            {"file": "main.pdf", "page": True, "x": 100, "y": 200}, {"file": "main.pdf", "page": 1.5, "x": 100, "y": 200},
+            {"file": "main.pdf", "page": 0, "x": 100, "y": 200}, {"file": "main.pdf", "page": -1, "x": 100, "y": 200},
+            {"file": "main.pdf", "page": float("inf"), "x": 100, "y": 200}, {"file": "main.pdf", "page": 1, "x": float("inf"), "y": 1},
+            {"file": "main.pdf", "page": 1, "x": 10**400, "y": 1}, {"file": 123, "page": 1, "x": 1, "y": 1}, {})]
+        with patched(config, SHARED=True):
+            shared_edit = navigation.synctex_edit(server, {"file": "main.pdf", "page": 1, "x": 10, "y": 10})[0]
+        cw_float = navigation.clicked_word({"word": "Quokka", "occurrence": 1.0, "count": 2.0})
+        cw_bad = navigation.clicked_word({"word": "Quokka", "occurrence": 1.5, "count": float("inf")})
         if (len(calls) != 5 or miss != [(404, "no source location here")] * 2 or found != (os.path.join(root, "main.tex"), 3)
-                or bad[0] != 400 or other != first or "main.tex:3" not in text or nan != [400] * 3):
+                or bad[0] != 400 or other != first or "main.tex:3" not in text or nan != [400] * 3
+                or bad_edit != [400] * len(bad_edit) or shared_edit != 403
+                or (cw_float["occurrence"], cw_float["count"]) != (1, 2) or (cw_bad["occurrence"], cw_bad["count"]) != (-1, 0)):
             fail(f"inverse search's cache: {len(calls)} lookups ({calls}), misses {miss}, then {found}, a bad name {bad},"
-                 f" the owner's form {status} {text}, spots that are no numbers {nan}")
+                 f" the owner's form {status} {text}, bad POSTs {bad_edit}, shared {shared_edit}, clicked_word {cw_float} {cw_bad}")
     ok("inverse search looks a spot up once per build (half-point grain), again a few seconds after it found nothing,"
        " and refuses a bad PDF name without a lookup")
 

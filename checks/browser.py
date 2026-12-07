@@ -103,6 +103,7 @@ def browser_checks(url, editor=True, answer=None, who="the viewer"):
             page.wait_for_timeout(500)  # (for what the last click started)
             if not answer:  # (the owner's preview: the same code as a coauthor's)
                 cut_checks(open_page(), url, errors)
+                dblclick_checks(open_page, url, errors)
         except Error as e:
             lines = str(e).strip().splitlines()
             errors.append(f"{type(e).__name__}: {lines[0]}{''.join(f' ({l.strip()})' for l in lines if l.strip().startswith('waiting for'))}")
@@ -219,6 +220,49 @@ def cut_checks(page, url, errors):
     elif not got["spots"] or got["marked"] != got["spots"]:
         errors.append(f"where to cut, looked for twice at once: {got['marked']} marks for {got['spots']} spots")
     page.close()
+
+
+def dblclick_checks(open_page, url, errors):
+    """Double-clicking the PDF under the hub's /p/<paper>/<doc>/: a current server receives POST /synctex,
+    while a server older than this viewer (whose /me omits can.synctexPost) receives GET /synctex?...&json=1
+    followed by POST /open instead of POST /synctex."""
+    # 1. Current server: double-click sends POST /synctex under the hub prefix.
+    page = open_page()
+    try:
+        page.goto(url)
+        page.wait_for_selector(".page canvas", timeout=30_000)
+        word = page.locator(".page[data-page-number='1'] .textLayer span", has_text="Quokka").first
+        word.wait_for(timeout=30_000)
+        with page.expect_response(lambda r: r.request.method == "POST" and r.url.split("?")[0].endswith("/synctex"),
+                                  timeout=15_000) as resp:
+            word.dblclick()
+        if resp.value.status != 200 or "/p/" not in resp.value.url:
+            errors.append(f"double-click POST /synctex under the hub: {resp.value.status} {resp.value.url}")
+    finally:
+        page.close()
+    # 2. Server older than viewer (/me without can.synctexPost): falls back to GET /synctex?json=1 + POST /open.
+    page = open_page()
+    seen = []
+    try:
+        def older_me(route):
+            r = route.fetch()
+            body = json.loads(r.body())
+            body.get("can", {}).pop("synctexPost", None)
+            route.fulfill(response=r, body=json.dumps(body))
+        page.route("**/me", older_me)
+        page.on("request", lambda req: (req.url.split("?")[0].endswith(("/synctex", "/open"))
+                                        and seen.append((req.method, req.url.split("?")[0].rsplit("/", 1)[-1]))))
+        page.goto(url)
+        page.wait_for_selector(".page canvas", timeout=30_000)
+        word = page.locator(".page[data-page-number='1'] .textLayer span", has_text="Quokka").first
+        word.wait_for(timeout=30_000)
+        with page.expect_response(lambda r: r.request.method == "POST" and r.url.split("?")[0].endswith("/open"),
+                                  timeout=15_000) as resp:
+            word.dblclick()
+        if resp.value.status != 200 or ("POST", "synctex") in seen or ("GET", "synctex") not in seen:
+            errors.append(f"double-click on older server (/me without synctexPost): POST /open {resp.value.status}, requests {seen}")
+    finally:
+        page.close()
 
 
 # The tabs' counts at the sidebar's narrowest, default and widest, icons alone and with labels: each count stays clear

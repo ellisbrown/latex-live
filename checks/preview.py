@@ -495,8 +495,8 @@ def review_checks(build, token):
 
 
 def owner_checks(token, own, editor_log, paper):
-    """The owner's own preview (not shared): GET me, the editor's modules, SyncTeX as JSON, the editor
-    stand-in through POST /open and plain /synctex (GET /open is 404), and the POST
+    """The owner's own preview (not shared): GET me, the editor's modules, SyncTeX as JSON (never opening the
+    editor on a GET), the editor stand-in through POST /open and POST /synctex (GET /open is 404), and the POST
     body limits of the hub and of the preview's own port (own; a source file's save may be bigger than
     other actions)."""
     me = hub_get("/me", token)
@@ -578,15 +578,22 @@ def owner_checks(token, own, editor_log, paper):
     word = f"word={urllib.parse.quote(key.upper())}&occurrence=0&count=1"
     if (found := hub_get(f"/synctex?{spot}&{word}&json=1", token)).get("column") != column:
         fail(f"synctex with json=1 and the double-clicked word {key!r} (at {column} in main.tex:{line}): {found}")
+    if (plain := hub_get(f"/synctex?{spot}&{word}", token)).get("line") != line or plain.get("column") != column:
+        fail(f"GET /synctex without json=1 did not return JSON for main.tex:{line}: {plain}")
     if editor_calls(editor_log):
-        fail(f"synctex with json=1 opened the editor: {editor_calls(editor_log)}")
+        fail(f"GET /synctex opened the editor: {editor_calls(editor_log)}")
     status, _, data = request(f"{hub['base']}main/open?file=main.tex&line=9", cookie=token)
     if status != 404:
         fail(f"GET /open (not shared): {status} {data[:200]!r}, not 404")
+    post_spot = {"file": "main.pdf", "page": page, "x": round(x, 2), "y": round(y, 2)}
+    status, _, _ = request(f"{hub['base']}main/synctex", method="POST", body=post_spot, cookie=token,
+                           headers={"Origin": "https://evil.example"})
+    if status != 403 or editor_calls(editor_log):
+        fail(f"POST /synctex with foreign Origin: {status}, editor calls {editor_calls(editor_log)}")
     for path, method, body in ((f"{hub['base']}main/open", "POST", {"file": "main.tex", "line": 10}),
                                (f"{hub['base']}main/open", "POST", {"file": "main.tex", "line": 11, "column": 4}),
-                               (f"{hub['base']}main/synctex?{spot}", "GET", None),
-                               (f"{hub['base']}main/synctex?{spot}&{word}", "GET", None)):
+                               (f"{hub['base']}main/synctex", "POST", post_spot),
+                               (f"{hub['base']}main/synctex", "POST", {**post_spot, "word": key.upper(), "occurrence": 0, "count": 1})):
         status, _, data = request(path, method=method, body=body, cookie=token)
         if status != 200:
             fail(f"{method} {path} (not shared): {status} {data[:200]!r}")
@@ -597,8 +604,8 @@ def owner_checks(token, own, editor_log, paper):
                                                                       f"main.tex:{line}:{column + 1}"])):
         fail(f"the editor stand-in got {calls}, not -g .../main.tex:10, main.tex:11:5, and the double-clicked line"
              f" ({line}) without and with the double-clicked word's column ({column + 1})")
-    ok("SyncTeX answers JSON without opening the editor, with the column of a double-clicked word; POST /open and plain"
-       " /synctex open it, at that column with one, and GET /open is 404")
+    ok("GET /synctex answers JSON without opening the editor (with or without json=1); POST /open and POST /synctex"
+       " open it (behind the Origin check), at that column with one, and GET /open is 404")
 
     status, _, data = request(f"{hub['base']}main/file", method="POST", cookie=token,
                               body={"path": "body.tex", "base": "0" * 20, "text": "x" * (1 << 20)})

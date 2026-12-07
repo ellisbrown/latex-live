@@ -286,8 +286,8 @@ def role_checks(sh):
     probe = {"path": "refs.bib", "base": "0" * 20, "text": "@misc{one}\n"}  # (a save on a version never seen: 409, writes nothing)
     restore = {"rev": sh["base"], "path": "body.tex", "version": "0" * 20}  # (likewise: 409, writes nothing)
     owner_only = (("GET", "/instances", None), ("GET", "/papers", None), ("POST", "/switch", {"doc": "main"}),
-                  ("POST", "/open", {"file": "main.tex", "line": 9}), ("POST", "/commit", {}), ("POST", "/arxiv", {}),
-                  ("GET", "/arxiv.tar.gz", None))
+                  ("POST", "/open", {"file": "main.tex", "line": 9}),
+                  ("POST", "/commit", {}), ("POST", "/arxiv", {}), ("GET", "/arxiv.tar.gz", None))
     editor_up = (("GET", "/files", None), ("GET", "/file?path=body.tex", None), ("POST", "/file", probe), ("POST", "/rebuild", {}),
                  ("GET", "/commits", None), ("POST", "/diff", {"rev": "HEAD"}), ("GET", "/completions", None),
                  ("GET", "/search?q=quokka", None), ("GET", "/logs/main.pdf", None), ("GET", "/notehint/main.pdf", None),
@@ -302,6 +302,11 @@ def role_checks(sh):
     for uid in ("vw", "cm", "ed"):
         for method, path, body in owner_only + (() if uid == "ed" else editor_up):
             expect(via_proxy(uid, path, method, body), 403, f"{method} {path} for {sh['users'][uid]['role']} {uid}")
+    for result, who in [(via_proxy(uid, "/synctex", "POST", {"file": "main.pdf", "page": 1, "x": 100, "y": 100}), uid)
+                        for uid in ("vw", "cm", "ed", "owner1")] + [
+                        (with_token(owner, "/synctex", "POST", {"file": "main.pdf", "page": 1, "x": 100, "y": 100}), "the owner's token")]:
+        if expect(result, 403, f"POST synctex for {who} (off in shared mode)").get("error") != "not in shared mode":
+            fail(f"POST synctex for {who} does not say not in shared mode: {result[2][:200]!r}")
     for result, who in ((with_token(owner, "/switch", "POST", {"doc": "appendix"}), "with the owner's token"),
                         (via_proxy("owner1", "/switch", "POST", {"doc": "appendix"}), "for the owner, through the proxy")):
         expect(result, 403, f"POST switch {who} (a shared preview serves one document)")
