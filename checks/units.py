@@ -596,8 +596,9 @@ def open_request_checks():
 def standby_snapshot_checks():
     """The warm standby notices a name that appears in a folder the paper links to (latexlive/standby.snapshot and
     new_name, which look at the working directory: run in a process of their own), as TeX would find it
-    (\\IfFileExists of a file that was missing), ignores latex-live's own sibling artifacts in build/ while still
-    noticing other files there, and retires an idle standby past IDLE_AGE instead of replacing it forever."""
+    (\\IfFileExists of a file that was missing), ignores latex-live's own sibling artifacts in build/ (by their exact
+    names) while still noticing other files there, one named like them too, and retires an idle standby past IDLE_AGE
+    instead of replacing it forever."""
     tmp = tempfile.mkdtemp(prefix="latex-live-check-")
     try:
         os.makedirs(os.path.join(tmp, "paper", "build"))
@@ -612,12 +613,15 @@ def standby_snapshot_checks():
                   "time.sleep(0.01)\n"
                   "for d in ('clean', 'clean-early', 'shown', 'export'):\n"
                   "    os.makedirs(os.path.join('build', d), exist_ok=True)\n"
-                  "for f in ('main-clean.pdf', 'main-export.pdf', 'main-review.pdf', 'latex-live-doc'):\n"
+                  "for f in ('main-clean.pdf', 'main-export.pdf', 'main-review.pdf', 'main-head-clean.pdf', 'latex-live-doc'):\n"
                   "    open(os.path.join('build', f), 'w').close()\n"
                   "own_live = standby.new_name(snap, 'build', 'main-live', 'build')\n"
                   "open(os.path.join('build', 'figure.pdf'), 'w').close()\n"
                   "extra_pdf = standby.new_name(snap, 'build', 'main-live', 'build')\n"
                   "os.remove(os.path.join('build', 'figure.pdf'))\n"
+                  "open(os.path.join('build', 'main-figure-clean.pdf'), 'w').close()\n"
+                  "look_alike = standby.new_name(snap, 'build', 'main-live', 'build')\n"
+                  "os.remove(os.path.join('build', 'main-figure-clean.pdf'))\n"
                   "open(os.path.join('..', 'assets', 'optional.tex'), 'w').close()\n"
                   "linked = standby.new_name(snap, 'build', 'main-live', 'build')\n"
                   "clean = standby.snapshot('build', 'main-clean', os.path.join('build', 'clean'))\n"
@@ -628,10 +632,10 @@ def standby_snapshot_checks():
                   "transient = standby.new_name(clean, os.path.join('build', 'clean'), 'main-clean', 'build')\n"
                   "open(os.path.join('build', 'generated.tex'), 'w').close()\n"
                   "gen = standby.new_name(clean, os.path.join('build', 'clean'), 'main-clean', 'build')\n"
-                  "print(snap is not None, before, own_live, extra_pdf, linked, transient, gen)\n")
+                  "print(snap is not None, before, own_live, extra_pdf, look_alike, linked, transient, gen)\n")
         r = subprocess.run([sys.executable, "-c", script], cwd=os.path.join(tmp, "paper"), capture_output=True, text=True, timeout=60)
-        want = ["True", "None", "None", os.path.join("build", "figure.pdf"), os.path.join("assets", "optional.tex"),
-                "None", os.path.join("build", "generated.tex")]
+        want = ["True", "None", "None", os.path.join("build", "figure.pdf"), os.path.join("build", "main-figure-clean.pdf"),
+                os.path.join("assets", "optional.tex"), "None", os.path.join("build", "generated.tex")]
         if r.stdout.split() != want:
             fail(f"standby snapshot mismatch: {r.stdout}{r.stderr}")
         # Idle ceiling: a standby past MAX_AGE is replaced while active, and retired once idle past IDLE_AGE.
@@ -657,8 +661,8 @@ def standby_snapshot_checks():
             os.chdir(cwd)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    ok("the warm standby notices files added in linked folders and build/ (ignoring latex-live's own sibling artifacts),"
-       " and retires idle standbys past IDLE_AGE")
+    ok("the warm standby notices files added in linked folders and build/ (ignoring latex-live's own sibling artifacts,"
+       " by their exact names), and retires idle standbys past IDLE_AGE")
 
 
 def source_swap_checks():

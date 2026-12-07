@@ -1,6 +1,7 @@
 """The unit checks of the note styles beyond \\todotxt's: the definitions that make a note macro (note_definition_checks),
 the macros a paper declares in a comment and what the notes views make of them, the Notes tab's hint, and the
-notes-free build's blanking (declared_checks); which of their notes viewers see in shared mode, as recorded by
+notes-free build's blanking (declared_checks); fallback definitions of note macros and colors, which TeX ignores
+for what is defined already (fallback_checks); which of their notes viewers see in shared mode, as recorded by
 shown_tex, with the host's pdflatex (declared_shown_checks); and todonotes, in the TeX Live image (todonotes_checks)."""
 
 import hashlib
@@ -138,6 +139,39 @@ def declared_checks():
     ok("declared note macros (letters only, at most 64) count as notes beside \\todotxt's, labelled from their tags; the"
        " notes-free build blanks them and todonotes' boxes; the Notes tab's hint suggests the declaration for note-like"
        " macros, never for one that only colors, and names declarations that make no note macro")
+
+
+def fallback_checks():
+    """A fallback definition counts only where nothing is defined already, as in TeX: a \\providecommand of a note
+    macro defined before it, with a color or none, leaves it as it was (notes.note_colors), and so does a \\providecolor
+    of a name xcolor defines (notes.defined_colors): its base colors always, the dvipsnames and svgnames only when the
+    build read the file of their option (notes.NAME_FILES); one of a name the paper doesn't load is the paper's own."""
+    from latexlive import config, notes
+    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as root:
+        put(os.path.join(root, "main.tex"),
+            "\\documentclass{article}\\usepackage{xcolor}\\newcommand{\\todotxt}[1]{#1}\\input{macros}\n"
+            "\\newcommand{\\ab}[1]{\\todotxt{\\textcolor{red}{[AB: #1]}}}\\providecommand{\\ab}[1]{\\todotxt{\\textcolor{blue}{#1}}}\n"
+            "\\newcommand{\\cd}[1]{\\todotxt{[CD: #1]}}\\providecommand{\\cd}[1]{\\todotxt{\\textcolor{blue}{#1}}}\n"
+            "\\providecommand{\\ef}[1]{\\todotxt{\\textcolor{teal}{#1}}}\\renewcommand{\\gh}[1]{\\todotxt{\\textcolor{Emerald}{#1}}}\n"
+            "\\providecolor{Crimson}{RGB}{10,200,30}\\providecolor{Emerald}{HTML}{0A0B0C}\\providecolor{Orange}{RGB}{1,2,3}\n"
+            "\\providecolor{red}{RGB}{0,0,0}\\newcommand{\\ij}[1]{\\todotxt{\\textcolor{Crimson}{#1}}}\n"
+            "\\NewDocumentCommand{\\kl}{m}{\\todotxt{\\textcolor{red}{#1}}}\\ProvideDocumentCommand{\\kl}{m}{\\todotxt{\\textcolor{blue}{#1}}}\n")
+        put(os.path.join(root, "macros.tex"), "\\providecommand{\\gh}[1]{\\todotxt{\\textcolor{blue}{#1}}}\n")
+        fls = os.path.join(root, config.BUILD, "main-live.fls")
+        svg, dvips = "INPUT /texlive/tex/latex/xcolor/svgnam.def\n", "INPUT /texlive/tex/latex/graphics/dvipsnam.def\n"
+        for loaded, want_defined, want_colors in (
+                ("", {"Crimson", "Emerald", "Orange"}, {"gh": "#0a0b0c", "ij": "#0ac81e"}),
+                (svg, {"Emerald"}, {"gh": "#0a0b0c", "ij": "#dc143c"}),
+                (dvips, {"Crimson"}, {"gh": "#00b1a0", "ij": "#0ac81e"}),
+                (svg + dvips, set(), {"gh": "#00b1a0", "ij": "#dc143c"})):
+            put(fls, f"PWD {root}\nINPUT main.tex\n{loaded}INPUT macros.tex\n")
+            defined = set(notes.defined_colors(root, "main.pdf"))
+            colors = {a["macro"]: a["color"] for a in notes.note_authors(root, "main.pdf")}
+            if defined != want_defined or colors != {"ab": "#ff0000", "cd": None, "ef": "#008080", "kl": "#ff0000", **want_colors}:
+                fail(f"fallback definitions with {loaded.split() or 'no name files'} read: the paper's colors are"
+                     f" {sorted(defined)}, the note macros' {colors}")
+    ok("a \\providecommand of a note macro defined already leaves its color (or none), and a \\providecolor counts only"
+       " for a name xcolor doesn't define: not its base colors, nor the dvipsnames or svgnames when the paper loads them")
 
 
 def declared_shown_checks():
@@ -284,5 +318,5 @@ def todonotes_checks():
 
 def notes_checks():
     """The note styles' checks, in order."""
-    for check in (note_definition_checks, declared_checks, declared_shown_checks, todonotes_checks):
+    for check in (note_definition_checks, declared_checks, fallback_checks, declared_shown_checks, todonotes_checks):
         check()
