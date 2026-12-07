@@ -42,16 +42,24 @@ my $pass = $ENV{LATEX_LIVE_STANDBY_OWNER} ? "$py -I '$here/latexlive/standby.py'
 $pdflatex = "touch $build/%R.building; [ -s $build/%R.began ] || echo run > $build/%R.began; $pass pdflatex -synctex=1 -file-line-error -halt-on-error %O %P && $py '$here/latex_report.py' --pass %R";
 # LATEX_LIVE_TIMING=1 (live.py; latexlive/timing.py): note when each run and pass begins, when a pass's command
 # returns and latexmk has read what it wrote, when the run ends, and when bibtex starts, in build/<job>.timing.
-# The run's hooks (compile_begin, compile_end) need latexmk 4.88 or later, the pass's are older; with an older one,
-# the notes it has no hook for are missing.
+# The run's hooks (compile_begin, compile_end) need latexmk 4.88 or later; on an older latexmk (e.g. MacTeX's 4.86a
+# or Linux distributions shipping 4.85), the first pass notes `run` before `pass` and latex_report.py notes `run-end`.
 my $timing = ($ENV{LATEX_LIVE_TIMING} // '') eq '1';
 require Time::HiRes;
+our %hooks;
+my $has_compile_begin = $timing && defined &add_hook && exists $hooks{compile_begin};
+my $has_compile_end = $timing && defined &add_hook && exists $hooks{compile_end};
 if ($timing && defined &add_hook) {
     for my $hook (['compile_begin', 'run'], ['before_xlatex', 'pass'], ['after_xlatex', 'pass-end'],
                   ['after_xlatex_analysis', 'analyzed'], ['compile_end', 'run-end']) {
-        my $event = $hook->[1];
-        add_hook($hook->[0], sub {
-            if (open(my $f, '>>', "$build/$jobname.timing")) { printf $f "%.6f %s\n", Time::HiRes::time(), $event; close $f; }
+        my ($stack, $event) = @$hook;
+        next unless exists $hooks{$stack};
+        add_hook($stack, sub {
+            if (open(my $f, '>>', "$build/$jobname.timing")) {
+                printf $f "%.6f run\n", Time::HiRes::time() if $event eq 'pass' && !$has_compile_begin && !-s "$build/$jobname.began";
+                printf $f "%.6f %s\n", Time::HiRes::time(), $event;
+                close $f;
+            }
             return 0;
         });
     }
@@ -94,6 +102,7 @@ $silent = 1;        # keep the terminal readable; full log is in build/<doc>.log
 
 # Watch-mode hooks; latexmk expands %R to the root name. $warning_cmd fires
 # instead of $success_cmd when refs/citations are undefined.
-$success_cmd = "$py '$here/latex_report.py' %R ok";
+my $run_end_arg = ($timing && !$has_compile_end) ? ' --run-end' : '';
+$success_cmd = "$py '$here/latex_report.py' %R ok$run_end_arg";
 $warning_cmd = $success_cmd;
-$failure_cmd = "$py '$here/latex_report.py' %R fail";
+$failure_cmd = "$py '$here/latex_report.py' %R fail$run_end_arg";
