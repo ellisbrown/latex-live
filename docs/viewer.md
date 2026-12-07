@@ -220,9 +220,16 @@ comments.
   `\includegraphics`, the paper's figures; in those of `\begin`, common
   environments, with their `\end`; and after a `\`, common commands (Tab goes
   to the next field).
-- Resting the pointer on a citation key, a reference or a figure shows a card:
-  the entry's title, the line with the label, with a link to it, or a preview of
-  the figure.
+- Resting the pointer on a citation key shows what the Refs tab knows of its
+  entry: its title, its authors (shortened), venue and year, how often the
+  paper cites it, and links to arXiv and the DOI where the entry has them.
+  **Show in Refs** opens the entry in the [Refs tab](#the-sidebar) (so does
+  "Show *key* in Refs" in the [palette](#the-palette), with the cursor on the
+  key), and **Open** *file:line* opens it in its `.bib` file. A key that no
+  `.bib` file has gets a card that says it is not in the bibliography, with a
+  button to add an entry.
+- Resting the pointer on a reference or a figure shows a card: the line with
+  the label, with a link to it, or a preview of the figure.
 - Headings and environments fold (the arrows beside the line numbers, or
   Ctrl+Shift+[ and ]; Cmd+Alt+[ and ] on a Mac). The rail at the right edge
   has a mark for each heading of the file; click one to go there.

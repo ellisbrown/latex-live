@@ -24,7 +24,7 @@ from latexlive.navigation import source_words  # (check.py puts the checkout on 
 
 from .access import BRIDGE, EXTRA, access_checks
 from .base import ENV, HERE, PORT, TOKEN, _quiet, fail, hub, in_thread, ok, wait_for
-from .browser import browser_checks, declared_note_checks
+from .browser import CITE_FILES, browser_checks, declared_note_checks
 from .clean_standby import clean_standby_run
 from .early import early_run
 from .helpers import (
@@ -225,7 +225,20 @@ def live_checks(tmp):
         if clean != head_clean:
             fail("the notes-free HEAD baseline's line numbers differ from the live notes-free build's")
         ok("the notes-free baseline's line numbers match the live notes-free build's")
-        browser_checks(f"http://127.0.0.1:{PORT}{hub['base']}main/?t={token}")  # (after the checks that the page's requests would disturb)
+        # The files the citation card's checks hover in (main.tex reads neither, so no build): the .bib in the paper root,
+        # which the editor opens as it is, and the .tex made in the Files tab, as the editor opens only those besides
+        # the build's own.
+        put(os.path.join(paper, "refs.bib"), CITE_FILES["refs.bib"])
+        try:  # (after the checks that the page's requests would disturb)
+            if (made := post("/file/create", token, body={"path": "cites.tex", "text": CITE_FILES["cites.tex"]})) != {"path": "cites.tex"}:
+                fail(f"making cites.tex for the citation card's checks: {made}")
+            browser_checks(f"http://127.0.0.1:{PORT}{hub['base']}main/?t={token}", cites=True)
+        finally:
+            with contextlib.suppress(OSError):
+                post("/file/delete", token, body={"path": "cites.tex"})
+            for name in CITE_FILES:
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(os.path.join(paper, name))
         declared_note_run(paper, token)
         before = get("/status/main.pdf", token)
         status, _, data = request(f"{hub['base']}main/rebuild", method="POST", body={}, cookie=token)
