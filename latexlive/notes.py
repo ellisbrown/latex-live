@@ -10,20 +10,21 @@ import re
 from . import config
 from .document import layout
 from .files import fls_file, fls_inputs, pdf_path, project_tex_files, shown_synctex
-from .latex import blank_comments, brace_group, false_blocks, parsed_file, project_macros, read_tex, tex_to_text
+from .latex import blank_comments, brace_group, false_blocks, parsed_file, project_macros, read_tex, tex_order, tex_to_text
 from .synctex import page_turns, shown_point, synctex_points
 
 
-def note_definitions(text, defined=None):
-    """(macro, body) of each one-argument macro that text (comments blanked) defines, in order (latex_report.NOTE_DEF_RE:
-    \\newcommand and its kin, \\DeclareRobustCommand, document commands of one m argument, \\def). With defined (the
-    macros defined so far, which it adds to), not a \\providecommand or \\ProvideDocumentCommand of one defined
-    already, which TeX leaves as it is."""
+def note_definitions(text, defined=None, start=0, end=None, reached=True):
+    """(macro, body) of each one-argument macro that text (comments blanked; from start to end) defines, in order
+    (latex_report.NOTE_DEF_RE: \\newcommand and its kin, \\DeclareRobustCommand, document commands of one m argument,
+    \\def). With defined (the macros defined so far, which it adds to), only those that take effect in TeX: not a
+    \\providecommand or \\ProvideDocumentCommand of one defined already, nor any definition of one in a part not
+    reached from the root file (latex.tex_order), which only adds what is still undefined."""
     import latex_report  # (here: it reads LATEX_LIVE_BUILD when imported, which main sets)
-    for m in latex_report.NOTE_DEF_RE.finditer(text):
+    for m in latex_report.NOTE_DEF_RE.finditer(text, start, len(text) if end is None else end):
         macro = next(name for name in m.groups() if name)
         if defined is not None:
-            if macro in defined and re.match(r"\\[Pp]rovide", m.group(0)):
+            if macro in defined and (not reached or re.match(r"\\[Pp]rovide", m.group(0))):
                 continue
             defined.add(macro)
         yield macro, brace_group(text, m.end())[0]
@@ -481,10 +482,12 @@ TODO_OPT_COLOR_RE = re.compile(r"(?:^|,)\s*(?:background)?color\s*=\s*([^,\]]+)"
 def note_colors(paper_root, pdf_name, macros):
     """{note macro: (model, color)}: the color its last definition sets (\\color, \\textcolor, or
     todonotes' color=/backgroundcolor= option), e.g. ("", "Emerald") or ("rgb", "0.1,0.5,0.2"), for its number and wire;
-    a \\providecommand only when nothing defined the macro before it."""
+    in the order TeX reads the definitions (latex.tex_order), and a \\providecommand only when nothing defined the
+    macro before it."""
     found, defined = {}, set()
-    for path in project_tex_files(paper_root, fls_file(paper_root, pdf_name)):
-        for macro, body in note_definitions(read_tex(path), defined):
+    paths = project_tex_files(paper_root, fls_file(paper_root, pdf_name))
+    for text, start, end, reached in tex_order(paper_root, paths, read_tex):
+        for macro, body in note_definitions(text, defined, start, end, reached):
             if macro not in macros:
                 continue
             if color := re.search(r"\\(?:text)?color\s*(?:\[([^\]]*)\])?\s*\{([^{}]*)\}", body):
