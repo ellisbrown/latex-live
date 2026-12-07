@@ -681,13 +681,15 @@ OWN_BUILD_SUFFIXES = ("-clean.pdf", "-export.pdf", "-review.pdf", "-annotated.pd
 
 def own_in_build(name, job):
     """Whether name is a folder or artifact that latex-live itself creates directly inside R (build/), so that
-    a sibling build or download does not invalidate a waiting standby."""
+    a sibling build or download does not invalidate a waiting standby. An artifact is matched by its exact name
+    (the document's name and one of OWN_BUILD_SUFFIXES): a file of the paper's own such as main-figure-clean.pdf
+    may be one its preamble looks for."""
     if name in OWN_BUILD_DIRS or name == "latex-live-doc":
         return True
     doc = job[:-5] if job.endswith("-live") else job[:-6] if job.endswith("-clean") else None
     if doc is None:
         return False
-    return (name.startswith(doc + "-") and name.endswith(OWN_BUILD_SUFFIXES)) or (
+    return (name.startswith(doc) and name[len(doc):] in OWN_BUILD_SUFFIXES) or (
         name.startswith(f"{doc}-live.") and name.endswith(NOT_READ))
 
 

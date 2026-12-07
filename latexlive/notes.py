@@ -9,17 +9,24 @@ import re
 
 from . import config
 from .document import layout
-from .files import fls_file, pdf_path, project_tex_files, shown_synctex
+from .files import fls_file, fls_inputs, pdf_path, project_tex_files, shown_synctex
 from .latex import blank_comments, brace_group, false_blocks, parsed_file, project_macros, read_tex, tex_to_text
 from .synctex import page_turns, shown_point, synctex_points
 
 
-def note_definitions(text):
+def note_definitions(text, defined=None):
     """(macro, body) of each one-argument macro that text (comments blanked) defines, in order (latex_report.NOTE_DEF_RE:
-    \\newcommand and its kin, \\DeclareRobustCommand, document commands of one m argument, \\def)."""
+    \\newcommand and its kin, \\DeclareRobustCommand, document commands of one m argument, \\def). With defined (the
+    macros defined so far, which it adds to), not a \\providecommand or \\ProvideDocumentCommand of one defined
+    already, which TeX leaves as it is."""
     import latex_report  # (here: it reads LATEX_LIVE_BUILD when imported, which main sets)
     for m in latex_report.NOTE_DEF_RE.finditer(text):
-        yield next(name for name in m.groups() if name), brace_group(text, m.end())[0]
+        macro = next(name for name in m.groups() if name)
+        if defined is not None:
+            if macro in defined and re.match(r"\\[Pp]rovide", m.group(0)):
+                continue
+            defined.add(macro)
+        yield macro, brace_group(text, m.end())[0]
 
 
 def note_label(body):
@@ -473,10 +480,11 @@ TODO_OPT_COLOR_RE = re.compile(r"(?:^|,)\s*(?:background)?color\s*=\s*([^,\]]+)"
 
 def note_colors(paper_root, pdf_name, macros):
     """{note macro: (model, color)}: the color its last definition sets (\\color, \\textcolor, or
-    todonotes' color=/backgroundcolor= option), e.g. ("", "Emerald") or ("rgb", "0.1,0.5,0.2"), for its number and wire."""
-    found = {}
+    todonotes' color=/backgroundcolor= option), e.g. ("", "Emerald") or ("rgb", "0.1,0.5,0.2"), for its number and wire;
+    a \\providecommand only when nothing defined the macro before it."""
+    found, defined = {}, set()
     for path in project_tex_files(paper_root, fls_file(paper_root, pdf_name)):
-        for macro, body in note_definitions(read_tex(path)):
+        for macro, body in note_definitions(read_tex(path), defined):
             if macro not in macros:
                 continue
             if color := re.search(r"\\(?:text)?color\s*(?:\[([^\]]*)\])?\s*\{([^{}]*)\}", body):
@@ -504,44 +512,71 @@ def cmyk_to_rgb(c, m, y, k):
     return [max(0.0, min(1.0, v / 255.0)) for v in (r, g, b)]
 
 
-# xcolor's base colors, dvipsnames (from their CMYK via cmyk_to_rgb, matching PDF.js), and additional svgnames
-# not already named by dvipsnames, for css_color.
-XCOLOR_NAMES = dict(pair.split(":") for pair in """
-red:ff0000 green:00ff00 blue:0000ff brown:bf8040 lime:bfff00 orange:ff8000 pink:ffbfbf purple:bf0040
-teal:008080 violet:800080 cyan:00b9f2 magenta:fb3199 yellow:ffeb3d olive:808000 black:000000 darkgray:404040
-gray:808080 lightgray:bfbfbf white:ffffff GreenYellow:e1e57b Yellow:ffeb3d Goldenrod:ffdb57 Dandelion:ffb94c
-Apricot:ffb882 Peach:ff9358 Melon:ff9d7b YellowOrange:ff9f2b Orange:ff7c37 BurntOrange:ff8e27
-Bittersweet:d04c17 RedOrange:ff5c31 Mahogany:b4321e Maroon:ba3132 BrickRed:c43119 Red:ff2e17 OrangeRed:ff2e58
-RubineRed:fd3088 WildStrawberry:ff3769 Salmon:ff908a CarnationPink:fc81bc Magenta:fb3199 VioletRed:fc5aab
-Rhodamine:fc58aa Mulberry:a83e9e RedViolet:a82c72 Fuchsia:833794 Lavender:fda0cc Thistle:de84bf Orchid:ac72b9
-DarkOrchid:9e508f Purple:8f45a3 Plum:872996 Violet:3d3c9f RoyalPurple:48399e BlueViolet:2d3497
-Periwinkle:6a7abf CadetBlue:63729d CornflowerBlue:48bbe8 MidnightBlue:006896 NavyBlue:086fbd RoyalBlue:0073c0
-Blue:102694 Cerulean:00ade7 Cyan:00b9f2 ProcessBlue:00bbf2 SkyBlue:50cfe2 Turquoise:10bed2 TealBlue:11b8b8
-Aquamarine:1cbfc1 BlueGreen:14bcbc Emerald:00b1a0 JungleGreen:00b19d SeaGreen:47c4a0 Green:00ab4f
-ForestGreen:129f57 PineGreen:058d74 LimeGreen:88c946 YellowGreen:92d074 SpringGreen:c4dc6e OliveGreen:3f7e31
-RawSienna:9e3c0e Sepia:5d1601 Brown:772206 Tan:e19d75 Gray:9b9c9f Black:2c2e35 White:ffffff
+# xcolor's base colors, which it always defines.
+XCOLOR_BASE = dict(pair.split(":") for pair in """
+red:ff0000 green:00ff00 blue:0000ff brown:bf8040 lime:bfff00 orange:ff8000 pink:ffbfbf purple:bf0040 teal:008080
+violet:800080 cyan:00b9f2 magenta:fb3199 yellow:ffeb3d olive:808000 black:000000 darkgray:404040 gray:808080
+lightgray:bfbfbf white:ffffff""".split())
+# The names its dvipsnames option defines, from their CMYK via cmyk_to_rgb (matching PDF.js).
+DVIPS_NAMES = dict(pair.split(":") for pair in """
+GreenYellow:e1e57b Yellow:ffeb3d Goldenrod:ffdb57 Dandelion:ffb94c Apricot:ffb882 Peach:ff9358 Melon:ff9d7b
+YellowOrange:ff9f2b Orange:ff7c37 BurntOrange:ff8e27 Bittersweet:d04c17 RedOrange:ff5c31 Mahogany:b4321e
+Maroon:ba3132 BrickRed:c43119 Red:ff2e17 OrangeRed:ff2e58 RubineRed:fd3088 WildStrawberry:ff3769 Salmon:ff908a
+CarnationPink:fc81bc Magenta:fb3199 VioletRed:fc5aab Rhodamine:fc58aa Mulberry:a83e9e RedViolet:a82c72
+Fuchsia:833794 Lavender:fda0cc Thistle:de84bf Orchid:ac72b9 DarkOrchid:9e508f Purple:8f45a3 Plum:872996
+Violet:3d3c9f RoyalPurple:48399e BlueViolet:2d3497 Periwinkle:6a7abf CadetBlue:63729d CornflowerBlue:48bbe8
+MidnightBlue:006896 NavyBlue:086fbd RoyalBlue:0073c0 Blue:102694 Cerulean:00ade7 Cyan:00b9f2 ProcessBlue:00bbf2
+SkyBlue:50cfe2 Turquoise:10bed2 TealBlue:11b8b8 Aquamarine:1cbfc1 BlueGreen:14bcbc Emerald:00b1a0
+JungleGreen:00b19d SeaGreen:47c4a0 Green:00ab4f ForestGreen:129f57 PineGreen:058d74 LimeGreen:88c946
+YellowGreen:92d074 SpringGreen:c4dc6e OliveGreen:3f7e31 RawSienna:9e3c0e Sepia:5d1601 Brown:772206 Tan:e19d75
+Gray:9b9c9f Black:2c2e35 White:ffffff""".split())
+# Some of the names its svgnames option defines: those dvipsnames doesn't name too.
+SVG_COLORS = dict(pair.split(":") for pair in """
 Crimson:dc143c DarkBlue:00008b SteelBlue:4682b4 DarkGreen:006400 DarkRed:8b0000 DarkOrange:ff8c00
 DodgerBlue:1e90ff MediumBlue:0000cd FireBrick:b22222 Indigo:4b0082 SlateBlue:6a5acd DeepPink:ff1493
 Chocolate:d2691e Sienna:a0522d Gold:ffd700 Coral:ff7f50 Tomato:ff6347 DarkCyan:008b8b DarkMagenta:8b008b
-DarkViolet:9400d3 DeepSkyBlue:00bfff LightSeaGreen:20b2aa MediumSeaGreen:3cb371 SaddleBrown:8b4513
-Peru:cd853f MediumPurple:9370db HotPink:ff69b4 DimGray:696969 SlateGray:708090 DarkSlateBlue:483d8b
-DarkSlateGray:2f4f4f IndianRed:cd5c5c RosyBrown:bc8f8f RebeccaPurple:663399 Navy:000080 Teal:008080
-Olive:808000 Silver:c0c0c0""".split())
+DarkViolet:9400d3 DeepSkyBlue:00bfff LightSeaGreen:20b2aa MediumSeaGreen:3cb371 SaddleBrown:8b4513 Peru:cd853f
+MediumPurple:9370db HotPink:ff69b4 DimGray:696969 SlateGray:708090 DarkSlateBlue:483d8b DarkSlateGray:2f4f4f
+IndianRed:cd5c5c RosyBrown:bc8f8f RebeccaPurple:663399 Navy:000080 Teal:008080 Olive:808000 Silver:c0c0c0""".split())
+# The names css_color knows, whether or not the paper loads the option that defines them.
+XCOLOR_NAMES = {**XCOLOR_BASE, **DVIPS_NAMES, **SVG_COLORS}
+# Every name the svgnames option defines (svgnam.def), for defined_colors.
+SVG_NAMES = frozenset("""
+AliceBlue AntiqueWhite Aqua Aquamarine Azure Beige Bisque Black BlanchedAlmond Blue BlueViolet Brown BurlyWood
+CadetBlue Chartreuse Chocolate Coral CornflowerBlue Cornsilk Crimson Cyan DarkBlue DarkCyan DarkGoldenrod
+DarkGray DarkGreen DarkGrey DarkKhaki DarkMagenta DarkOliveGreen DarkOrange DarkOrchid DarkRed DarkSalmon
+DarkSeaGreen DarkSlateBlue DarkSlateGray DarkSlateGrey DarkTurquoise DarkViolet DeepPink DeepSkyBlue DimGray
+DimGrey DodgerBlue FireBrick FloralWhite ForestGreen Fuchsia Gainsboro GhostWhite Gold Goldenrod Gray Green
+GreenYellow Grey Honeydew HotPink IndianRed Indigo Ivory Khaki Lavender LavenderBlush LawnGreen LemonChiffon
+LightBlue LightCoral LightCyan LightGoldenrod LightGoldenrodYellow LightGray LightGreen LightGrey LightPink
+LightSalmon LightSeaGreen LightSkyBlue LightSlateBlue LightSlateGray LightSlateGrey LightSteelBlue LightYellow
+Lime LimeGreen Linen Magenta Maroon MediumAquamarine MediumBlue MediumOrchid MediumPurple MediumSeaGreen
+MediumSlateBlue MediumSpringGreen MediumTurquoise MediumVioletRed MidnightBlue MintCream MistyRose Moccasin
+NavajoWhite Navy NavyBlue OldLace Olive OliveDrab Orange OrangeRed Orchid PaleGoldenrod PaleGreen PaleTurquoise
+PaleVioletRed PapayaWhip PeachPuff Peru Pink Plum PowderBlue Purple Red RosyBrown RoyalBlue SaddleBrown Salmon
+SandyBrown SeaGreen Seashell Sienna Silver SkyBlue SlateBlue SlateGray SlateGrey Snow SpringGreen SteelBlue Tan
+Teal Thistle Tomato Turquoise Violet VioletRed Wheat White WhiteSmoke Yellow YellowGreen""".split())
+# The file that defines each set of names, which xcolor reads only when the paper asks for its option, and its names.
+NAME_FILES = {"dvipsnam.def": frozenset(DVIPS_NAMES), "svgnam.def": SVG_NAMES}
 DEFINECOLOR_RE = re.compile(r"\\(define|provide)color\s*\{([^{}]+)\}\s*\{([^{}]+)\}\s*\{([^{}]+)\}")
 
 
 def defined_colors(paper_root, pdf_name):
     """{name: (model, spec)} of the colors the paper defines, for css_color: the last \\definecolor of each name (of
-    xcolor's own too), else its first \\providecolor, of a name xcolor doesn't define."""
+    xcolor's own too), else its first \\providecolor, of a name not defined already: xcolor's base colors, and the
+    names of each NAME_FILES file the build read (the dvipsnames and svgnames options')."""
+    fls = fls_file(paper_root, pdf_name)
+    read = {os.path.basename(p) for p in fls_inputs(fls)}
+    predefined = set(XCOLOR_BASE).union(*(names for file, names in NAME_FILES.items() if file in read))
     found, provided = {}, {}
-    for path in project_tex_files(paper_root, fls_file(paper_root, pdf_name)):
+    for path in project_tex_files(paper_root, fls):
         for m in DEFINECOLOR_RE.finditer(read_tex(path)):
             name, color = m.group(2).strip(), (m.group(3).strip(), m.group(4).strip())
             if not color[0]:  # (a definition names its model)
                 continue
             if m.group(1) == "define":
                 found[name] = color
-            elif name not in XCOLOR_NAMES:
+            elif name not in predefined:
                 provided.setdefault(name, color)
     return {**provided, **found}
 
