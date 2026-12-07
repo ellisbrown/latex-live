@@ -23,7 +23,7 @@ import zlib
 
 from latexlive.navigation import source_words  # (check.py puts the checkout on the path)
 
-from .access import BRIDGE, EXTRA, access_checks
+from .access import BRIDGE, EXTRA, access_checks, local_access_checks
 from .base import ENV, HERE, PORT, TOKEN, _quiet, fail, hub, in_thread, ok, wait_for
 from .browser import CITE_FILES, browser_checks, declared_note_checks
 from .clean_standby import clean_standby_run
@@ -88,6 +88,7 @@ def live_checks(tmp):
     early = in_thread("early notes-free pass checks", early_run, tmp)  # (likewise)
     clean_standby = in_thread("notes-free standby checks", clean_standby_run, tmp)  # (likewise)
     landscape = in_thread("turned page checks", landscape_run, tmp)  # (likewise)
+    local_mode = in_thread("local mode checks", local_access_checks, tmp)  # (likewise)
     templates = in_thread("template paper checks", templates_run, tmp)  # (likewise)
     try:
         sh = shared_setup(tmp, sharing)  # (it builds while the hub's checks run; None without podman or the image)
@@ -387,7 +388,7 @@ def live_checks(tmp):
         # (another instance may have taken the hub while the new one still starts: an instance stopped before it has
         # started latexmk exits without removing itself from the list, so let it build first)
         wait_for("extra.pdf through the hub", lambda: _quiet(lambda: get("/status/extra.pdf", token, "extra")["version"]))
-        for thread in (*shared, standby, early, clean_standby, landscape, templates):
+        for thread in (*shared, standby, early, clean_standby, landscape, templates, local_mode):
             thread.join()
             if thread.failed:
                 sys.exit(1)

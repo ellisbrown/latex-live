@@ -69,7 +69,7 @@ def scratch_state(state):
 def run_unit_checks():
     """The unit checks, in order."""
     for check in (layout_checks, matching_checks, confinement_checks, build_link_checks, build_folder_checks, shared_build_checks, shutdown_tool_checks, shown_notes_checks, stale_source_checks, bounds_checks, failed_export_checks,
-                  waiting_download_checks, tool_timeout_checks, runner_checks, settings_checks, guard_checks, open_request_checks, standby_snapshot_checks, parent_watch_checks, timing_checks,
+                  waiting_download_checks, tool_timeout_checks, runner_checks, settings_checks, local_mode_checks, guard_checks, open_request_checks, standby_snapshot_checks, parent_watch_checks, timing_checks,
                   code_updated_checks, static_file_checks, source_swap_checks, forward_cache_checks, forward_script_checks, link_checks, completion_checks, assets_checks, search_checks, logs_checks, presence_checks, word_column_checks, venue_checks, diff_retry_checks,
                   arxiv_strip_checks, graphics_synctex_checks, turned_page_checks, shown_synctex_checks, baseline_failure_checks, connection_cap_checks,
                   header_deadline_checks, tex_text_checks, note_display_checks, failed_answer_checks, missing_source_checks, in_flight_checks, note_limit_checks, perf_checks, bib_checks, files_checks, history_checks, agent_checks,
@@ -197,6 +197,64 @@ def parent_watch_checks():
                 pass
     ok("parent_watch stops the child and its process group after SIGKILL, repeated SIGTERM, or SIGSTOP+stop_latexmk,"
        " propagates exit status, and start_latexmk checks for latexmk up front")
+
+
+def local_mode_checks():
+    """Local mode activation (config.resolve_local): automatic on macOS outside SSH, shared mode and named hosts;
+    overridden by --local, --token, and LATEX_LIVE_LOCAL (invalid values fail closed to token mode); refused when
+    explicit with shared mode or named hosts."""
+    from latexlive import config
+    saved = {k: os.environ.get(k) for k in ("LATEX_LIVE_LOCAL", "SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY")}
+    try:
+        for k in saved:
+            os.environ.pop(k, None)
+        with patched(config.sys, platform="darwin"), patched(config, SHARED=False, NAMED_HOSTS=[]):
+            if config.resolve_local() != (True, None):
+                fail(f"macOS clean default should enable local mode: {config.resolve_local()}")
+            if config.resolve_local(cli_token=True) != (False, None):
+                fail("macOS --token did not disable local mode")
+            for bad in ("0", "false", "no", "off"):
+                os.environ["LATEX_LIVE_LOCAL"] = bad
+                if config.resolve_local() != (False, None):
+                    fail(f"LATEX_LIVE_LOCAL={bad!r} did not fail closed to token mode on macOS")
+            os.environ["LATEX_LIVE_LOCAL"] = "0"
+            if config.resolve_local(cli_local=True) != (True, None):
+                fail("--local did not override LATEX_LIVE_LOCAL=0")
+            os.environ.pop("LATEX_LIVE_LOCAL")
+            for var, val in (("SSH_CONNECTION", "1.2.3.4 5 6.7.8.9 22"), ("SSH_CLIENT", "1.2.3.4 5 22"), ("SSH_TTY", "/dev/ttys001")):
+                os.environ[var] = val
+                if config.resolve_local() != (False, None):
+                    fail(f"{var} did not disable automatic local mode on macOS")
+                os.environ.pop(var)
+        with patched(config.sys, platform="linux"), patched(config, SHARED=False, NAMED_HOSTS=[]):
+            if config.resolve_local() != (False, None):
+                fail("Linux default should not enable local mode")
+            if config.resolve_local(cli_local=True) != (True, None):
+                fail("Linux --local did not enable local mode")
+            os.environ["LATEX_LIVE_LOCAL"] = "1"
+            if config.resolve_local() != (True, None):
+                fail("Linux LATEX_LIVE_LOCAL=1 did not enable local mode")
+            if config.resolve_local(cli_token=True) != (False, None):
+                fail("--token did not override LATEX_LIVE_LOCAL=1")
+            os.environ.pop("LATEX_LIVE_LOCAL")
+        with patched(config.sys, platform="darwin"), patched(config, SHARED=True, NAMED_HOSTS=[]):
+            if config.resolve_local() != (False, None):
+                fail("shared mode should not auto-enable local mode on macOS")
+            if not config.resolve_local(cli_local=True)[1]:
+                fail("--local with shared mode did not return an error")
+        with patched(config.sys, platform="darwin"), patched(config, SHARED=False, NAMED_HOSTS=[("bridge.invalid", None)]):
+            if config.resolve_local() != (False, None):
+                fail("NAMED_HOSTS should not auto-enable local mode on macOS")
+            if not config.resolve_local(cli_local=True)[1]:
+                fail("--local with NAMED_HOSTS did not return an error")
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    ok("local mode activates on macOS outside SSH/shared/named hosts, honors --local/--token/LATEX_LIVE_LOCAL (failing"
+       " closed on invalid values), and refuses shared mode or named hosts")
 
 
 def timing_checks():

@@ -21,17 +21,22 @@ import urllib.request
 from . import config
 from .auth import load_token
 from .instances import instances, is_live_instance, stop_instance
-from .web import BaseHandler, DualStackServer, POST_LIMIT, POST_LIMITS, content_length, frame_policy, taken_port_advice
+from .web import (
+    BaseHandler, DualStackServer, LoopbackServer, POST_LIMIT, POST_LIMITS, content_length, frame_policy,
+    taken_port_advice)
 
 
 def papers_page(server, host):
-    """/papers: every running preview on this machine, with links to their viewers: through the
-    hub (one port for all) where an instance has a paper id, else on its own port."""
+    """/papers: every running preview on this machine in the same mode (local or token), with links to their
+    viewers: through the hub (one port for all) where an instance has a paper id and a hub runs in that mode,
+    else on its own port."""
     hostname = urllib.parse.urlsplit(f"//{host}").hostname or "localhost"
     hostname = f"[{hostname}]" if ":" in hostname else hostname  # (IPv6)
     hub = hub_port()
     rows = []
     for e in instances():
+        if bool(e.get("local")) != config.LOCAL:
+            continue
         viewer = f"viewer.html?file={urllib.parse.quote(e['doc'])}.pdf"
         if not server and e.get("id"):  # (the hub's own page: same origin, whatever port it is forwarded to)
             url = f"{hub_path(e['id'], e['doc'])}{viewer}"
@@ -64,9 +69,19 @@ def read_hub():
     return hub if is_live_instance(hub.get("pid")) else {}
 
 
-def hub_port():
-    """The hub's port, if a live preview serves it."""
-    return read_hub().get("port")
+def hub_port(local=None):
+    """The hub's port, if a live preview serves it in the given mode (default: this process's config.LOCAL)."""
+    want = config.LOCAL if local is None else bool(local)
+    hub = read_hub()
+    return hub.get("port") if hub and bool(hub.get("local")) == want else None
+
+
+def hub_conflict():
+    """If a live preview holds HUB_LOCK in the opposite mode (local vs token), return its hub record; else None."""
+    hub = read_hub()
+    if hub and hub["pid"] != os.getpid() and hub_lock_held() and bool(hub.get("local")) != config.LOCAL:
+        return hub
+    return None
 
 
 class HubHandler(BaseHandler):
@@ -129,9 +144,14 @@ class HubHandler(BaseHandler):
         if error:
             return self.send_error(error)
         body = self.rfile.read(length) if length else None
-        # (the browser's Host and Origin too, which the preview checks as the hub did: its names include the hub's port)
-        headers = {k: v for k, v in self.headers.items() if k.lower() in ("content-type", "range", "if-range", "host", "origin")}
-        headers.update({"Cookie": f"latex_live={self.server.token}", "X-Latex-Live-Paper": id_})
+        # (the browser's Host, Origin and Sec-Fetch-* headers too, which the preview checks as the hub did)
+        headers = {k: v for k, v in self.headers.items()
+                   if k.lower() in ("content-type", "range", "if-range", "host", "origin",
+                                    "sec-fetch-site", "sec-fetch-mode", "sec-fetch-dest")}
+        headers["X-Latex-Live-Paper"] = id_
+        headers["X-Latex-Live-Local"] = "1" if config.LOCAL else "0"
+        if not config.LOCAL:
+            headers["Cookie"] = f"latex_live={self.server.token}"
         for fresh in (False, True):  # (fresh: after a 421 or a refused connection, look again now)
             target = self.server.find(id_, doc, fresh)
             if not target:
@@ -157,7 +177,7 @@ class HubHandler(BaseHandler):
         for key, value in resp.getheaders():
             low = key.lower()
             if low in ("set-cookie", "connection", "transfer-encoding", "server", "date",
-                       "x-content-type-options", "x-frame-options", "referrer-policy"):
+                       "x-content-type-options", "cross-origin-resource-policy", "x-frame-options", "referrer-policy"):
                 continue
             if low == "content-security-policy":
                 csps.append(value)
@@ -184,9 +204,9 @@ class HubServer(DualStackServer):
         self.misses = {}  # (id, doc) -> when a lookup last missed (find)
 
     def table(self):
-        """The running previews (instances), looked up at most every 2 s."""
+        """The running previews (instances) in this hub's mode (local or token), looked up at most every 2 s."""
         if time.monotonic() - self.found_at > 2:
-            self.found, self.found_at = [e for e in instances() if e.get("id")], time.monotonic()
+            self.found, self.found_at = [e for e in instances() if e.get("id") and bool(e.get("local")) == config.LOCAL], time.monotonic()
         return self.found
 
     def find(self, id_, doc, fresh=False):
@@ -210,6 +230,10 @@ class HubServer(DualStackServer):
         return switched[-1] if switched else same[0] if len(same) == 1 else None
 
 
+class LocalHubServer(LoopbackServer, HubServer):
+    """The hub in local mode: loopback peers only, never forwarding to token-mode previews."""
+
+
 def hub_watch(port):
     """Serve the hub on port once this process holds HUB_LOCK (a thread: it waits while another
     preview serves it). Only that port, so the hub's address never changes: while something else
@@ -223,9 +247,10 @@ def hub_watch(port):
         except BlockingIOError:
             time.sleep(1)
     told = False
+    server_cls = LocalHubServer if config.LOCAL else HubServer
     while True:
         try:
-            hub = HubServer(("::", port), HubHandler)
+            hub = server_cls(("::", port), HubHandler)
             break
         except OSError:
             if not told:
@@ -240,14 +265,15 @@ def hub_watch(port):
         print(f"=== latex-live: the hub is on port {port} now", flush=True)
     hub.token = load_token()
     with open(config.HUB_FILE, "w") as f:
-        json.dump({"port": port, "pid": os.getpid()}, f)
+        json.dump({"port": port, "pid": os.getpid(), "local": config.LOCAL}, f)
     hub.serve_forever()
 
 
 def answers(port, path):
     """Whether latex-live answers path on port (within a few seconds)."""
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}?t={load_token()}", timeout=3) as r:
+        suffix = "" if config.LOCAL else f"?t={load_token()}"
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}{suffix}", timeout=3) as r:
             return r.status == 200
     except (OSError, ValueError, http.client.HTTPException):
         return False
@@ -271,7 +297,7 @@ def replace_stuck_hub():
     answered for a while (three tries over about 10 s, so that a busy machine doesn't cost another
     paper its preview), as with a document's lock (take_lock), so the hub doesn't stay down."""
     hub = read_hub()
-    if not hub or hub["pid"] == os.getpid() or not hub_lock_held():
+    if not hub or hub["pid"] == os.getpid() or not hub_lock_held() or bool(hub.get("local")) != config.LOCAL:
         return
     for i in range(3):
         if answers(hub["port"], "/hub/ping"):

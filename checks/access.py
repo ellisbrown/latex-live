@@ -10,10 +10,12 @@ import http.client
 import json
 import os
 import re
+import subprocess
+import sys
 import time
 
-from .base import PORT, fail, hub, ok
-from .helpers import post_length
+from .base import ENV, HERE, LOCAL_PORT, PORT, fail, hub, ok, wait_for
+from .helpers import post_length, put, read_json_file, start, stop
 
 
 BRIDGE = "bridge.invalid"  # the instances' LATEX_LIVE_HOST (live_checks): a name the network gives this machine
@@ -117,9 +119,12 @@ def access_checks(token, own, state, log):
     for port, path in ((PORT, f"{base}main/viewer.html?file=main.pdf"), (own, "/viewer.html?file=main.pdf"),
                        (PORT, f"{base}main/status/main.pdf"), (PORT, "/papers")):
         _, headers, body = raw(port, "GET", path, [("Host", f"localhost:{port}"), cookie])
-        for name, want in (("x-content-type-options", "nosniff"), ("x-frame-options", "SAMEORIGIN"), ("referrer-policy", "no-referrer")):
+        for name, want in (("x-content-type-options", "nosniff"), ("cross-origin-resource-policy", "same-origin"),
+                           ("x-frame-options", "SAMEORIGIN"), ("referrer-policy", "no-referrer")):
             if headers.get(name) != want:
                 fail(f"GET {path} on port {port} is sent with {name}: {headers.get(name)!r}, not {want!r}")
+        if "access-control-allow-origin" in headers:
+            fail(f"GET {path} on port {port} sent CORS header: {headers['access-control-allow-origin']!r}")
         # (through the hub too, each security header and CSP is sent once, not duplicated)
         policies = policies_of(port, path, [("Host", f"localhost:{port}"), cookie])
         scripts = [p for p in policies if "script-src 'self'" in p]
@@ -194,3 +199,165 @@ def access_checks(token, own, state, log):
     if mode != 0o600 or not said:
         fail(f"a token file that others could read is {oct(mode)} after the start ({'said' if said else 'not said'}), not 600")
     ok("a token file that others could read is made private at the start, saying so")
+
+
+def local_access_checks(tmp):
+    """Local mode (--local, localhost only, no token): serves without a token while still keeping the token file;
+    refuses non-loopback Host, cross-site Sec-Fetch-Site, and POSTs with a foreign Origin; sends CORP: same-origin
+    and nosniff with no CORS; refuses to start in shared mode or with LATEX_LIVE_HOST; and keeps the hub uniform
+    (a token-mode instance refuses a local hub, and a local-mode instance refuses a token hub)."""
+    paper, state = os.path.join(tmp, "local-mode", "paper"), os.path.join(tmp, "local-mode", "state")
+    other_paper = os.path.join(tmp, "local-mode", "other")
+    put(os.path.join(paper, "main.tex"), "\\documentclass{article}\n\\begin{document}\nLocal.\n\\end{document}\n")
+    put(os.path.join(other_paper, "appendix.tex"), "\\documentclass{article}\n\\begin{document}\nAppendix.\n\\end{document}\n")
+    users_file = os.path.join(tmp, "local-mode", "users.json")
+    put(users_file, json.dumps({"users": {"ed": {"role": "editor", "name": "Ed"}}}))
+    base_env = {**ENV, "LATEX_LIVE_STATE": state}
+    base_env.pop("LATEX_LIVE_LOCAL", None)
+
+    # Local mode never starts with LATEX_LIVE_USERS (shared mode) or LATEX_LIVE_HOST.
+    for extra_env, extra_args, label in (
+            ({"LATEX_LIVE_USERS": users_file}, ["--local", "--port", str(LOCAL_PORT)], "--local with LATEX_LIVE_USERS"),
+            ({"LATEX_LIVE_USERS": users_file, "LATEX_LIVE_LOCAL": "1"}, ["--port", str(LOCAL_PORT)], "LATEX_LIVE_LOCAL=1 with LATEX_LIVE_USERS"),
+            ({"LATEX_LIVE_HOST": BRIDGE}, ["--local", "--port", str(LOCAL_PORT)], "--local with LATEX_LIVE_HOST")):
+        r = subprocess.run([sys.executable, os.path.join(HERE, "live.py"), "main.tex", "--no-open", "--no-build", *extra_args],
+                           cwd=paper, env={**base_env, **extra_env}, capture_output=True, text=True, timeout=30)
+        if r.returncode == 0 or "local mode" not in (r.stdout + r.stderr).lower():
+            fail(f"{label} did not refuse to start: rc={r.returncode} {r.stdout}{r.stderr}")
+    ok("local mode refuses to start with LATEX_LIVE_USERS (shared mode) or LATEX_LIVE_HOST")
+
+    procs = []
+    try:
+        # 1. Start a local-mode preview and hub (--local --no-build).
+        p_local = start(paper, "main", "--local", "--no-build", env=base_env, port=LOCAL_PORT)
+        procs.append(p_local)
+        hub_json = os.path.join(state, "hub.json")
+        lock_main = os.path.join(paper, "build", "main-live.lock")
+        wait_for("the local hub", lambda: (read_json_file(hub_json) or {}).get("port") == LOCAL_PORT
+                 and (read_json_file(hub_json) or {}).get("local") is True, timeout=20)
+        own = wait_for("the local preview's lock", lambda: (read_json_file(lock_main) or {}).get("port"), timeout=20)
+        token_path = os.path.join(state, "token")
+        if not os.path.isfile(token_path) or (os.stat(token_path).st_mode & 0o777) != 0o600:
+            fail(f"local mode did not create/keep a 0600 token file at {token_path}")
+        wait_for("local mode startup lines", lambda: "anyone with an account on this machine" in open(p_local.log, errors="replace").read(), timeout=10)
+        with open(p_local.log, errors="replace") as f:
+            log_text = f.read()
+        if "?t=" in log_text:
+            fail("local mode printed a URL with ?t=")
+        st, hdrs, _ = raw(LOCAL_PORT, "GET", "/", [("Host", f"localhost:{LOCAL_PORT}")])
+        if st != 302 or not hdrs.get("location", "").startswith("/p/"):
+            fail(f"GET / on the local hub: {st} {hdrs.get('location')!r}")
+        base = hdrs["location"].split("main/")[0]
+
+        # Serves without a token on both hub and own port; /me reports local: true and signOut: false; CORP + nosniff.
+        for port, path in ((LOCAL_PORT, f"{base}main/me"), (own, "/me"), (LOCAL_PORT, f"{base}main/viewer.html?file=main.pdf")):
+            st, hdrs, body = raw(port, "GET", path, [("Host", f"localhost:{port}")])
+            if st != 200:
+                fail(f"local mode GET {path} on port {port} without a token: {st} {body[:200]!r}")
+            for name, want in (("cross-origin-resource-policy", "same-origin"), ("x-content-type-options", "nosniff"),
+                               ("referrer-policy", "no-referrer")):
+                if hdrs.get(name) != want:
+                    fail(f"local mode GET {path} on port {port} missing {name}: {hdrs.get(name)!r}")
+            if "access-control-allow-origin" in hdrs:
+                fail(f"local mode GET {path} on port {port} sent CORS header")
+            if path.endswith("/me"):
+                me = json.loads(body)
+                if me.get("local") is not True or me.get("can", {}).get("signOut") is not False:
+                    fail(f"local mode GET /me: {me}")
+
+        # Host allowlist (loopback only, including [::1]), Sec-Fetch-Site (cross-site refused except iframe navigation GET
+        # for VS Code's Simple Browser), and POST Origin check (missing Origin refused in local mode).
+        probe = {"path": "main.tex", "base": "0" * 20, "text": "x\n"}
+        for port, path, post_path in ((LOCAL_PORT, f"{base}main/me", f"{base}main/file"), (own, "/me", "/file")):
+            for host in (f"localhost:{port}", f"127.0.0.1:{port}", f"[::1]:{port}"):
+                if (st := raw(port, "GET", path, [("Host", host)])[0]) != 200:
+                    fail(f"local mode GET {path} on port {port} with Host {host}: {st}, not 200")
+            for host in (f"evil.example:{port}", "localhost:5000", f"{BRIDGE}:{port}"):
+                if (st := raw(port, "GET", path, [("Host", host)])[0]) != 403:
+                    fail(f"local mode GET {path} on port {port} with Host {host}: {st}, not 403")
+            for site, want in (("cross-site", 403), ("same-origin", 200), ("same-site", 200), ("none", 200), ("weird", 403)):
+                if (st := raw(port, "GET", path, [("Host", f"localhost:{port}"), ("Sec-Fetch-Site", site)])[0]) != want:
+                    fail(f"local mode GET {path} on port {port} with Sec-Fetch-Site: {site}: {st}, not {want}")
+            # VS Code Simple Browser navigates an iframe from vscode-webview: (cross-site navigate/iframe GET -> 200);
+            # cross-site subresource GETs and cross-site POSTs stay 403.
+            iframe_hdrs = [("Host", f"localhost:{port}"), ("Sec-Fetch-Site", "cross-site"),
+                           ("Sec-Fetch-Mode", "navigate"), ("Sec-Fetch-Dest", "iframe")]
+            st, hdrs, _ = raw(port, "GET", path, iframe_hdrs)
+            if st != 200 or not (hdrs.get("content-security-policy") or "").startswith(FRAME):
+                fail(f"local mode iframe-navigate GET {path} on port {port}: {st} {hdrs.get('content-security-policy')!r}")
+            if (st := raw(port, "GET", path, [("Host", f"localhost:{port}"), ("Sec-Fetch-Site", "cross-site"),
+                                              ("Sec-Fetch-Mode", "no-cors"), ("Sec-Fetch-Dest", "image")])[0]) != 403:
+                fail(f"local mode cross-site image GET {path} on port {port}: {st}, not 403")
+            if (st := raw(port, "POST", post_path, iframe_hdrs + [("Origin", f"http://localhost:{port}")], probe)[0]) != 403:
+                fail(f"local mode cross-site iframe POST {post_path} on port {port}: {st}, not 403")
+            if (st := raw(port, "POST", post_path, [("Host", f"localhost:{port}")], probe)[0]) != 403:
+                fail(f"local mode POST {post_path} on port {port} with no Origin: {st}, not 403")
+            for origin, want in (("http://evil.example", 403), ("null", 403), ("http://localhost:5000", 403),
+                                 (f"http://localhost:{port}", 409)):
+                if (st := raw(port, "POST", post_path, [("Host", f"localhost:{port}"), ("Origin", origin)], probe)[0]) != want:
+                    fail(f"local mode POST {post_path} on port {port} with Origin {origin}: {st}, not {want}")
+            if (st := raw(port, "POST", post_path, [("Host", f"localhost:{port}"), ("Origin", f"http://localhost:{port}"),
+                                                    ("Sec-Fetch-Site", "cross-site")], probe)[0]) != 403:
+                fail(f"local mode POST {post_path} with Sec-Fetch-Site: cross-site: {st}, not 403")
+        ok("local mode serves localhost/127.0.0.1/[::1] without a token (keeping the 0600 token file, CORP: same-origin,"
+           " nosniff, local: true, signOut: false), allows VS Code iframe-navigate GETs, and refuses non-loopback Host,"
+           " cross-site subresource/POST Sec-Fetch-Site, and missing or foreign Origin POSTs")
+
+        # 2. Uniform hub: a token-mode instance refuses to join the running local hub.
+        p_tok = start(other_paper, "appendix", "--token", "--no-build", env=base_env, port=LOCAL_PORT)
+        procs.append(p_tok)
+        lock_app = os.path.join(other_paper, "build", "appendix-live.lock")
+        own_tok = wait_for("the token preview's lock", lambda: (read_json_file(lock_app) or {}).get("port"), timeout=20)
+        wait_for("mode-mismatch message on token preview",
+                 lambda: "refusing to join it" in open(p_tok.log, errors="replace").read(), timeout=10)
+        other_inst = read_json_file(os.path.join(state, "instances", f"{p_tok.pid}.json")) or {}
+        other_base = f"/p/{other_inst.get('id', 'other')}/"
+        if raw(LOCAL_PORT, "GET", f"{other_base}appendix/me", [("Host", f"localhost:{LOCAL_PORT}")])[0] != 404:
+            fail("the local hub forwarded to a token-mode preview")
+        papers_html = raw(LOCAL_PORT, "GET", "/papers", [("Host", f"localhost:{LOCAL_PORT}")])[2].decode(errors="replace")
+        if "appendix.tex" in papers_html:
+            fail("the local hub listed a token-mode preview on /papers")
+        inst_list = json.loads(raw(LOCAL_PORT, "GET", f"{base}main/instances", [("Host", f"localhost:{LOCAL_PORT}")])[2])["instances"]
+        if any(e.get("pid") == p_tok.pid for e in inst_list):
+            fail("local /instances listed a token-mode preview")
+        if raw(own, "GET", "/me", [("Host", f"localhost:{own}"), ("X-Latex-Live-Local", "0")])[0] != 421:
+            fail("a local preview did not refuse a mismatched X-Latex-Live-Local hub header with 421")
+        if raw(own_tok, "GET", "/me", [("Host", f"localhost:{own_tok}")])[0] != 403:
+            fail("the token-mode preview answered without a token")
+        token = open(token_path).read().strip()
+        if raw(own_tok, "GET", "/me", [("Host", f"localhost:{own_tok}"), ("Cookie", f"latex_live={token}"),
+                                       ("X-Latex-Live-Local", "1")])[0] != 421:
+            fail("a token preview did not refuse a mismatched X-Latex-Live-Local hub header with 421")
+        if raw(own_tok, "GET", "/me", [("Host", f"localhost:{own_tok}"), ("Cookie", f"latex_live={token}")])[0] != 200:
+            fail("the token-mode preview refused its own token on its own port")
+        stop(p_tok)
+        stop(p_local)
+        procs.clear()
+
+        # 3. Reverse direction: a local-mode instance refuses to join a running token hub.
+        p_tok_hub = start(paper, "main", "--token", "--no-build", env=base_env, port=LOCAL_PORT)
+        procs.append(p_tok_hub)
+        wait_for("the token hub", lambda: (read_json_file(hub_json) or {}).get("port") == LOCAL_PORT
+                 and (read_json_file(hub_json) or {}).get("local") is False, timeout=20)
+        p_loc2 = start(other_paper, "appendix", "--local", "--no-build", env=base_env, port=LOCAL_PORT)
+        procs.append(p_loc2)
+        own_loc2 = wait_for("the second local preview's lock", lambda: (read_json_file(lock_app) or {}).get("port"), timeout=20)
+        wait_for("mode-mismatch message on local preview",
+                 lambda: "refusing to join it" in open(p_loc2.log, errors="replace").read(), timeout=10)
+        if raw(LOCAL_PORT, "GET", f"{other_base}appendix/me", [("Host", f"localhost:{LOCAL_PORT}"), ("Cookie", f"latex_live={token}")])[0] != 404:
+            fail("the token hub forwarded to a local-mode preview")
+        if raw(own_loc2, "GET", "/me", [("Host", f"localhost:{own_loc2}")])[0] != 200:
+            fail("the local-mode preview did not answer on its own port without a token")
+        # 4. Once the token hub stops, the waiting local preview takes over the hub (and works through it without 403).
+        stop(p_tok_hub)
+        procs.remove(p_tok_hub)
+        wait_for("the waiting local preview to take over the hub",
+                 lambda: (read_json_file(hub_json) or {}).get("pid") == p_loc2.pid
+                 and (read_json_file(hub_json) or {}).get("local") is True, timeout=20)
+        if raw(LOCAL_PORT, "GET", f"{other_base}appendix/me", [("Host", f"localhost:{LOCAL_PORT}")])[0] != 200:
+            fail("a local preview started while a token hub ran was unreachable through the local hub after handoff")
+        ok("the hub keeps one mode: a token-mode instance refuses a local hub, a local-mode instance refuses a token hub,"
+           " and a waiting local preview takes over the hub cleanly once the token hub stops")
+    finally:
+        for proc in procs:
+            stop(proc)

@@ -78,7 +78,6 @@ Linux and on macOS with MacTeX on the host; shared mode needs rootless podman
   and those it [declares](docs/viewer.md#notes) in a comment.
 - Page limits are built in for [fifteen venues](docs/viewer.md#page-limit-and-space);
   pass `--page-limit` for others.
-- The token is required even on a laptop, where only localhost reaches the port.
 
 Planned work is in the [issues](https://github.com/ellisbrown/latex-live/issues).
 

@@ -16,7 +16,7 @@ from latexlive.web import DualStackServer, ephemeral, ephemeral_ports, port_belo
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # (the checkout, which holds checks/)
 
-PORTS = 27  # (the block of ports the checks take, from PORT on)
+PORTS = 30  # (the block of ports the checks take, from PORT on)
 
 
 def free_ports(count):
@@ -70,16 +70,19 @@ CLEAN_PORT = PORT + 19  # the hub of the notes-free pass's warm standby's checks
 LANDSCAPE_PORT = PORT + 22  # the hub of the turned pages' checks (landscape_run), likewise
 REBUILD_PORT = PORT + 24  # the shared-mode instance of the rebuild checks (rebuild_run), beside the other one
 TEMPLATES_PORT = PORT + 25  # the hub of the template papers' checks (templates_run), with state of its own; its preview's follows
+LOCAL_PORT = PORT + 27  # the hub of the local-mode checks (local_access_checks), with state of its own; its previews follow
 
 LOGS = []  # the instances' output, shown on failure
 # The shared-mode checks run in a thread of their own, beside the others (live_checks): output is printed whole,
 # and the first failure stops both threads.
 OUT_LOCK, START_LOCK, STOPPING = threading.Lock(), threading.Lock(), threading.Event()
-# For the instances: their own token and instance list (live_checks), a protected marker, and none of
+# For the instances: their own token and instance list (live_checks), a protected marker, token mode (so macOS's
+# local-mode default doesn't disable the token checks; local_access_checks tests local mode itself), and none of
 # the user's own settings but the TeX image (LATEX_LIVE_IMAGE: the TeX the checks build with).
 ENV = {k: v for k, v in os.environ.items()
        if (not k.startswith("LATEX_LIVE_") or k == "LATEX_LIVE_IMAGE") and k != "VSCODE_IPC_HOOK_CLI"}
 ENV["LATEX_LIVE_PROTECTED"] = r"\\eb\{left as is\}"
+ENV["LATEX_LIVE_LOCAL"] = "0"
 
 
 def redact(text):

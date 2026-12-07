@@ -72,15 +72,19 @@ python3 ~/.local/share/latex-live/live.py --no-open
 
 It builds the root `.tex` file (one with a `\documentclass`) whose sources
 were edited last; the viewer's top bar switches to another. To start with a
-given one, name it, e.g. `live.py main --no-open`. Without `--no-open`, it also
+given one, name it, e.g. `live.py main --no-open`. Without `--no-open`, local
+mode (the default on macOS) opens the viewer in your browser; in token mode, it
 opens the PDF in a VS Code editor tab.
 
 Expected output, in order:
 
-1. `=== latex-live: viewer (on a remote machine, forward port 44100 first): http://localhost:44100/p/...?t=...`
+1. `=== latex-live: viewer: http://localhost:44100/p/...` in local mode (with a
+   single-user warning line, and no `?t=`), or in token mode
+   `=== latex-live: viewer (on a remote machine, forward port 44100 first): http://localhost:44100/p/...?t=...`
    (a second, direct URL follows with `LATEX_LIVE_HOST`). The first run
    creates the token, `~/.config/latex-live/token` (mode 0600), which every
-   checkout shares. If others can read an existing token file, latex-live makes
+   checkout shares (kept in local mode too, so switching to token mode needs no
+   setup). If others can read an existing token file, latex-live makes
    it private (`chmod 600`) and says so: delete it and restart your previews for
    a new token if anyone may have read it.
 2. `=== latex-live <version>: building <doc>.tex`, naming the other root files.
@@ -240,15 +244,39 @@ page. To stay on a release, check out its tag, e.g.
   that range, such as 28100, avoids it. macOS gives them 49152 and up, so
   44100 is fine there. When the port is taken, the message says whether this
   is why, and suggests a port.
-- **The token.** Every request needs the token in the state folder's `token`
-  file: `?t=` once, after which the browser has a sign-in cookie. Anything that
-  reaches the port can send requests, so the token is required even on a
-  laptop. The cookie is never the token itself: it is a new one for each link
+- **The token.** Outside local mode, every request needs the token in the state
+  folder's `token` file: `?t=` once, after which the browser has a sign-in
+  cookie. The cookie is never the token itself: it is a new one for each link
   you open, it lasts a year (renewed each day you use it), and it stops working
   when the token changes. Your browser keeps one cookie per host name, whatever
   the port, so *Sign out* in the viewer's ⋯ menu signs that browser out of
   every preview at that address. To end every sign-in at once, delete the
   `token` file and restart your previews: they make a new one.
+- **Local mode (`--local`, default on macOS).** On a single-user laptop, local
+  mode accepts connections only from this machine (`127.0.0.1` and `[::1]`),
+  needs no token, and opens the viewer in your browser on first start (unless
+  `--no-open` or `--replace` is passed). It turns on automatically on macOS
+  outside SSH (`SSH_CONNECTION`, `SSH_CLIENT`, `SSH_TTY`), shared mode, and
+  `LATEX_LIVE_HOST` / `LATEX_LIVE_ALLOWED_HOSTS` (pass `--token` or
+  `LATEX_LIVE_LOCAL=0` to keep the token — notably in a local `tmux`/`screen`
+  pane later attached over SSH, which has no SSH variables; pass `--local` or
+  `LATEX_LIVE_LOCAL=1` to opt in on a Linux laptop). The hub keeps one mode at
+  a time: a local hub serves only local previews and a token hub serves only
+  token previews (an instance in the opposite mode uses its own port until the
+  running hub stops, then joins or takes over the hub in its own mode).
+  - **What local mode defends against:** web pages in your browser — the
+    loopback-only `Host` allowlist blocks DNS rebinding, the `Origin` check
+    blocks cross-site `POST`s (and `POST`s with no `Origin`), nothing acts on a
+    `GET`, `Sec-Fetch-Site: cross-site` requests are refused (except iframe
+    navigation `GET`s so VS Code's Simple Browser can load the viewer;
+    `frame-ancestors` still blocks every other site from framing it), and every
+    response sends `Cross-Origin-Resource-Policy: same-origin` and
+    `X-Content-Type-Options: nosniff` with no CORS headers.
+  - **What local mode does NOT defend against:** other local processes on the
+    machine, which can forge `Host` and `Origin` headers. Processes running as
+    your own user could already read the `0600` token file, so the real
+    difference is **other accounts on the machine**: use local mode on
+    single-user machines only, never on a shared server or in shared mode.
 - **Host names.** A preview and the hub answer only to `localhost`,
   `127.0.0.1` and `[::1]` on their own ports (the hub's, and each preview's),
   to the name in `LATEX_LIVE_HOST` on those ports, and to the names in
@@ -268,7 +296,7 @@ page. To stay on a release, check out its tag, e.g.
 ## Options
 
 ```
-live.py [doc | PATH] [--port N] [--page-limit N] [--build-dir DIR] [--no-build] [--no-open] [--host-tex] [--replace] [--version]
+live.py [doc | PATH] [--port N] [--page-limit N] [--build-dir DIR] [--no-build] [--no-open] [--host-tex] [--local | --token] [--replace] [--version]
 ```
 
 - **`doc`:** a root `.tex` file, with or without the extension. Without one,
@@ -287,7 +315,13 @@ live.py [doc | PATH] [--port N] [--page-limit N] [--build-dir DIR] [--no-build] 
   root), including `<doc>.pdf`. A second instance, such as a development
   version, can then run beside the usual one without touching its files.
 - **`--host-tex`:** use the host's TeX rather than the image.
-- **`--no-open`:** don't open the PDF in a VS Code editor tab.
+- **`--local` / `--token`:** turn local mode (connections from this machine
+  only, no token, open browser; single-user machines only) on or off. Default:
+  on on macOS outside SSH, shared mode, and `LATEX_LIVE_HOST`/`LATEX_LIVE_ALLOWED_HOSTS`;
+  off on Linux. Never allowed in shared mode or with `LATEX_LIVE_HOST` /
+  `LATEX_LIVE_ALLOWED_HOSTS`.
+- **`--no-open`:** don't open the viewer in the browser (local mode; `--replace`
+  skips reopening too) or the PDF in a VS Code editor tab (token mode).
 - **`--no-build`:** serve the viewer only; don't run latexmk.
 - **`--port N`:** the hub's port (see above). A shared instance needs it.
 - **`--version`:** print the version.
@@ -365,6 +399,10 @@ instance refuses to start with one in `LATEX_LIVE_COMMIT` or
   commas: a name alone on their ports, `name:port` on that port only, e.g.
   `paper.example.org:443` for a reverse proxy on this machine, or
   `localhost:8100` for a port forwarded to another number.
+- `LATEX_LIVE_LOCAL`: `1` to turn local mode on, `0` to turn it off (overrides
+  the OS default; `--local` and `--token` take precedence over it). Use in a VS
+  Code task's `options.env` to pin either mode. Never allowed in shared mode or
+  with `LATEX_LIVE_HOST`/`LATEX_LIVE_ALLOWED_HOSTS`.
 - `LATEX_LIVE_PORT`: the hub's port (see [Ports and the token](#ports-and-the-token)).
 - `LATEX_LIVE_STATE`: the state folder (default `~/.config/latex-live`).
 - `LATEX_LIVE_IMAGE`: the TeX Live image that TeX runs in (default

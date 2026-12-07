@@ -204,7 +204,7 @@ def serving_hub_port(cache={}):
                 hub = json.load(f)
         except (OSError, ValueError):
             hub = {}
-        port = hub.get("port") if isinstance(hub, dict) else None
+        port = hub.get("port") if isinstance(hub, dict) and bool(hub.get("local")) == config.LOCAL else None
         cache["port"] = port if isinstance(port, int) and is_live_instance(hub.get("pid")) else None
         cache["at"] = time.monotonic()
     return cache["port"]
@@ -301,11 +301,23 @@ class BaseHandler(http.server.SimpleHTTPRequestHandler):
             self.denial = (403, "signed out: open your link again (the one with ?t= in it) to sign in", signed_out_page)
         hosts = self.headers.get_all("Host") or []
         self.hosts = host_kinds(hosts[0], self.allowed_ports()) if len(hosts) == 1 else set()
-        if not self.hosts:
+        if not self.hosts or (config.LOCAL and "loopback" not in self.hosts):
             name = hosts[0].strip() if len(hosts) == 1 and config.HOST_RE.fullmatch(hosts[0].strip()) else "that host name"
-            self.denial = (403, f"this preview does not answer to {name}" + ("" if config.SHARED else
+            self.denial = (403, f"this preview does not answer to {name}" + ("" if config.SHARED or config.LOCAL else
                            " (LATEX_LIVE_HOST or LATEX_LIVE_ALLOWED_HOSTS adds a name; see latex-live's setup guide)"), None)
             return None
+        if config.LOCAL:
+            # Defend against cross-site browser requests (missing Sec-Fetch-Site is allowed only because Host is loopback).
+            # Allow cross-site iframe navigation GETs so VS Code's Simple Browser (vscode-webview:) can load the viewer;
+            # frame-ancestors still blocks every other origin from framing it, and nothing acts on a GET.
+            sites = [v.strip().lower() for v in (self.headers.get_all("Sec-Fetch-Site") or [])]
+            if sites and not all(s in ("same-origin", "same-site", "none") for s in sites):
+                mode = [v.strip().lower() for v in (self.headers.get_all("Sec-Fetch-Mode") or [])]
+                dest = [v.strip().lower() for v in (self.headers.get_all("Sec-Fetch-Dest") or [])]
+                if not (self.command == "GET" and sites == ["cross-site"] and mode == ["navigate"] and dest == ["iframe"]):
+                    self.denial = (403, "cross-site requests are refused in local mode (Sec-Fetch-Site)", None)
+                    return None
+            return owner_principal("local")
         if config.SHARED and config.IDENTITY_HEADER and self.headers.get_all(config.IDENTITY_HEADER) is not None:
             return self.proxy_user()  # (never by token or cookie: they stay out of the proxy's traffic)
         cookie = http.cookies.SimpleCookie(self.headers.get("Cookie", "")).get("latex_live")
@@ -365,7 +377,7 @@ class BaseHandler(http.server.SimpleHTTPRequestHandler):
         send one with every POST), only from a program with a token (curl, check.py), at one of its own names."""
         origins = self.headers.get_all("Origin") or []
         if not origins:
-            return bool(self.hosts & {"loopback", "named"}) and self.principal["via"] != "proxy"
+            return not config.LOCAL and bool(self.hosts & {"loopback", "named"}) and self.principal["via"] != "proxy"
         origin = origins[0].strip() if len(origins) == 1 else ""
         if self.hosts & {"public", "proxy"} and config.PUBLIC_ORIGIN and origin == config.PUBLIC_ORIGIN:
             return True
@@ -375,9 +387,11 @@ class BaseHandler(http.server.SimpleHTTPRequestHandler):
     def logout(self):
         """POST logout: forget this browser's session, by a cookie that expires at once. The cookie is the host's,
         whatever the port, so every preview on this host name forgets it; the link's token still works. Signed in
-        by the proxy, there is nothing to forget here."""
+        by the proxy, or in local mode, there is nothing to forget here."""
         if self.principal["via"] == "proxy":
             return self.send_json(200, {"proxy": True})
+        if self.principal["via"] == "local":
+            return self.send_json(200, {"local": True})
         self.set_cookie = ""
         self.send_json(200, {"signedOut": True})
 
@@ -421,9 +435,10 @@ class BaseHandler(http.server.SimpleHTTPRequestHandler):
             self.send_header("Set-Cookie", f"latex_live={self.set_cookie}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}{secure}")
         if self.path.startswith(("/viewer.html", "/viewer/")):  # revalidate, so an update shows on the next reload
             self.send_header("Cache-Control", "no-cache")
-        # No other site may frame the viewer, nor learn its URL (frame_policy), and its pages run only this server's
-        # scripts (page_policy; a response may set its own, csp_override).
+        # No other site may frame the viewer, read its resources (CORP), nor learn its URL (frame_policy), and its
+        # pages run only this server's scripts (page_policy; a response may set its own, csp_override).
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("X-Frame-Options", "DENY" if config.SHARED else "SAMEORIGIN")
         csp, self.csp_override = getattr(self, "csp_override", None), None  # (this response's only, not the next one's)
         self.send_header("Content-Security-Policy", csp or page_policy())

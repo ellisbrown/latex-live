@@ -53,7 +53,7 @@ def me(server, user):
     defined = bool(user["macro"]) and user["macro"] in paper_note_kinds(server.paper_root, server.default_pdf)
     can = lambda path: allowed(user, "POST", path)
     return {"id": user["id"], "name": user["name"] or owner_name(server), "macro": user["macro"], "role": user["role"],
-            "shared": config.SHARED, "owner": owner_name(server), "macroDefined": defined,
+            "shared": config.SHARED, "local": config.LOCAL, "owner": owner_name(server), "macroDefined": defined,
             "can": {"comment": can("/note") and (user["role"] == "owner" or defined), "edit": can("/file"),
                     "rebuild": can("/rebuild"), "compare": can("/diff"), "switch": can("/switch"),
                     "openHost": can("/open") and (not config.SHARED or editor_cli() is not None),
@@ -61,7 +61,7 @@ def me(server, user):
                     "download": can("/export") and can("/review"), "arxiv": can("/arxiv"), "checks": allowed(user, "GET", "/check/"),
                     "logs": allowed(user, "GET", "/logs/"), "history": allowed(user, "GET", "/history"),
                     "restore": can("/history/restore"), "agent": agent_enabled() and user["role"] == "owner",
-                    "signOut": user["via"] != "proxy"}}
+                    "signOut": user["via"] not in ("proxy", "local")}}
 
 
 STATIC = {"/viewer.html"}  # plus the files in the folders of STATIC_DIRS (static_file)
@@ -142,10 +142,14 @@ class Handler(BaseHandler):
         return True
 
     def misdirected(self):
-        """A request the hub meant for another paper (HubHandler.forward): answered 421."""
+        """A request the hub meant for another paper or another mode (HubHandler.forward): answered 421."""
         want = self.headers.get("X-Latex-Live-Paper")
         if want and want != self.server.paper_id:
             self.send_error(421, f"this preview is {self.server.paper_id}, not {want}")
+            return True
+        hub_local = self.headers.get("X-Latex-Live-Local")
+        if hub_local is not None and hub_local != ("1" if config.LOCAL else "0"):
+            self.send_error(421, "this preview runs in another mode (local vs token)")
             return True
         return False
 
@@ -250,7 +254,8 @@ class Handler(BaseHandler):
             self.send_json(*commit_diff(self.server.paper_root, query.get("rev", [""])[0], query.get("path", [None])[0],
                                         any_rev=self.principal["role"] == "owner"))
         elif path == "/instances":
-            self.send_json(200, {"self": os.getpid(), "instances": instances()})
+            same_mode = [e for e in instances() if bool(e.get("local")) == config.LOCAL]
+            self.send_json(200, {"self": os.getpid(), "instances": same_mode})
         elif path == "/papers":
             self.send_html(papers_page(self.server, self.headers.get("Host", "localhost")))
         elif path == "/docs":  # (a coauthor sees only the shared document)
@@ -284,9 +289,11 @@ class Handler(BaseHandler):
     def do_POST(self):
         """Actions (POST /note, /file, the Files tab's /file/create, /file/upload, /file/rename and /file/delete, the History
         tab's /history/restore, the source pane's /agent/revise, /rebuild, /switch, /diff, /open, /synctex, /commit, /logout, /presence), and the builds made on
-        request (POST /export, /review, /arxiv, /baseline). Only with the session cookie, which
-        SameSite=Strict keeps off other sites' requests, a JSON body, which other sites can't send without asking
-        first, and from the viewer's own page (origin_allowed), as the role allows; both are checked before the body
+        request (POST /export, /review, /arxiv, /baseline). In token and shared mode, only with the
+        session cookie, which SameSite=Strict keeps off other sites' requests; in local mode (connections from this
+        machine only, no token), an explicit loopback Origin is required (missing Origin is refused). Always takes a
+        JSON body, which other sites can't send without asking first, from the viewer's own page (origin_allowed), as
+        the role allows; both are checked before the body
         is read (a refusal reads a small body still, so that the answer isn't lost to a reset; a large one, not)."""
         path = urllib.parse.urlsplit(self.path).path
         self.principal = self.authorize({})

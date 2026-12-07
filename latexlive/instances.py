@@ -44,7 +44,7 @@ def record_port(server):
     server.lock.flush()
     os.makedirs(config.INSTANCES, exist_ok=True)
     entry = {"port": server.server_address[1], "pid": os.getpid(), "root": server.paper_root, "doc": server.default_pdf[:-4],
-             "was": getattr(server, "was", []),
+             "was": getattr(server, "was", []), "local": config.LOCAL,
              "id": paper_id(server.paper_root), "version": config.VERSION}
     with open(os.path.join(config.INSTANCES, f"{os.getpid()}.json"), "w") as f:
         json.dump(entry, f)
