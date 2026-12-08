@@ -122,8 +122,8 @@ def shared_stop_checks(sh, sharing):
     git(root, "-c", "core.hooksPath=/dev/null", "merge", "--no-ff", "--no-commit", "side")  # (before the save's quiet period ends)
     # A container as a podman client leaves it when it is stopped between creating the container and starting it (as
     # stopping the instance's process group may do to a pass's): created, never started. The stop removes it too.
-    subprocess.run(["podman", "create", "--pull=never", "--entrypoint=", "--label", f"latex-live.instance={instance}",
-                    "--label", "latex-live.run=clean-0", "--label", "latex-live.kind=clean", texlive_image()[0], "true"],
+    subprocess.run(["podman", "create", "--pull=never", "--entrypoint=", "--label", f"latex-workbench.instance={instance}",
+                    "--label", "latex-workbench.run=clean-0", "--label", "latex-workbench.kind=clean", texlive_image()[0], "true"],
                    capture_output=True, timeout=60, check=True)
     stop(sh["proc"])
     sharing.remove(sh["proc"])
@@ -142,9 +142,9 @@ def shared_stop_checks(sh, sharing):
     if read_text(path) != last:
         fail("aborting the merge undid the editor's save (a mistake in this check)")
     linux = sys.platform.startswith("linux")
-    env = {**sh["env"], "LATEX_LIVE_PUBLIC_URL": "https://paper.invalid"}
+    env = {**sh["env"], "LATEX_WORKBENCH_PUBLIC_URL": "https://paper.invalid"}
     if linux:
-        env["LATEX_LIVE_PROXY_UID"] = str(os.getuid() + 1)
+        env["LATEX_WORKBENCH_PROXY_UID"] = str(os.getuid() + 1)
     proc = start(root, "main", "--no-build", env=env, port=SHARED_PORT)
     sharing.append(proc)
     log = proc.log
@@ -180,7 +180,7 @@ def shared_stop_checks(sh, sharing):
             fail(f"a personal link on {host or 'a loopback Host'} with an https public URL: {first[0]}, cookie {redact(set_cookie)!r}"
                  f" ({'' if secure else 'not '}Secure wanted)")
     if linux:
-        expect(via_proxy("ed", "/me"), 403, "the identity header from a peer whose uid is not LATEX_LIVE_PROXY_UID")
+        expect(via_proxy("ed", "/me"), 403, "the identity header from a peer whose uid is not LATEX_WORKBENCH_PROXY_UID")
     stop(proc)
     sharing.remove(proc)
     if recorded(sh["state"]):
@@ -189,7 +189,7 @@ def shared_stop_checks(sh, sharing):
     if editor_calls(sh["host_tex_log"]):
         fail(f"shared mode ran the host's TeX: {editor_calls(sh['host_tex_log'])}")
     if not linux:
-        print("skip: LATEX_LIVE_PROXY_UID is not checked here (it needs Linux's /proc/net)", flush=True)
+        print("skip: LATEX_WORKBENCH_PROXY_UID is not checked here (it needs Linux's /proc/net)", flush=True)
     ok("with an https public URL, cookies are Secure on its Host only"
-       + ("; the identity header counts only from a peer with LATEX_LIVE_PROXY_UID" if linux else "")
+       + ("; the identity header counts only from a peer with LATEX_WORKBENCH_PROXY_UID" if linux else "")
        + "; stopped shared instances are no longer listed")

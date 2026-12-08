@@ -20,7 +20,7 @@ from .units import unit_checks
 def scratch(run):
     """A part that needs a scratch folder: run(tmp), in one of its own."""
     def part():
-        with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp:
             run(tmp)
     return part
 
@@ -28,7 +28,7 @@ def scratch(run):
 def alone(run):
     """One of the threads beside the instance checks, on its own: with the editor stand-in, as live_checks starts it."""
     def thread(tmp):
-        ENV["LATEX_LIVE_EDITOR"] = editor_stub(tmp, "editor")[0]
+        ENV["LATEX_WORKBENCH_EDITOR"] = editor_stub(tmp, "editor")[0]
         run(tmp)
     return scratch(thread)
 

@@ -1,6 +1,6 @@
-# Contributing to latex-live
+# Contributing to latex-workbench
 
-For people and coding agents changing latex-live. The [README](README.md)
+For people and coding agents changing latex-workbench. The [README](README.md)
 describes what it does and indexes the user docs in [docs/](docs/):
 [setup](docs/setup.md), [the viewer](docs/viewer.md),
 [agent plugins](docs/agent-plugins.md) and [shared mode](docs/shared-mode.md).
@@ -9,7 +9,7 @@ describes what it does and indexes the user docs in [docs/](docs/):
 
 - `main` stays usable: people run their previews straight from a checkout of
   it. Work on a branch, in its own worktree
-  (`git worktree add ../latex-live-<topic> -b <topic> origin/main`), and
+  (`git worktree add ../latex-workbench-<topic> -b <topic> origin/main`), and
   remove the worktree once the branch is merged.
 - One pull request per change. Before you open it and again before you merge,
   run `python3 check.py`. It takes about two minutes and needs TeX, as `live.py`
@@ -21,7 +21,7 @@ describes what it does and indexes the user docs in [docs/](docs/):
   (`.github/workflows/check.yml`), but with Debian's TeX Live in a small image
   rather than the full one, so it doesn't replace your run. With Playwright
   (`pip install playwright`, then `playwright install chromium`, or
-  `LATEX_LIVE_CHECK_CHROMIUM` set to a Chromium), `preview` also checks the
+  `LATEX_WORKBENCH_CHECK_CHROMIUM` set to a Chromium), `preview` also checks the
   viewer in headless Chromium; without it, it says so and skips that.
 - Merge with a rebase (`gh pr merge <n> --rebase`), which keeps the history
   linear. Then delete the branch, after checking that no open pull request is
@@ -45,17 +45,17 @@ describes what it does and indexes the user docs in [docs/](docs/):
 
 | File | Role |
 |---|---|
-| `live.py` | The entry point, run from a paper root, by its path or through a link to the checkout: it puts `latexlive/` (next to its real path) on Python's path and runs `latexlive.main`. |
-| `latexlive/` | The server, a package of modules by responsibility: [the server's map](#the-server-latexlive) below. |
-| `latexmkrc` | The latexmk configuration: builds into `build/` as job `<doc>-live`, prints the page layout into the log, runs the Python helpers with live.py's own interpreter (`LATEX_LIVE_PYTHON`, never a `python3` launcher from the `PATH`), runs each pdflatex pass through `latexlive/standby.py` when live.py asks for standbys (`LATEX_LIVE_STANDBY_OWNER`), starts the notes-free pass beside each pass (`latex_report.py --early`, from a copy of the files the pass is about to read), and runs `latex_report.py` after each pass and run. |
+| `live.py` | The entry point, run from a paper root, by its path or through a link to the checkout: it puts `latex_workbench/` (next to its real path) on Python's path and runs `latex_workbench.main`. |
+| `latex_workbench/` | The server, a package of modules by responsibility: [the server's map](#the-server-latex_workbench) below. |
+| `latexmkrc` | The latexmk configuration: builds into `build/` as job `<doc>-live`, prints the page layout into the log, runs the Python helpers with live.py's own interpreter (`LATEX_WORKBENCH_PYTHON`, never a `python3` launcher from the `PATH`), runs each pdflatex pass through `latex_workbench/standby.py` when live.py asks for standbys (`LATEX_WORKBENCH_STANDBY_OWNER`), starts the notes-free pass beside each pass (`latex_report.py --early`, from a copy of the files the pass is about to read), and runs `latex_report.py` after each pass and run. |
 | `latex_report.py` | The post-build hook. It publishes `<doc>.pdf` atomically, only from successful passes (each pass, so a second one doesn't hold up the first), with a copy of the pass's SyncTeX file in `build/shown/` (a failed pass removes its own; the lookups read the newer of the two: `files.shown_synctex`), writes `status.json` and `file:line` diagnostics, and starts the background notes-free pass (`build/<doc>-clean.pdf`), or rather keeps the one started beside the run's last pass, when the run ended with the files it started from and nothing else it reads changed (`keep_early`). The notes-free pass's TeX runs take warm standbys of their own when they can (`standby.run_tex`). |
-| `tex-exec` | Runs a TeX tool in the TeX Live image (rootless podman), or on the host while the image is missing. In shared mode, only in the image (`LATEX_LIVE_REQUIRE_IMAGE`), confined (`LATEX_LIVE_SANDBOX`: as the caller's own uid rather than root, on a read-only root file system with a small `/tmp` for TeX's caches, the paper read-only and only the build folder writable, resource limits, labels that let the server stop the container). A warm standby's container gets labels and a deadline too, and never falls back to the host's TeX (`LATEX_LIVE_STANDBY_LABEL`). |
-| `forward.py` | Forward search: maps a source line to a spot in the PDF (`latexlive.synctex`) and writes `build/<job>.forward.json` for the viewer. |
+| `tex-exec` | Runs a TeX tool in the TeX Live image (rootless podman), or on the host while the image is missing. In shared mode, only in the image (`LATEX_WORKBENCH_REQUIRE_IMAGE`), confined (`LATEX_WORKBENCH_SANDBOX`: as the caller's own uid rather than root, on a read-only root file system with a small `/tmp` for TeX's caches, the paper read-only and only the build folder writable, resource limits, labels that let the server stop the container). A warm standby's container gets labels and a deadline too, and never falls back to the host's TeX (`LATEX_WORKBENCH_STANDBY_LABEL`). |
+| `forward.py` | Forward search: maps a source line to a spot in the PDF (`latex_workbench.synctex`) and writes `build/<job>.forward.json` for the viewer. |
 | `viewer.html` | The viewer's page: its elements, the import map, and the module script `viewer/main.js` (PDF.js from `pdfjs/`, and the browser editor's CodeMirror from `codemirror/`). Every page is sent with a policy that runs only the server's own scripts, and this one's import map by its hash (`web.page_policy`): no other inline script, no `on…=` attribute, no `eval`. |
 | `viewer/` | The viewer's style (`viewer.css`) and script: plain ES modules, one for each part of the viewer, each saying at its top what it is for. `main.js` imports the rest and starts; `page.js`, `net.js`, `role.js` and `pdfview.js` are what the others stand on (the [shared helpers](#shared-helpers) name theirs), and `poll.js` polls `/status` four times a second (twice for a coauthor in shared mode; the owner's every 50 ms while a new PDF is on its way) and loads each new PDF. Each module imports only from modules below it (no cycles), and only the module that declares a binding assigns it: the others call a function of its (`setTab`, `showDocument`, …). Module paths are relative to the importing module, `fetch` URLs relative to the page (so both work under the hub's `/p/<paper>/<doc>/`). |
 | `codemirror/` | CodeMirror 6 for the browser editor: each package's published ES module, unmodified, which the viewer loads through the import map in `viewer.html`. `codemirror/VERSION` lists the packages and versions. Update it as `pdfjs/`, by replacing the files with newer published ones (`npm pack`), and keep the import map in step (`check.py` checks it). |
 | `check.py` | The smoke test's entry point: it puts `checks/` (next to its real path) on Python's path and runs `checks.main`, everything or the parts given (`python3 check.py units`). |
-| `checks/` | The smoke test, a package of modules as `latexlive/` is: [the checks' map](#the-checks-checks) below. |
+| `checks/` | The smoke test, a package of modules as `latex_workbench/` is: [the checks' map](#the-checks-checks) below. |
 
 Positions on a page travel between the server and the viewer in PDF points from
 the top-left corner of the page as the PDF stores it, before its `/Rotate`:
@@ -70,20 +70,20 @@ copy places a turned page as shown (`synctex.shown_point`).
 `viewer.html` and `viewer/` are served from the checkout on each request (the
 browser revalidates them), so a viewer change shows on reload.
 `forward.py` runs anew each time, and so does `latex_report.py` as latexmk's
-hook. Changes to `live.py` and `latexlive/` take effect only once a preview
+hook. Changes to `live.py` and `latex_workbench/` take effect only once a preview
 restarts, and so do those to `latex_report.py` where the server imports it
 (the downloads, the baselines, the checks, shared mode's builder); its viewer
 then shows "restart to update".
 
-### The server (`latexlive/`)
+### The server (`latex_workbench/`)
 
-`live.py` runs `latexlive.main`. Each module imports only from those above it
-in this table (the order of the list in `latexlive/__init__.py`), and says at
+`live.py` runs `latex_workbench.main`. Each module imports only from those above it
+in this table (the order of the list in `latex_workbench/__init__.py`), and says at
 its top what it is for.
 
 | Subsystem | Module | For |
 |---|---|---|
-| Settings | `config` | Every setting (`LATEX_LIVE_*`), read as `config.NAME` at the time of use, and the bounds on reading what TeX writes |
+| Settings | `config` | Every setting (`LATEX_WORKBENCH_*`), read as `config.NAME` at the time of use, and the bounds on reading what TeX writes |
 | Warm standby | `standby` | A pdflatex that has read the preamble and waits; latexmkrc runs it as a script and `latex_report.py` loads it, so it imports nothing from the package |
 | | `parent_watch` | Parent-death supervisor for `latexmk` on non-Linux platforms (macOS), run with `-I` over an `O_CLOEXEC` pipe so it imports nothing from the package |
 | Who is asking | `auth` | The token, sessions, the users file and personal links, the Host and peer checks |
@@ -96,11 +96,11 @@ its top what it is for.
 | | `document` | The page layout and limit, the outline, figures and tables, graphics |
 | | `notes` | The note macros, the notes, the margin notes, and which notes the PDF shows (for viewers) |
 | Writing the sources | `sources` | The editable files, the lock every write takes, writing a file in one step, who wrote which version |
-| | `commits` | Auto-commit in shared mode (`LATEX_LIVE_COMMIT`), and each coauthor's daily budget of writes to the sources |
+| | `commits` | Auto-commit in shared mode (`LATEX_WORKBENCH_COMMIT`), and each coauthor's daily budget of writes to the sources |
 | | `note_writer` | Notes written, replied to, resolved and edited from the viewer (`POST /note`) |
 | | `editor` | The browser editor's files, saves (merged with `git merge-file`), completions and search |
 | | `file_actions` | The Files tab's actions and figures (`/asset`), and History's restore |
-| | `bib` | The Refs panel (`/bib/*`): index, adding entries, the only outgoing requests (`LATEX_LIVE_LOOKUPS`) |
+| | `bib` | The Refs panel (`/bib/*`): index, adding entries, the only outgoing requests (`LATEX_WORKBENCH_LOOKUPS`) |
 | | `agent` | The agent plugin hook (`POST /agent/revise`; never in shared mode) |
 | The owner's previews | `navigation` | Forward and inverse search, and opening a line in the owner's editor |
 | | `instances` | One instance per document (`build/<doc>-live.lock`), the running instances' list, stopping one |
@@ -108,7 +108,7 @@ its top what it is for.
 | | `baselines` | The change highlights' baselines (HEAD, last push) and the latexdiff |
 | | `status` | `/status/`, and who has the paper open (`POST /presence`) |
 | | `logs` | The build's log for editors (`/logs/`) |
-| | `timing` | `LATEX_LIVE_TIMING=1`'s line per build |
+| | `timing` | `LATEX_WORKBENCH_TIMING=1`'s line per build |
 | Shared mode's builder | `shared_watch` | What a shared build depends on, and the guard on the size of `build/` |
 | | `shared_build` | Builds without latexmk: each TeX tool in its own confined container |
 | Downloads | `export` | The exact build without notes (`build/export/<doc>/`) |
@@ -140,7 +140,7 @@ How the pieces meet:
   `Cross-Origin-Resource-Policy: same-origin` and `X-Content-Type-Options:
   nosniff`, and every page carries a policy that runs only the server's own
   scripts (`web.page_policy`).
-- **Shared mode** (`LATEX_LIVE_USERS`): roles from the users file
+- **Shared mode** (`LATEX_WORKBENCH_USERS`): roles from the users file
   (`Handler.permitted`, `roles.least_role`), exactly `--port`, loopback peers
   only (`web.LoopbackServer`), no hub, per-user request caps
   (`handler.in_flight`) and write budget (`commits`), auto-commit as each user,
@@ -171,7 +171,8 @@ Use these rather than writing another:
 - `config.flag`: an on/off setting (1 on, 0 off, unset its default).
 - `standby.command_line` and `standby.remove_containers`: a process's command
   line, and removing containers by label.
-- Viewer: `net.js` `getJSON` and `sendJSON` (a request and its answer as
+- Viewer: `storage.js` `stored`, `store` and `unstore` (what the browser
+  remembers, as `latex-workbench:*`); `net.js` `getJSON` and `sendJSON` (a request and its answer as
   `{ok, status, body, error}`, with sign-in pages, unreachable previews and
   429s handled); `page.js` `panelError` and `refreshButton` (a panel's failure
   with Try again, and its ↻), `activatable`, `rovingTabs`/`tabKeys`,
@@ -179,36 +180,76 @@ Use these rather than writing another:
   refresh, every, onHead, early, inDiff})`, which decorates a tab that
   `viewer.html` declares and says when its panel refreshes.
 
-### Settings that only latex-live sets
+### Settings that only latex-workbench sets
 
-The user-facing `LATEX_LIVE_*` settings are in [setup](docs/setup.md#environment-variables)
+The user-facing `LATEX_WORKBENCH_*` settings are in [setup](docs/setup.md#environment-variables)
 and [shared mode](docs/shared-mode.md#settings). These others pass
-information between latex-live's own processes:
+information between latex-workbench's own processes:
 
-- `LATEX_LIVE_BUILD`, `LATEX_LIVE_PUBLISH`: the build folder (`--build-dir`)
+- `LATEX_WORKBENCH_BUILD`, `LATEX_WORKBENCH_PUBLISH`: the build folder (`--build-dir`)
   and where `<doc>.pdf` is published, for latexmkrc, `latex_report.py` and
   `forward.py`.
-- `LATEX_LIVE_DOC`: the document's name, for `latex_report.py`.
-- `LATEX_LIVE_HOME`: the checkout, for latexmkrc.
-- `LATEX_LIVE_PYTHON`: live.py's own interpreter, which latexmkrc runs the
+- `LATEX_WORKBENCH_DOC`: the document's name, for `latex_report.py`.
+- `LATEX_WORKBENCH_HOME`: the checkout, for latexmkrc (which finds its own folder
+  first, from latexmk's list of the rc files it read).
+- `LATEX_WORKBENCH_PYTHON`: live.py's own interpreter, which latexmkrc runs the
   Python helpers with.
-- `LATEX_LIVE_EXEC`: how TeX runs (`tex-exec` and its arguments); live.py drops
+- `LATEX_WORKBENCH_EXEC`: how TeX runs (`tex-exec` and its arguments); live.py drops
   one it inherited.
-- `LATEX_LIVE_TIMEOUT`, `LATEX_LIVE_RUN`: a tool's deadline and its
+- `LATEX_WORKBENCH_TIMEOUT`, `LATEX_WORKBENCH_RUN`: a tool's deadline and its
   container's label, for `tex-exec`.
-- `LATEX_LIVE_INSTANCE`: a shared instance's label for its containers.
-- `LATEX_LIVE_SANDBOX`, `LATEX_LIVE_REQUIRE_IMAGE`: shared mode's confinement,
+- `LATEX_WORKBENCH_INSTANCE`: a shared instance's label for its containers.
+- `LATEX_WORKBENCH_SANDBOX`, `LATEX_WORKBENCH_REQUIRE_IMAGE`: shared mode's confinement,
   and never the host's TeX, for `tex-exec`.
-- `LATEX_LIVE_STANDBY_OWNER`: the pid of the live.py that asks for warm
-  standbys; `LATEX_LIVE_STANDBY_LABEL`: a standby's container label.
-- `LATEX_LIVE_EARLY_LABEL`, `LATEX_LIVE_CLEAN_PASS`: what ties a notes-free
+- `LATEX_WORKBENCH_STANDBY_OWNER`: the pid of the live.py that asks for warm
+  standbys; `LATEX_WORKBENCH_STANDBY_LABEL`: a standby's container label.
+- `LATEX_WORKBENCH_EARLY_LABEL`, `LATEX_WORKBENCH_CLEAN_PASS`: what ties a notes-free
   pass's runs to it.
-- `LATEX_LIVE_CHECK_PORT` (the first of the 30 ports `check.py` takes) and
-  `LATEX_LIVE_CHECK_CHROMIUM` (a Chromium for the browser checks): for
+- `LATEX_WORKBENCH_CHECK_PORT` (the first of the 30 ports `check.py` takes) and
+  `LATEX_WORKBENCH_CHECK_CHROMIUM` (a Chromium for the browser checks): for
   `check.py` only.
 
-`check.py`'s `static` part checks that every `LATEX_LIVE_*` name in the code is
+`check.py`'s `static` part checks that every `LATEX_WORKBENCH_*` name in the code is
 in the user docs or in this list.
+
+### Compatibility with latex-live (before 0.5.0)
+
+latex-workbench was latex-live before 0.5.0. Keep what was set up under the old
+names working ([what users rely on](docs/setup.md#from-latex-live-before-050)),
+and keep a preview started before then working after an update, until its task
+restarts (its server serves the viewer from the checkout, its latexmk runs the
+checkout's hooks with the `LATEX_LIVE_*` settings it started with, and it shares
+the state folder with newer previews):
+
+- **Settings** are read by their name, else by their name before 0.5.0
+  (`LATEX_LIVE_*`), the new name winning whenever it is set: `config.setting`
+  (and `drop_setting`), its copies in `latex_report.py` and `standby.py`
+  (`setting`, with the same arguments), `$setting` in latexmkrc, and `${LATEX_WORKBENCH_X-$LATEX_LIVE_X}`
+  in tex-exec. Processes set the new names; a standby's record keeps both
+  (`standby.both_names`), for an older server that reads it. `static` checks
+  that a file names a setting by its old name only beside its new one.
+- **Files by path:** `latexlive/standby.py` and `latexlive/parent_watch.py` are
+  links into `latex_workbench/`, which an older latexmk and server run, and
+  `latexlive/agent.py` keeps `python3 -m latexlive.agent --test`.
+- **Containers** get every label under both names (`latex-workbench.*` and
+  `latex-live.*`), and `standby.remove_containers` removes those with either.
+- **The state folder** is `~/.config/latex-live` while `~/.config/latex-workbench`
+  doesn't exist or holds no token (`config.state_folder`), and what is in it keeps its form, so that previews of
+  both versions share the hub, the instance list and the token. So do the names
+  between the hub and a preview, which may be of the other version: the
+  `latex_live` cookie, the `X-Latex-Live-*` headers, and a preview's process
+  (`python .../live.py`) and its document lock (`build/<doc>-live.lock`).
+- **What a preview writes or reads** under the old names too: the page layout
+  line in the log (`latex-live layout:` for an older server), `latexLive` beside
+  `latexWorkbench` in `/status` (the viewer reads either), and a paper's
+  `% latex-live: notes` declaration; `build/latex-live-doc` and shared mode's
+  `Latex-Live-Shared:` commit trailer keep their names. A preview drops the old
+  names of the internal settings it inherited (`config.INTERNAL`).
+- **The browser:** `viewer/storage.js` copies what was remembered under
+  `latex-live:*` once, `stored` reads a key's old name when its new one has
+  nothing, and the viewer's unsaved edits are read under either name; the
+  windows' `BroadcastChannel` and the session cookie's signature keep their old
+  names, so that windows and hubs of both versions work together.
 
 ### The checks (`checks/`)
 
@@ -245,7 +286,7 @@ A check patches a function where the code that calls it looks it up (e.g.
   JSON object.
 - **Keep coauthors to their role in shared mode.** An endpoint is the owner's
   until `least_role` grants it to a lesser role. TeX tools
-  run only in the image, through `tex-exec` with `LATEX_LIVE_SANDBOX`, each
+  run only in the image, through `tex-exec` with `LATEX_WORKBENCH_SANDBOX`, each
   run in a `SPAWNS` slot (the live build: `LIVE_SPAWN`, its own) and under a
   timeout, with `build/` watched for size (`watch_build_size`), and no host program parses what
   TeX wrote as commands (so no latexmk there). Treat every file in `build/` as
@@ -266,7 +307,7 @@ A check patches a function where the code that calls it looks it up (e.g.
   also matches the shell that runs it.
 - **Keep it general.** No employer-, cluster-, or paper-specific names, paths,
   or hostnames in the code or docs. Site-specific settings go in environment
-  variables (`LATEX_LIVE_*`), which are set in each user's own VS Code tasks
+  variables (`LATEX_WORKBENCH_*`), which are set in each user's own VS Code tasks
   (or, for a shared instance, its service).
 - **Python 3.9+**, which is what macOS ships. Compile with `python3 -W error`
   (`check.py` does): an invalid escape in a docstring is a warning today and

@@ -1,6 +1,6 @@
 """Shared mode's setup and start: the copy of the scratch paper that it serves (make_shared_paper) and the users
 of its users file; the checks that need no instance (tex-exec's confinement, the refusals: --host-tex, the default
-state folder, the identity header without LATEX_LIVE_PROXY_UID); the instance (shared_setup), and a second one for
+state folder, the identity header without LATEX_WORKBENCH_PROXY_UID); the instance (shared_setup), and a second one for
 the rebuild checks (rebuild_setup); and the checks of its build and start (shared_start_checks)."""
 
 import ipaddress
@@ -22,8 +22,8 @@ from .shared_helpers import (
 # account for it, so the server commits it then, as the owner's (shared_start_checks). It also tells whether
 # TeX can read an absolute path there (shared mode runs it with openin_any=p), and reads slow.tex, disk.tex and
 # refer.tex while they exist (rebuild_stop_checks).
-LOCAL_CHANGE = r"""\IfFileExists{/etc/passwd}{\typeout{latex-live-check: TeX read an absolute path}}
-  {\typeout{latex-live-check: TeX refused an absolute path}}
+LOCAL_CHANGE = r"""\IfFileExists{/etc/passwd}{\typeout{latex-workbench-check: TeX read an absolute path}}
+  {\typeout{latex-workbench-check: TeX refused an absolute path}}
 \IfFileExists{slow.tex}{\input{slow.tex}}{}\IfFileExists{disk.tex}{\input{disk.tex}}{}\IfFileExists{refer.tex}{\input{refer.tex}}{}
 """
 # A line for the shared copy's preamble whose \bibdata name is a shell command, which would create bibdata-ran in
@@ -76,13 +76,13 @@ def shared_setup(tmp, sharing):
     sh["root"] = make_shared_paper(tmp, state)
     stub, sh["editor_log"] = editor_stub(tmp, "shared-editor")
     host_tex, sh["host_tex_log"] = host_tex_stub(tmp)
-    sh["env"] = {**ENV, "LATEX_LIVE_STATE": state, "LATEX_LIVE_USERS": sh["users_file"], "LATEX_LIVE_IDENTITY_HEADER": "x-test-user",
-                 "LATEX_LIVE_PROXY_HOST": PROXY_HOST, "LATEX_LIVE_PUBLIC_URL": PUBLIC, "LATEX_LIVE_COMMIT": "1",
-                 "LATEX_LIVE_COMMIT_IDLE": "2", "LATEX_LIVE_PROTECTED": r"\\eb\{as written\}", "LATEX_LIVE_EDITOR": stub,
-                 "LATEX_LIVE_BUILD_LIMIT": "64", "LATEX_LIVE_AGENT_CMD": agent_example(),  # (which shared mode never runs)
+    sh["env"] = {**ENV, "LATEX_WORKBENCH_STATE": state, "LATEX_WORKBENCH_USERS": sh["users_file"], "LATEX_WORKBENCH_IDENTITY_HEADER": "x-test-user",
+                 "LATEX_WORKBENCH_PROXY_HOST": PROXY_HOST, "LATEX_WORKBENCH_PUBLIC_URL": PUBLIC, "LATEX_WORKBENCH_COMMIT": "1",
+                 "LATEX_WORKBENCH_COMMIT_IDLE": "2", "LATEX_WORKBENCH_PROTECTED": r"\\eb\{as written\}", "LATEX_WORKBENCH_EDITOR": stub,
+                 "LATEX_WORKBENCH_BUILD_LIMIT": "64", "LATEX_WORKBENCH_AGENT_CMD": agent_example(),  # (which shared mode never runs)
                  "PATH": host_tex + os.pathsep + ENV.get("PATH", os.defpath)}
     if sys.platform.startswith("linux"):  # (the server looks the peer's uid up in /proc/net)
-        sh["env"]["LATEX_LIVE_PROXY_UID"] = str(os.getuid())
+        sh["env"]["LATEX_WORKBENCH_PROXY_UID"] = str(os.getuid())
     write_users(sh)
     tex_exec_check(tmp)
     host_tex_check(sh)
@@ -110,7 +110,7 @@ def rebuild_setup(sh, sharing):
           "host_tex_log": sh["host_tex_log"], "port": REBUILD_PORT}
     SECRETS.append(rb["token"])
     rb["root"] = make_shared_paper(tmp, state, "shared-rebuild")
-    rb["env"] = {**sh["env"], "LATEX_LIVE_STATE": state, "LATEX_LIVE_USERS": rb["users_file"]}
+    rb["env"] = {**sh["env"], "LATEX_WORKBENCH_STATE": state, "LATEX_WORKBENCH_USERS": rb["users_file"]}
     write_users(rb)
     rb["proc"] = start(rb["root"], env=rb["env"], port=REBUILD_PORT)
     sharing.append(rb["proc"])
@@ -170,21 +170,23 @@ def make_shared_paper(tmp, state, name="shared"):
 
 
 def tex_exec_check(tmp):
-    """tex-exec with LATEX_LIVE_REQUIRE_IMAGE=1 (shared mode) refuses to run a tool on the host while the
-    image is missing; without it, it falls back to the host as before. With LATEX_LIVE_SANDBOX=1 (shared
+    """tex-exec with LATEX_WORKBENCH_REQUIRE_IMAGE=1 (shared mode) refuses to run a tool on the host while the
+    image is missing; without it, it falls back to the host as before. With LATEX_WORKBENCH_SANDBOX=1 (shared
     mode), it confines the container, as a stand-in for podman shows: the owner's own uid rather than root
     (keep-id), a read-only root file system with a sized /tmp for TeX's caches, podman's seccomp filter left on,
-    no capabilities, no new privileges, at most 512 processes, 4 GB and no swap, 2 CPUs, 1 GB files and the caller's deadline (LATEX_LIVE_TIMEOUT, at most
+    no capabilities, no new privileges, at most 512 processes, 4 GB and no swap, 2 CPUs, 1 GB files and the caller's deadline (LATEX_WORKBENCH_TIMEOUT, at most
     10 minutes), labels that name the instance, the run and its kind (for stopping it), the paper read-only
     (its dot entries at any depth, .git among them, hidden) and only build/ writable, no shell escape, and TeX's files
     only below its folder; tools.container_argv in shared mode goes through tex-exec too."""
-    cmd = [os.path.join(HERE, "tex-exec"), "localhost/latex-live-check-missing:none", tmp, "true"]
+    cmd = [os.path.join(HERE, "tex-exec"), "localhost/latex-workbench-check-missing:none", tmp, "true"]
     fallback = subprocess.run(cmd, cwd=tmp, env=ENV, capture_output=True, text=True, timeout=60)
-    required = subprocess.run(cmd, cwd=tmp, env={**ENV, "LATEX_LIVE_REQUIRE_IMAGE": "1"}, capture_output=True, text=True, timeout=60)
+    required = subprocess.run(cmd, cwd=tmp, env={**ENV, "LATEX_WORKBENCH_REQUIRE_IMAGE": "1"}, capture_output=True, text=True, timeout=60)
     if fallback.returncode:
         fail(f"tex-exec without the image no longer falls back to the host's tool: {fallback.stderr}")
     if not required.returncode or not required.stderr.strip():
-        fail(f"tex-exec with LATEX_LIVE_REQUIRE_IMAGE=1 and no image ran the host's tool or said nothing (exit {required.returncode})")
+        fail(f"tex-exec with LATEX_WORKBENCH_REQUIRE_IMAGE=1 and no image ran the host's tool or said nothing (exit {required.returncode})")
+    if not subprocess.run(cmd, cwd=tmp, env={**ENV, "LATEX_LIVE_REQUIRE_IMAGE": "1"}, capture_output=True, timeout=60).returncode:
+        fail("tex-exec with LATEX_LIVE_REQUIRE_IMAGE=1 (its name before 0.5.0) and no image ran the host's tool")
     stub = os.path.join(tmp, "podman-stub")
     os.makedirs(stub)
     with open(os.path.join(stub, "podman"), "w") as f:  # (the image exists; a run prints its arguments, one per line)
@@ -195,55 +197,62 @@ def tex_exec_check(tmp):
     put(os.path.join(root, ".env"), "")
     put(os.path.join(root, "sub", ".secret.bib"), "")  # (and below the top: tex-exec hides them at any depth)
     os.makedirs(os.path.join(root, "sub", "deeper", ".private"))
-    confined = subprocess.run([os.path.join(HERE, "tex-exec"), "localhost/latex-live-check:none", root, "pdflatex", "x.tex"], cwd=root,
-                              env={**ENV, "LATEX_LIVE_SANDBOX": "1", "LATEX_LIVE_BUILD": "out", "LATEX_LIVE_INSTANCE": "check-1",
-                                   "LATEX_LIVE_RUN": "main-7", "LATEX_LIVE_TIMEOUT": "60",
-                                   "PATH": stub + os.pathsep + ENV.get("PATH", os.defpath)},
+    sandbox = {"SANDBOX": "1", "BUILD": "out", "INSTANCE": "check-1", "RUN": "main-7", "TIMEOUT": "60"}
+
+    def confine(prefix):  # (the settings by their names, or by those before 0.5.0: a preview started then runs it too)
+        return subprocess.run([os.path.join(HERE, "tex-exec"), "localhost/latex-workbench-check:none", root, "pdflatex", "x.tex"], cwd=root,
+                              env={**ENV, **{prefix + k: v for k, v in sandbox.items()}, "PATH": stub + os.pathsep + ENV.get("PATH", os.defpath)},
                               capture_output=True, text=True, timeout=60)
-    from latexlive import config, tools
+    confined, confined_before = confine("LATEX_WORKBENCH_"), confine("LATEX_LIVE_")
+    from latex_workbench import config, tools
     shared, config.SHARED = config.SHARED, True
     started = tools.container_argv(tmp)
     config.SHARED = shared
     want = ("--userns=keep-id", f"{os.getuid()}:{os.getgid()}", "--read-only", "--read-only-tmpfs=false",
             "/tmp:rw,size=512m,mode=1777", "HOME=/tmp", "TEXMFVAR=/tmp/texmf-var", "--memory-swap=4g",
             "--cap-drop=all", "--security-opt=no-new-privileges", "--pids-limit=512", "--memory=4g", "--cpus=2",
-            "fsize=1073741824:1073741824", "--timeout=60", "latex-live.instance=check-1", "latex-live.run=main-7",
-            "latex-live.kind=main", f"{root}:{root}:ro", f"{root}/out:{root}/out", "openin_any=p", "openout_any=p",
-            "shell_escape=f")
+            "fsize=1073741824:1073741824", "--timeout=60", "latex-workbench.instance=check-1", "latex-workbench.run=main-7",
+            "latex-workbench.kind=main", "latex-live.instance=check-1", "latex-live.run=main-7", "latex-live.kind=main",
+            f"{root}:{root}:ro", f"{root}/out:{root}/out", "openin_any=p", "openout_any=p", "shell_escape=f")
     hidden = {f"{root}/.git", f"{root}/.env", f"{root}/sub/.secret.bib", f"{root}/sub/deeper/.private"}  # (podman's mask)
     args = confined.stdout.splitlines()
     masks = [set(a[len("mask="):].split(":")) for a in args if a.startswith("mask=")]
     if masks != [hidden]:
-        fail(f"tex-exec with LATEX_LIVE_SANDBOX=1 masks {masks}, not the paper's dot entries {hidden}")
+        fail(f"tex-exec with LATEX_WORKBENCH_SANDBOX=1 masks {masks}, not the paper's dot entries {hidden}")
     if (confined.returncode or not all(w in args for w in want) or f"{root}:{root}" in args
             or any("seccomp" in a or a == "--privileged" for a in args)
-            or args[-3:] != ["localhost/latex-live-check:none", "pdflatex", "x.tex"]):
-        fail(f"tex-exec with LATEX_LIVE_SANDBOX=1 runs podman with {args} (exit {confined.returncode}), not with all of {want}"
+            or args[-3:] != ["localhost/latex-workbench-check:none", "pdflatex", "x.tex"]):
+        fail(f"tex-exec with LATEX_WORKBENCH_SANDBOX=1 runs podman with {args} (exit {confined.returncode}), not with all of {want}"
              " (and the paper only read-only, and seccomp left on)")
+    if confined_before.stdout != confined.stdout or confined_before.returncode:
+        fail(f"tex-exec given the settings by their names before 0.5.0 (LATEX_LIVE_*) runs podman with {confined_before.stdout.split()}")
     if started[:1] != [os.path.join(HERE, "tex-exec")]:
         fail(f"tools.container_argv in shared mode is {started}, not through tex-exec")
     ok("tex-exec refuses the host's TeX when shared mode requires the image, and confines the container there (the owner's"
-       " uid, the paper and the root file system read-only, limits, labels, 10 minutes at most)")
+       " uid, the paper and the root file system read-only, limits, labels under both their names, 10 minutes at most),"
+       " also given its settings by their names before 0.5.0")
 
 
 def refusal_checks(sh):
     """A shared instance refuses to start with the owner's own state folder (it would share their previews' token)
-    and, on Linux, with the identity header but no LATEX_LIVE_PROXY_UID (any local program could send it)."""
+    and, on Linux, with the identity header but no LATEX_WORKBENCH_PROXY_UID (any local program could send it)."""
     config = os.path.join(sh["tmp"], "config")  # (XDG_CONFIG_HOME: the default state folder, here a scratch one)
-    no_state = {k: v for k, v in sh["env"].items() if k != "LATEX_LIVE_STATE"}
-    no_uid = {k: v for k, v in sh["env"].items() if k != "LATEX_LIVE_PROXY_UID"}
-    cases = [({**no_state, "XDG_CONFIG_HOME": config}, "LATEX_LIVE_STATE", "the default state folder")]
+    no_state = {k: v for k, v in sh["env"].items() if k != "LATEX_WORKBENCH_STATE"}
+    no_uid = {k: v for k, v in sh["env"].items() if k != "LATEX_WORKBENCH_PROXY_UID"}
+    cases = [({**no_state, "XDG_CONFIG_HOME": config}, "LATEX_WORKBENCH_STATE", "the default state folder"),
+             ({**no_state, "XDG_CONFIG_HOME": config, "LATEX_LIVE_STATE": os.path.join(config, "latex-live")}, "LATEX_WORKBENCH_STATE",
+              "the default state folder from before 0.5.0 (latex-live), named by LATEX_LIVE_STATE")]
     if sys.platform.startswith("linux"):
-        cases.append((no_uid, "LATEX_LIVE_PROXY_UID", "the identity header without LATEX_LIVE_PROXY_UID"))
+        cases.append((no_uid, "LATEX_WORKBENCH_PROXY_UID", "the identity header without LATEX_WORKBENCH_PROXY_UID"))
     for env, word, what in cases:
         r = subprocess.run([sys.executable, os.path.join(HERE, "live.py"), "main.tex", "--no-build", "--no-open", "--port",
                             str(SHARED_PORT)], cwd=sh["root"], env=env, capture_output=True, text=True, timeout=60)
         if not r.returncode or word not in r.stdout + r.stderr:
             fail(f"a shared instance with {what} exited {r.returncode} without refusing (naming {word}):\n{r.stdout + r.stderr}")
-    if os.path.exists(os.path.join(config, "latex-live")):
+    if os.path.exists(os.path.join(config, "latex-workbench")) or os.path.exists(os.path.join(config, "latex-live")):
         fail("a shared instance refused for the default state folder still wrote there")
-    ok("a shared instance refuses the default state folder" + (", and the identity header without LATEX_LIVE_PROXY_UID"
-                                                                if len(cases) > 1 else ""))
+    ok("a shared instance refuses the default state folder (also latex-live's, from before 0.5.0)"
+       + (", and the identity header without LATEX_WORKBENCH_PROXY_UID" if len(cases) > 2 else ""))
 
 
 def host_tex_check(sh):
@@ -326,7 +335,7 @@ def shared_start_checks(sh, own, hub_token):
         fail("a \\bibdata name in the shared copy's .aux ran as a shell command on this machine")
     with open(os.path.join(root, "build", "main-live.log"), errors="replace") as f:
         texlog = f.read()
-    if "latex-live-check: TeX refused an absolute path" not in texlog:
+    if "latex-workbench-check: TeX refused an absolute path" not in texlog:
         fail("the shared copy's build " + ("read /etc/passwd: TeX runs without openin_any=p" if "TeX read an absolute path" in texlog
                                            else "logged nothing from the probe in people.tex"))
     ok(f"shared mode builds in the hardened image (no latexmk, so a \\bibdata name runs nothing; no absolute paths), on port"

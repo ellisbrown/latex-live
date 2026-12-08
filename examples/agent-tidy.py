@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""A latex-live agent plugin that calls no model: it collapses repeated spaces in the selection and replaces
+"""A latex-workbench agent plugin that calls no model: it collapses repeated spaces in the selection and replaces
 "utilize" with "use". A template for your own plugin (docs/agent-plugins.md), and what check.py tries the hook
-with: LATEX_LIVE_AGENT_CMD="python3 /path/to/latex-live/examples/agent-tidy.py"."""
+with: LATEX_WORKBENCH_AGENT_CMD="python3 /path/to/latex-workbench/examples/agent-tidy.py"."""
 
 import json
 import re

@@ -60,7 +60,7 @@ export async function startDiff(rev) {
   if (!got.ok && got.status !== 409) return setStatus(`The comparison did not start: ${got.error}`, "error"); // (409: one is on its way)
   const url = `viewer.html?${new URLSearchParams({ file: docFile.replace(/\.pdf$/, "-diff.pdf") })}`;
   if (isDiff) return; // this tab already shows the diff; it reloads when the new one is built
-  if (!window.open(url, "latex-live-diff")) location.href = url;
+  if (!window.open(url, "latex-workbench-diff")) location.href = url;
 }
 if (isDiff) { // (the diff tab's main control, so in the toolbar)
   placeItem($("compare"), true);

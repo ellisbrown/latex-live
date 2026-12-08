@@ -31,7 +31,7 @@ Words here, on a scratch paper. \ab{shown ab} \eb{shown eb}
 \iffalse\cd{hidden cd}\fi \ij{robust}
 \end{document}
 """
-DECLARED_MACROS = r"""% latex-live: notes \ab \cd \ef, \gh \TODO \ij \nope \x1 \ab}\input{x}
+DECLARED_MACROS = r"""% latex-workbench: notes \ab \cd \ef, \gh \TODO \ij \nope \x1 \ab}\input{x}
 \newcommand{\ab}[1]{\textcolor{blue}{[AB: #1]}}
 \newcommand{\cd}[1]{\textcolor{teal}{[CD: #1]}}
 \NewDocumentCommand{\ef}{m}{{\color{purple}[EF]: #1}}
@@ -56,7 +56,7 @@ def note_definition_checks():
     \\newcommand and its kin, \\DeclareRobustCommand, \\def and \\gdef with #1 right before the body, document commands
     of one m argument; not two arguments, an optional one, a delimited or second parameter, \\edef. A use of a note macro
     is not its name in \\NewDocumentCommand\\ab{m}."""
-    from latexlive import notes
+    from latex_workbench import notes
     want = {r"\newcommand{\aa}[1]{A}": "aa", r"\renewcommand*{\ab}[1]{A}": "ab", r"\providecommand\ac[1]{A}": "ac",
             r"\newcommand { \ad } [1] {A}": "ad", r"\DeclareRobustCommand{\ae}[1]{A}": "ae", r"\def\af#1{A}": "af",
             r"\long\def\ag#1{A}": "ag", r"\gdef\ah#1{A}": "ah", r"\protected\def \ai#1{A}": "ai",
@@ -81,19 +81,21 @@ def note_definition_checks():
 
 
 def declared_checks():
-    """The note macros a paper declares ("% latex-live: notes \\ab \\cd"), in any file it reads: names of letters only,
+    """The note macros a paper declares ("% latex-workbench: notes \\ab \\cd", or "% latex-live: notes ..." as before 0.5.0),
+    in any file it reads: names of letters only,
     at most MAX_DECLARED (the rest, and other words, are rejected); those it defines with one argument are note macros,
     labelled by their bold or tagged "XX:", beside \\todotxt's (whose labels stay as they were); the notes-free build
     blanks them (only them, by name) and todonotes' boxes, and has_notes counts them, but not todonotes alone. The Notes
     tab's hint suggests the declaration for note-like macros of a paper without note macros (not a macro that only
     colors), and names what a declaration names that is no note macro."""
     import latex_report
-    from latexlive import config, notes
-    names, rejected = latex_report.declared_notes([DECLARED_MACROS, "%latex-live: notes \\TODO\n  %  latex-live:notes \\kl % \\mn\n"
-                                                   "\\section{x} % latex-live: notes \\op\n% latex-live: notesx \\qr\n"])
-    if names != ["ab", "cd", "ef", "gh", "TODO", "ij", "nope", "kl"] or rejected != ["\\x1", "\\ab}\\input{x}"]:
+    from latex_workbench import config, notes
+    names, rejected = latex_report.declared_notes([DECLARED_MACROS, "%latex-workbench: notes \\TODO\n  %  latex-workbench:notes \\kl % \\mn\n"
+                                                   "\\section{x} % latex-workbench: notes \\op\n% latex-workbench: notesx \\qr\n"
+                                                   "% latex-live: notes \\st\n% latex-livex: notes \\uv\n"])
+    if names != ["ab", "cd", "ef", "gh", "TODO", "ij", "nope", "kl", "st"] or rejected != ["\\x1", "\\ab}\\input{x}"]:
         fail(f"declared_notes: {names}, rejected {rejected}")
-    many = latex_report.declared_notes(["% latex-live: notes " + " ".join(f"\\m{chr(97 + i // 26)}{chr(97 + i % 26)}" for i in range(70))
+    many = latex_report.declared_notes(["% latex-workbench: notes " + " ".join(f"\\m{chr(97 + i // 26)}{chr(97 + i % 26)}" for i in range(70))
                                         + " \\todotxt"])
     if len(many[0]) != latex_report.MAX_DECLARED or len(many[1]) != 7 or "\\todotxt" not in many[1]:
         fail(f"declared_notes past MAX_DECLARED, or of \\todotxt: {len(many[0])} names, rejected {many[1]}")
@@ -106,7 +108,7 @@ def declared_checks():
     todonotes = "\\documentclass{article}\\usepackage{todonotes}\n\\begin{document}\\todo{x}\\end{document}\n"
     if latex_report.notes_off([todonotes]) != latex_report.NOTES_OFF:
         fail("notes_off of a paper with todonotes only adds to NOTES_OFF")
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as root:
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as root:
         for name, text in (("main.tex", DECLARED_PAPER), ("macros.tex", DECLARED_MACROS), ("only.tex", todonotes),
                            ("plain.tex", "\\newcommand{\\ab}[1]{\\textcolor{blue}{[AB: #1]}}\n")):
             put(os.path.join(root, name), text)
@@ -134,7 +136,7 @@ def declared_checks():
             "\\begin{document}\\ab{one}\\blue{1.5}\\end{document}\n")
         put(os.path.join(root, config.BUILD, "main-live.fls"), f"PWD {root}\nINPUT main.tex\n")
         hint = notes.note_hint(root, "main.pdf")
-        if hint != {"suggest": "% latex-live: notes \\ab \\cd \\TODO \\note \\ef", "ignored": []} or notes.notes(root, "main.pdf"):
+        if hint != {"suggest": "% latex-workbench: notes \\ab \\cd \\TODO \\note \\ef", "ignored": []} or notes.notes(root, "main.pdf"):
             fail(f"the Notes tab's hint for a paper with note-like macros and no note macros: {hint}")
     ok("declared note macros (letters only, at most 64) count as notes beside \\todotxt's, labelled from their tags; the"
        " notes-free build blanks them and todonotes' boxes; the Notes tab's hint suggests the declaration for note-like"
@@ -148,8 +150,8 @@ def fallback_checks():
     does a \\providecolor of a name xcolor defines (notes.defined_colors): its base colors always, the dvipsnames and
     svgnames only when the build read the file of their option (notes.NAME_FILES); one of a name the paper doesn't
     load is the paper's own."""
-    from latexlive import config, notes
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as root:
+    from latex_workbench import config, notes
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as root:
         put(os.path.join(root, "main.tex"),
             "\\documentclass{article}\\usepackage{xcolor}\\newcommand{\\todotxt}[1]{#1}\\input{macros}\n"
             "\\newcommand{\\ab}[1]{\\todotxt{\\textcolor{red}{[AB: #1]}}}\\providecommand{\\ab}[1]{\\todotxt{\\textcolor{blue}{#1}}}\n"
@@ -189,8 +191,8 @@ def declared_shown_checks():
     a \\def; none for a kill switch, \\iffalse, or a macro of two arguments) and changes neither the PDF's text nor the
     .aux, and the notes-free build drops every note."""
     import latex_report
-    from latexlive import config, notes
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp:
+    from latex_workbench import config, notes
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp:
         root = os.path.join(tmp, "paper")
         put(os.path.join(root, "main.tex"), DECLARED_PAPER)
         put(os.path.join(root, "macros.tex"), DECLARED_MACROS)
@@ -260,7 +262,7 @@ TODONOTES_PAPER = r"""\documentclass{article}
 \usepackage<OPTIONS>{todonotes}
 \newcommand{\todotxt}[1]{\textcolor{red}{#1}}
 \newcommand{\eb}[1]{\todotxt{[EB: #1]}}
-% latex-live: notes \todoAB \todoABi
+% latex-workbench: notes \todoAB \todoABi
 \newcommand{\todoAB}[1]{\todo[color=green!40]{AB: #1}}
 \newcommand{\todoABi}[1]{\todo[inline,color=green!40]{AB: #1}}
 \begin{document}
@@ -277,12 +279,12 @@ def todonotes_checks():
     and none with todonotes' disable option; the notes-free build drops todonotes' boxes, \\missingfigure and the
     \\todotxt note, and keeps the text."""
     import latex_report
-    from latexlive import config, notes
+    from latex_workbench import config, notes
     image, pulled = texlive_image()
     if not pulled:
         print(f"skip: no {image} here, so todonotes is not checked", flush=True)
         return
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as root:
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as root:
         build = os.path.join(root, config.BUILD)
         os.makedirs(build)
 

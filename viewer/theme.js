@@ -2,6 +2,8 @@
 // colors are inverted (for reading it dark, in either theme). Remembered across sessions, followed by every open
 // window of the viewer, and told to whatever draws in the theme's colors itself (onThemeChange: the source pane).
 
+import { store, stored } from "./storage.js";
+
 export const TINTS = [
   { id: "graphite", label: "Graphite", swatch: "#e5e5e8", darkSwatch: "#202024" },
   { id: "paper", label: "Paper", swatch: "#f0ebe1", darkSwatch: "#25211c" },
@@ -13,11 +15,11 @@ export let theme, tint, pdfInvert;
 // The look as remembered. Before themes, "dark" both darkened the chrome and inverted the PDF: a browser that had
 // it on starts with both (and from then on, the two are apart).
 function readLook() {
-  const saved = localStorage.getItem("latex-live:theme"), oldDark = !!localStorage.getItem("latex-live:dark");
+  const saved = stored("theme"), oldDark = !!stored("dark");
   theme = saved === "dark" || saved === "light" ? saved : oldDark ? "dark" : "light";
-  const savedTint = localStorage.getItem("latex-live:tint");
+  const savedTint = stored("tint");
   tint = TINTS.some((t) => t.id === savedTint) ? savedTint : "graphite";
-  const invert = localStorage.getItem("latex-live:pdfInvert");
+  const invert = stored("pdfInvert");
   pdfInvert = invert === null ? oldDark : invert === "1";
 }
 
@@ -32,24 +34,24 @@ function applyLook() {
 
 export function setTheme(next) {
   theme = next === "dark" ? "dark" : "light";
-  localStorage.setItem("latex-live:theme", theme);
+  store("theme", theme);
   applyLook();
 }
 export function setTint(next) {
   if (!TINTS.some((t) => t.id === next)) return;
   tint = next;
-  localStorage.setItem("latex-live:tint", tint);
+  store("tint", tint);
   applyLook();
 }
 export function setPdfInvert(on) {
   pdfInvert = !!on;
-  localStorage.setItem("latex-live:pdfInvert", pdfInvert ? "1" : "0");
+  store("pdfInvert", pdfInvert ? "1" : "0");
   applyLook();
 }
 
 // (another window of the viewer, e.g. a pop-out, changed the look)
 window.addEventListener("storage", (e) => {
-  if (!["latex-live:theme", "latex-live:tint", "latex-live:pdfInvert"].includes(e.key)) return;
+  if (!["latex-workbench:theme", "latex-workbench:tint", "latex-workbench:pdfInvert"].includes(e.key)) return;
   readLook();
   applyLook();
 });

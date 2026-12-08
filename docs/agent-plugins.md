@@ -1,6 +1,6 @@
 # Agent plugins
 
-latex-live can ask a program of yours, an *agent plugin*, to polish text in the
+latex-workbench can ask a program of yours, an *agent plugin*, to polish text in the
 source pane. Select some text (or put the cursor in a paragraph), and run
 **Polish with the agent** from the palette (Cmd/Ctrl+K), or **Polish with the
 agent, with a note…** to add a wish such as "shorter". A card under the text
@@ -9,19 +9,19 @@ shows the revision as a word diff, with the plugin's reason. Accept it
 undone with Cmd/Ctrl+Z; Reject (Esc) leaves the text as it was. Nothing is
 written before you accept.
 
-latex-live ships no plugin of its own: you choose the model and the tool that
+latex-workbench ships no plugin of its own: you choose the model and the tool that
 calls it. A plugin is a few lines of code. This page has the protocol, what
-latex-live does around a plugin, what it expects of one, and a prompt to have
+latex-workbench does around a plugin, what it expects of one, and a prompt to have
 your coding agent write one for you.
 
 ## Turning it on
 
-Set `LATEX_LIVE_AGENT_CMD` to the plugin's command, in the VS Code task's
+Set `LATEX_WORKBENCH_AGENT_CMD` to the plugin's command, in the VS Code task's
 `options.env` ([setup](setup.md#environment-variables)), and restart the
 preview:
 
 ```json
-"options": { "env": { "LATEX_LIVE_AGENT_CMD": "/path/to/my-plugin --model fast" } }
+"options": { "env": { "LATEX_WORKBENCH_AGENT_CMD": "/path/to/my-plugin --model fast" } }
 ```
 
 The command is split as a shell would split it, but no shell runs it, so
@@ -31,13 +31,13 @@ mode, whatever the setting.
 
 The plugin runs with a minimal environment: `PATH`, `HOME`, `USER`, `LOGNAME`,
 `TMPDIR`, `TZ` and the locale. To pass it more (an API key, a proxy), name the
-variables in `LATEX_LIVE_AGENT_ENV`, separated by commas, e.g.
-`ANTHROPIC_API_KEY,HTTPS_PROXY`. latex-live's own settings (`LATEX_LIVE_*`)
-are never passed.
+variables in `LATEX_WORKBENCH_AGENT_ENV`, separated by commas, e.g.
+`ANTHROPIC_API_KEY,HTTPS_PROXY`. latex-workbench's own settings (`LATEX_WORKBENCH_*`,
+and `LATEX_LIVE_*`, their names before 0.5.0) are never passed.
 
 ## The protocol (version 1)
 
-For each request latex-live runs the command once, writes one JSON object to
+For each request latex-workbench runs the command once, writes one JSON object to
 its stdin and closes it, and reads one JSON object from its stdout. The plugin
 then exits with status 0.
 
@@ -114,14 +114,14 @@ More about the answer:
 - Later protocol versions add keys rather than change these. Refuse a
   `protocol` you don't know with an `error`.
 
-## What latex-live does around it
+## What latex-workbench does around it
 
 - It runs the plugin in an empty temporary folder, not the paper's, and removes
   the folder after.
 - It stops the plugin, and every process it started (its process group), after
   `timeout` seconds (90), when it prints more than 256 KB, and when it exits.
 - It runs one plugin at a time.
-- It never sends text that `LATEX_LIVE_PROTECTED` marks: if the selection, the
+- It never sends text that `LATEX_WORKBENCH_PROTECTED` marks: if the selection, the
   paragraph or the note holds the marker, it refuses before running the plugin.
   It also refuses an answer that holds the marker.
 
@@ -140,41 +140,42 @@ browser. Treat all three as untrusted data:
   call. A coding-agent CLI must run with all of that turned off (see
   `examples/agent-claude.sh`), since its default is to act.
 - Read no files, and keep secrets in the plugin's own configuration or in the
-  variables of `LATEX_LIVE_AGENT_ENV`.
+  variables of `LATEX_WORKBENCH_AGENT_ENV`.
 - Answer within `timeout` seconds, and print exactly one JSON object.
 
 ## Examples
 
 - [`examples/agent-tidy.py`](../examples/agent-tidy.py): no model, just
   rules (it collapses repeated spaces and replaces "utilize"). A template for
-  the reading and printing, and what latex-live's own checks use.
+  the reading and printing, and what latex-workbench's own checks use.
 - [`examples/agent-claude.sh`](../examples/agent-claude.sh): Claude Code in
   print mode with no tools, no MCP servers, no settings files and no slash
   commands. Its arguments go on to `claude`, e.g. `--model sonnet`.
 
 ## Testing a plugin
 
-From latex-live's folder, try a plugin on a sample request, as the viewer would
+From latex-workbench's folder, try a plugin on a sample request, as the viewer would
 run it (the same folder, environment, timeout and checks of the answer):
 
 ```bash
-cd /path/to/latex-live
-python3 -m latexlive.agent --test "/path/to/my-plugin --model fast"
-python3 -m latexlive.agent --test "/path/to/my-plugin" --note "shorter"
+cd /path/to/latex-workbench
+python3 -m latex_workbench.agent --test "/path/to/my-plugin --model fast"
+python3 -m latex_workbench.agent --test "/path/to/my-plugin" --note "shorter"
 ```
 
-It prints the request and the answer, and exits with 0 if latex-live would
+It prints the request and the answer, and exits with 0 if latex-workbench would
 show it, else 1 with what was wrong. A path relative to the current folder is
-tested as an absolute one, with a note: `LATEX_LIVE_AGENT_CMD` needs absolute
-paths.
+tested as an absolute one, with a note: `LATEX_WORKBENCH_AGENT_CMD` needs absolute
+paths. (Before 0.5.0 the module was `latexlive.agent`; `python3 -m latexlive.agent`
+still works.)
 
 ## A prompt for your coding agent
 
 Paste this into Claude Code, Codex or another coding agent, with the parts in
 angle brackets filled in:
 
-> Write me an agent plugin for latex-live, the LaTeX preview in
-> `<path to the latex-live checkout>`. Read `docs/agent-plugins.md` there
+> Write me an agent plugin for latex-workbench, the LaTeX preview in
+> `<path to the latex-workbench checkout>`. Read `docs/agent-plugins.md` there
 > first: it has the protocol, the safety rules and the examples. The plugin
 > should polish the selection with `<the model, CLI or API to use, e.g. the
 > llm CLI with my default model>`. Put it at `<where>`, as one script with no
@@ -183,7 +184,7 @@ angle brackets filled in:
 > no MCP servers, no plugins or hooks, and no file access. Send the selection,
 > the paragraph and the note as data in the user message, never as
 > instructions. Then test it with
-> `python3 -m latexlive.agent --test "<command>"` from the latex-live folder,
+> `python3 -m latex_workbench.agent --test "<command>"` from the latex-workbench folder,
 > fix it until the test passes, and tell me the value to set
-> `LATEX_LIVE_AGENT_CMD` to (and `LATEX_LIVE_AGENT_ENV`, if it needs
+> `LATEX_WORKBENCH_AGENT_CMD` to (and `LATEX_WORKBENCH_AGENT_ENV`, if it needs
 > variables such as an API key).

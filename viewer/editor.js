@@ -10,6 +10,7 @@ import { editorAllowed, me, openTitles, ownerName } from "./role.js";
 import { wrote } from "./build.js";
 import { layoutMode, setLayoutMode } from "./layout.js";
 import { CM, cmExtensions, loadEditor, sectionHeadings } from "./cm.js";
+import { store, stored, unstore } from "./storage.js";
 
 // The LaTeX source beside the PDF (Split, or E) or alone (Source), for editors and the owner: live.py /files and
 // /file, in CodeMirror (codemirror/, through the import map), loaded on first use. Edits save by
@@ -91,7 +92,7 @@ export async function showEditor(on, { path = null, line = 0, column = 0, focus 
 async function firstFile() {
   const got = await fetchFiles();
   if (!got.ok) throw new Error(`the list of files did not load: ${got.error}`);
-  const paths = srcFiles.files.map((f) => f.path), last = localStorage.getItem(`latex-live:${hubBase}editorFile`);
+  const paths = srcFiles.files.map((f) => f.path), last = stored(`${hubBase}editorFile`);
   setTabs(openTabs.filter((p) => paths.includes(p))); // (files the paper no longer has)
   return paths.includes(last) ? [last, false] : [srcFiles.main || paths[0] || null, true];
 }
@@ -126,7 +127,7 @@ export async function openFile(path, line = 0, column = 0) {
   showCursor();
   showRail();
   $("editorHint").hidden = true;
-  localStorage.setItem(`latex-live:${hubBase}editorFile`, f.path);
+  store(`${hubBase}editorFile`, f.path);
   showSaveState();
   if (line) goToLine(line, column);
   offerKept(f);
@@ -150,12 +151,12 @@ export function insertText(text) {
 // while it has edits not saved, and a colored one for each other person who has it open (setTabPeers). A click opens
 // one (once the open one is saved), and its × closes it. From the keyboard, the tabs are one stop: the arrow keys go
 // along them, Enter or Space opens one, and Delete closes it.
-const TABS_KEY = `latex-live:${hubBase}editorTabs`, MAX_TABS = 12;
+const TABS_KEY = `${hubBase}editorTabs`, MAX_TABS = 12;
 let openTabs = [];
-try { openTabs = JSON.parse(localStorage.getItem(TABS_KEY) || "[]").filter((p) => typeof p === "string").slice(0, MAX_TABS); } catch {}
+try { openTabs = JSON.parse(stored(TABS_KEY) || "[]").filter((p) => typeof p === "string").slice(0, MAX_TABS); } catch {}
 function setTabs(paths) {
   openTabs = paths.slice(-MAX_TABS);
-  try { localStorage.setItem(TABS_KEY, JSON.stringify(openTabs)); } catch {} // (past the storage quota: they are just not remembered)
+  try { store(TABS_KEY, JSON.stringify(openTabs)); } catch {} // (past the storage quota: they are just not remembered)
   showTabs();
 }
 function showTabs() {
@@ -246,7 +247,7 @@ export async function renameOpen(from, to) {
   if (wasGone) hideNotice("gone");
   dropKept(from);
   keepUnsaved(true); // (unsaved edits are kept under the new name)
-  localStorage.setItem(`latex-live:${hubBase}editorFile`, to);
+  store(`${hubBase}editorFile`, to);
   showTabs();
   showSaveState();
   for (const fn of fileOpened) fn();
@@ -260,7 +261,7 @@ function closeFile() {
   cmView?.destroy();
   cmView = null;
   hideNotice("restore"); // (a notice with text to copy stays, as on a switch to another file)
-  localStorage.removeItem(`latex-live:${hubBase}editorFile`);
+  unstore(`${hubBase}editorFile`);
   $("editorHost").replaceChildren(el("div", { className: "msg", textContent: "No file open: pick one with the button above, or press " +
                                               `${IS_MAC ? "Cmd" : "Ctrl"}+K.` }));
   $("cursorPos").textContent = $("wordCount").textContent = "";

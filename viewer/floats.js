@@ -6,11 +6,12 @@ import { canOpenFile, opensAt } from "./role.js";
 import { doc, docSeq, pageFrame, pdfjsLib, shownVariant, viewer } from "./pdfview.js";
 import { reveal } from "./navigation.js";
 import { openSource } from "./links.js";
+import { store, stored } from "./storage.js";
 
 // Figures and tables (live.py /floats), each cropped from its page as it scrolls into view; click one
 // to go there. The chips show only figures or only tables. Where they are in the sources comes only for those who may
 // open them (not for viewers and commenters of a shared preview).
-let floatsKey = null, floatObserver = null, floatKind = localStorage.getItem("latex-live:floatKind") || "all";
+let floatsKey = null, floatObserver = null, floatKind = stored("floatKind") || "all";
 export async function renderFloats() {
   const key = `${docSeq}/${floatKind}`;
   if (floatsKey === key) return;
@@ -42,7 +43,7 @@ export async function renderFloats() {
     chip.style.setProperty("--chip", color);
     chip.style.setProperty("--chip-ink-light", lightInk);
     chip.style.setProperty("--chip-ink-dark", darkInk);
-    chip.onclick = () => { floatKind = kind; localStorage.setItem("latex-live:floatKind", kind); renderFloats(); };
+    chip.onclick = () => { floatKind = kind; store("floatKind", kind); renderFloats(); };
     filters.append(chip);
   }
   const scroll = panel.scrollTop;

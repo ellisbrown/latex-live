@@ -22,7 +22,7 @@ export async function openDoc(pdf) {
   location.href = `${dir}viewer.html?${new URLSearchParams({ file: pdf, ...(isPopout ? { mode: "pdf" } : {}) })}`; // (a pop-out stays one)
 }
 // The document menu: this paper's root files (switching what this instance builds), the other
-// papers that latex-live instances on this machine preview (their viewers: through the hub, else
+// papers that latex-workbench instances on this machine preview (their viewers: through the hub, else
 // on their own ports), and a page listing them all.
 let otherPreviews = [];
 function viewerOf(i) {
@@ -50,7 +50,7 @@ export async function loadDocs() {
 $("docPick").onchange = async (e) => {
   const value = e.target.value;
   e.target.value = docFile.slice(0, -4);
-  if (value === "papers") return window.open(hubBase ? "/papers" : "papers", "latex-live-papers");
+  if (value === "papers") return window.open(hubBase ? "/papers" : "papers", "latex-workbench-papers");
   if (!(await flushSource())) { // (the source pane saves first; with edits it can't save, nothing switches)
     return setStatus(`${ed.path} is not saved yet${ed.markers ? " (settle its conflicts first)" : ""}, so nothing switched`, "error");
   }

@@ -1,11 +1,11 @@
 #!/bin/sh
-# A latex-live agent plugin (docs/agent-plugins.md) that asks Claude Code to polish the selection, with
+# A latex-workbench agent plugin (docs/agent-plugins.md) that asks Claude Code to polish the selection, with
 # everything but the model turned off: no tools, no MCP servers, no settings files (and so no hooks or
 # permissions from them), no slash commands or skills, no saved session. Arguments go on to claude, e.g.
-#   LATEX_LIVE_AGENT_CMD="/path/to/latex-live/examples/agent-claude.sh --model sonnet"
+#   LATEX_WORKBENCH_AGENT_CMD="/path/to/latex-workbench/examples/agent-claude.sh --model sonnet"
 # Needs python3 and claude on PATH; claude signs in as it does in your terminal (HOME). If it needs an API key
-# or a proxy from the environment, name the variables in LATEX_LIVE_AGENT_ENV. Try it with
-#   python3 -m latexlive.agent --test "/path/to/latex-live/examples/agent-claude.sh"
+# or a proxy from the environment, name the variables in LATEX_WORKBENCH_AGENT_ENV. Try it with
+#   python3 -m latex_workbench.agent --test "/path/to/latex-workbench/examples/agent-claude.sh"
 set -eu
 
 # The paper's text and the note go to the model as data (one JSON object), never as instructions.

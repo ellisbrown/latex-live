@@ -37,23 +37,23 @@ from .notes_units import notes_checks
 def unit_checks():
     """The checks of the server's parts on their own, without an instance (made-up input, stand-ins for TeX), each with
     its records in a state folder of its own: the state folder they all see is a scratch one that must stay empty."""
-    with tempfile.TemporaryDirectory(prefix="latex-live-units-state-") as state, scratch_state(state):
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-units-state-") as state, scratch_state(state):
         run_unit_checks()
         left = sorted(os.path.relpath(os.path.join(folder, name), state) for folder, dirs, files in os.walk(state) for name in dirs + files)
         if left:
-            fail(f"a unit check wrote in the state folder every check sees (config.STATE, LATEX_LIVE_STATE), which would be the"
+            fail(f"a unit check wrote in the state folder every check sees (config.STATE, LATEX_WORKBENCH_STATE), which would be the"
                  f" user's own, rather than in one of its own: {', '.join(left)}")
     ok("the unit checks keep their records in state folders of their own, never in the one every check sees (the user's)")
 
 
 @contextlib.contextmanager
 def scratch_state(state):
-    """The state folder at state for the with block: config's (STATE and the files in it) and LATEX_LIVE_STATE, for
+    """The state folder at state for the with block: config's (STATE and the files in it) and LATEX_WORKBENCH_STATE, for
     the processes the checks start, so that a check that reaches for the state folder rather than one of its own
     (fake_server's, patched config.STATE) leaves the user's alone, and shows."""
-    from latexlive import config
-    saved = [(env, env.get("LATEX_LIVE_STATE")) for env in (os.environ, ENV)]
-    os.environ["LATEX_LIVE_STATE"] = ENV["LATEX_LIVE_STATE"] = state
+    from latex_workbench import config
+    saved = [(env, env.get("LATEX_WORKBENCH_STATE")) for env in (os.environ, ENV)]
+    os.environ["LATEX_WORKBENCH_STATE"] = ENV["LATEX_WORKBENCH_STATE"] = state
     try:
         with patched(config, STATE=state, TOKEN_FILE=os.path.join(state, "token"), INSTANCES=os.path.join(state, "instances"),
                      HUB_LOCK=os.path.join(state, "hub.lock"), HUB_FILE=os.path.join(state, "hub.json")):
@@ -61,9 +61,9 @@ def scratch_state(state):
     finally:
         for env, value in saved:
             if value is None:
-                env.pop("LATEX_LIVE_STATE", None)
+                env.pop("LATEX_WORKBENCH_STATE", None)
             else:
-                env["LATEX_LIVE_STATE"] = value
+                env["LATEX_WORKBENCH_STATE"] = value
 
 
 def run_unit_checks():
@@ -78,13 +78,13 @@ def run_unit_checks():
 
 
 def parent_watch_checks():
-    """The non-Linux (macOS) parent-death supervisor (latexlive/parent_watch.py): SIGKILL on the parent stops
+    """The non-Linux (macOS) parent-death supervisor (latex_workbench/parent_watch.py): SIGKILL on the parent stops
     both the child and grandchildren in its process group, normal exit propagates its exit status, repeated
     SIGTERM tears down the group cleanly, and start_latexmk checks for latexmk up front."""
-    from latexlive import build
-    from latexlive.standby import alive
-    script = os.path.join(HERE, "latexlive", "parent_watch.py")
-    with tempfile.TemporaryDirectory(prefix="latex-live-watch-") as tmp:
+    from latex_workbench import build
+    from latex_workbench.standby import alive
+    script = os.path.join(HERE, "latex_workbench", "parent_watch.py")
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-watch-") as tmp:
         # 1. Parent SIGKILL stops the child and a grandchild in its process group (even if the leader exits quickly).
         pidfile = os.path.join(tmp, "pids")
         child_code = (
@@ -201,10 +201,10 @@ def parent_watch_checks():
 
 def local_mode_checks():
     """Local mode activation (config.resolve_local): automatic on macOS outside SSH, shared mode and named hosts;
-    overridden by --local, --token, and LATEX_LIVE_LOCAL (invalid values fail closed to token mode); refused when
+    overridden by --local, --token, and LATEX_WORKBENCH_LOCAL (invalid values fail closed to token mode); refused when
     explicit with shared mode or named hosts."""
-    from latexlive import config
-    saved = {k: os.environ.get(k) for k in ("LATEX_LIVE_LOCAL", "SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY")}
+    from latex_workbench import config
+    saved = {k: os.environ.get(k) for k in ("LATEX_WORKBENCH_LOCAL", "SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY")}
     try:
         for k in saved:
             os.environ.pop(k, None)
@@ -214,13 +214,13 @@ def local_mode_checks():
             if config.resolve_local(cli_token=True) != (False, None):
                 fail("macOS --token did not disable local mode")
             for bad in ("0", "false", "no", "off"):
-                os.environ["LATEX_LIVE_LOCAL"] = bad
+                os.environ["LATEX_WORKBENCH_LOCAL"] = bad
                 if config.resolve_local() != (False, None):
-                    fail(f"LATEX_LIVE_LOCAL={bad!r} did not fail closed to token mode on macOS")
-            os.environ["LATEX_LIVE_LOCAL"] = "0"
+                    fail(f"LATEX_WORKBENCH_LOCAL={bad!r} did not fail closed to token mode on macOS")
+            os.environ["LATEX_WORKBENCH_LOCAL"] = "0"
             if config.resolve_local(cli_local=True) != (True, None):
-                fail("--local did not override LATEX_LIVE_LOCAL=0")
-            os.environ.pop("LATEX_LIVE_LOCAL")
+                fail("--local did not override LATEX_WORKBENCH_LOCAL=0")
+            os.environ.pop("LATEX_WORKBENCH_LOCAL")
             for var, val in (("SSH_CONNECTION", "1.2.3.4 5 6.7.8.9 22"), ("SSH_CLIENT", "1.2.3.4 5 22"), ("SSH_TTY", "/dev/ttys001")):
                 os.environ[var] = val
                 if config.resolve_local() != (False, None):
@@ -231,12 +231,12 @@ def local_mode_checks():
                 fail("Linux default should not enable local mode")
             if config.resolve_local(cli_local=True) != (True, None):
                 fail("Linux --local did not enable local mode")
-            os.environ["LATEX_LIVE_LOCAL"] = "1"
+            os.environ["LATEX_WORKBENCH_LOCAL"] = "1"
             if config.resolve_local() != (True, None):
-                fail("Linux LATEX_LIVE_LOCAL=1 did not enable local mode")
+                fail("Linux LATEX_WORKBENCH_LOCAL=1 did not enable local mode")
             if config.resolve_local(cli_token=True) != (False, None):
-                fail("--token did not override LATEX_LIVE_LOCAL=1")
-            os.environ.pop("LATEX_LIVE_LOCAL")
+                fail("--token did not override LATEX_WORKBENCH_LOCAL=1")
+            os.environ.pop("LATEX_WORKBENCH_LOCAL")
         with patched(config.sys, platform="darwin"), patched(config, SHARED=True, NAMED_HOSTS=[]):
             if config.resolve_local() != (False, None):
                 fail("shared mode should not auto-enable local mode on macOS")
@@ -253,15 +253,15 @@ def local_mode_checks():
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
-    ok("local mode activates on macOS outside SSH/shared/named hosts, honors --local/--token/LATEX_LIVE_LOCAL (failing"
+    ok("local mode activates on macOS outside SSH/shared/named hosts, honors --local/--token/LATEX_WORKBENCH_LOCAL (failing"
        " closed on invalid values), and refuses shared mode or named hosts")
 
 
 def timing_checks():
-    """LATEX_LIVE_TIMING=1's lines (timing.Runs): a notes-free pass's events count only in the line of the run that
+    """LATEX_WORKBENCH_TIMING=1's lines (timing.Runs): a notes-free pass's events count only in the line of the run that
     started or kept it, so that a pass a newer run superseded neither adds to the newer run's line nor ends it before
     the newer run's own pass does; the lines don't show the passes' names."""
-    from latexlive import timing
+    from latex_workbench import timing
     runs, lines = timing.Runs(), []
     feed = lambda *events: lines.extend(runs.feed([(float(i), name, detail) for i, name, detail in events]))
     feed((0, "run", ""), (1, "pass", ""), (2, "clean-start", "a"), (3, "run-end", ""))
@@ -286,23 +286,23 @@ def code_updated_checks():
     """The viewer asks for a restart when the code on disk changes (status.code_updated): every module the
     server imports is watched, and a module changed, added or removed counts, but a file only touched or
     changed back does not."""
-    from latexlive import config, status
-    __import__("latexlive.main")  # (and with it every module the server imports)
+    from latex_workbench import config, status
+    __import__("latex_workbench.main")  # (and with it every module the server imports)
     watched = set(status.server_files())
     for name, module in sorted(sys.modules.items()):
-        if (name == "latexlive" or name.startswith("latexlive.")) and os.path.realpath(module.__file__) not in watched:
+        if (name == "latex_workbench" or name.startswith("latex_workbench.")) and os.path.realpath(module.__file__) not in watched:
             fail(f"code_updated does not watch {module.__file__}")
-    for path in glob.glob(os.path.join(HERE, "latexlive", "*.py")):  # (and the scripts beside it that they import, maybe late)
+    for path in glob.glob(os.path.join(HERE, "latex_workbench", "*.py")):  # (and the scripts beside it that they import, maybe late)
         with open(path) as f:
             for name in re.findall(r"^\s*(?:import|from)\s+(\w+)", f.read(), re.M):
                 script = os.path.join(HERE, f"{name}.py")
                 if os.path.isfile(script) and script not in watched:
                     fail(f"code_updated does not watch {name}.py, which {os.path.relpath(path, HERE)} imports")
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp, patched(config, HERE=tmp):
-        for name in ("live.py", "VERSION", "latexlive/a.py", "latexlive/b.py"):
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp, patched(config, HERE=tmp):
+        for name in ("live.py", "VERSION", "latex_workbench/a.py", "latex_workbench/b.py"):
             put(os.path.join(tmp, name), f"{name}\n")
         started = {}
-        b, c = os.path.join(tmp, "latexlive", "b.py"), os.path.join(tmp, "latexlive", "c.py")
+        b, c = os.path.join(tmp, "latex_workbench", "b.py"), os.path.join(tmp, "latex_workbench", "c.py")
 
         def updated(what, expected, stamps=iter(range(10, 100))):
             if os.path.exists(b):
@@ -314,7 +314,7 @@ def code_updated_checks():
         updated("touching a module", False)
         put(b, "changed\n")
         updated("changing a module", True)
-        put(b, "latexlive/b.py\n")
+        put(b, "latex_workbench/b.py\n")
         updated("changing it back", False)
         put(c, "new\n")
         updated("adding a module", True)
@@ -329,8 +329,8 @@ def static_file_checks():
     """The server sends the viewer's own files from the checkout (handler.static_file): viewer.html and the
     files in pdfjs/, codemirror/ and viewer/, never a folder, a file elsewhere in the checkout, a path through
     .., or a link out of the file's folder (a link within it is followed)."""
-    from latexlive import config, handler
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp, patched(config, HERE=tmp):
+    from latex_workbench import config, handler
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp, patched(config, HERE=tmp):
         for name in ("viewer.html", "live.py", "viewer/main.js", "viewer/viewer.css", "pdfjs/build/pdf.min.mjs", "codemirror/view.js"):
             put(os.path.join(tmp, name), "x\n")
         os.symlink(os.path.join(tmp, "live.py"), os.path.join(tmp, "viewer", "out.js"))
@@ -339,7 +339,7 @@ def static_file_checks():
         served = ("/viewer.html", "/viewer/main.js", "/viewer/viewer.css", "/viewer/in.js", "/pdfjs/build/pdf.min.mjs",
                   "/codemirror/view.js", "/viewer/nope.js")  # (a missing file: SimpleHTTPRequestHandler answers 404)
         refused = ("/live.py", "/viewer/", "/viewer", "/viewer/../live.py", "/viewer/out.js", "/viewer/pdfjs/build/pdf.min.mjs",
-                   "/viewer/\0.js", "/viewer.html/", "/latexlive/config.py", "/pdfjsx/a.js")
+                   "/viewer/\0.js", "/viewer.html/", "/latex_workbench/config.py", "/pdfjsx/a.js")
         wrong = [p for p in served if not handler.static_file(p)] + [p for p in refused if handler.static_file(p)]
         if wrong:
             fail(f"static_file is wrong about {wrong}")
@@ -352,8 +352,8 @@ def bounds_checks():
     with a stand-in for TeX) and a SyncTeX file uncompressed (review_anchors.synctex_pages) stop a download with a message
     that says so, before they are read whole; within them, the probe's records are read as before, and so is a log
     whose wrapped lines split a UTF-8 character."""
-    from latexlive import config, files, review, review_anchors, review_layout
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp, patched(config, OUTPUT_LIMIT=1 << 20, SYNCTEX_LIMIT=1 << 20):
+    from latex_workbench import config, files, review, review_anchors, review_layout
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp, patched(config, OUTPUT_LIMIT=1 << 20, SYNCTEX_LIMIT=1 << 20):
         root = os.path.join(tmp, "paper")
         out = os.path.join(root, "build", "review", "main")
         os.makedirs(out)
@@ -380,9 +380,9 @@ def bounds_checks():
         server = fake_server(root, tex_exec=tex_stand_in(stand_in))
         geo = review_layout.review_geometry({"W": 612, "H": 792, "columns": 1})
         notes = [{"id": 1, "macro": "eb", "body": "Check this", "call": "\\eb{Check this}"}]
-        records = ("latex-live|pos|./body.tex|7|1|4000000|50000000|[EB: Check this]\n"
-                   "latex-live|snippet|1|0|2|100.0pt|10.0pt|2.0pt\nlatex-live|snippet|1|1|3|90.0pt|8.0pt|1.0pt\n"
-                   "latex-live|pages|1\n")
+        records = ("latex-workbench|pos|./body.tex|7|1|4000000|50000000|[EB: Check this]\n"
+                   "latex-workbench|snippet|1|0|2|100.0pt|10.0pt|2.0pt\nlatex-workbench|snippet|1|1|3|90.0pt|8.0pt|1.0pt\n"
+                   "latex-workbench|pages|1\n")
         put(os.path.join(stand_in, "log"), f"This is pdfTeX\n{'Overfull hbox in a paragraph' * 3}\n{records}"
                                            "Output written on main-export.pdf (3 pages, 1234 bytes).\n")
         put(os.path.join(stand_in, "pdf"), "%PDF-1.5\n")
@@ -390,7 +390,7 @@ def bounds_checks():
         if (probe.get("pages"), [r[:3] for r in probe.get("pos", [])], sorted(probe.get("snippets", {}).get(1, {})),
                 probe.get("pdf")) != (1, [["body.tex", 7, 1]], [0, 1], True) or not os.path.isfile(os.path.join(out, "probe.pdf")):
             fail(f"the probe's records, read from its log line by line, are not as written: {probe}")
-        put(os.path.join(stand_in, "log"), "x" * 99 + "\n" + ("latex-live|seen|./body.tex|7|[EB: Check this]\n" * 30_000) + records)
+        put(os.path.join(stand_in, "log"), "x" * 99 + "\n" + ("latex-workbench|seen|./body.tex|7|[EB: Check this]\n" * 30_000) + records)
         try:
             review.run_probe(server, out, "main-export", "main", notes, geo)
             fail("the probe's log was read past its bound")
@@ -447,8 +447,8 @@ def failed_export_checks():
     """An export that failed fails again at once for the same build of the document (export.exact_export, with a
     stand-in for TeX), as the review copy asks for it after /export did, and so does one that timed out; the
     next build is exported again."""
-    from latexlive import config, export
-    tmp = tempfile.mkdtemp(prefix="latex-live-check-")
+    from latex_workbench import config, export
+    tmp = tempfile.mkdtemp(prefix="latex-workbench-check-")
     try:
         root = os.path.join(tmp, "paper")
         os.makedirs(os.path.join(root, config.BUILD))
@@ -500,8 +500,8 @@ def waiting_download_checks():
     """/export and /review wait while the document builds (export.start_export, review.start_review): a pass may publish
     the PDF before the run ends, and a download made then would lack the run's last pass; once the run ends, they
     start (a build of theirs that runs is reported as it is). With --no-build, a stale marker holds nothing up."""
-    from latexlive import config, export, files, review
-    tmp = tempfile.mkdtemp(prefix="latex-live-check-")
+    from latex_workbench import config, export, files, review
+    tmp = tempfile.mkdtemp(prefix="latex-workbench-check-")
     try:
         root = os.path.join(tmp, "paper")
         os.makedirs(os.path.join(root, config.BUILD))
@@ -533,7 +533,7 @@ def layout_checks():
     """The review copy's gutters (review_layout.place_notes, review_layout.review_layout), on made-up notes, and the notes'
     text, with the paper's own macros spelled out, in the copy with the notes as comments (comments_tex)."""
     import random
-    from latexlive import review_layout
+    from latex_workbench import review_layout
     rng = random.Random(7)
     for _ in range(200):
         n = rng.randint(1, 12)
@@ -580,7 +580,7 @@ def matching_checks():
     recorded as its macro typesets it) whose text holds a note's, in another file or below the note in
     its own, gives that note no record, while a note whose typeset text no record has (an unusual macro)
     still gets the record that holds its text."""
-    from latexlive import review_anchors
+    from latex_workbench import review_anchors
     templates = {"eb": r"{\color{Emerald}[\textbf{EB:} #1]}", "ab": r"{\color{Blue}[\textbf{AB:} #1]}"}
     notes = [{"id": i, "macro": macro, "file": "a.tex", "line": 5, "last": 5, "body": "Check this",
               "typeset": review_anchors.squeeze(templates[macro].replace("#1", "Check this"))} for i, macro in ((1, "eb"), (2, "ab"))]
@@ -604,10 +604,10 @@ def matching_checks():
 
 
 def tool_timeout_checks():
-    """A tool run in a process group of its own (latexlive.tools.run_tool with group: a shell running tools in
+    """A tool run in a process group of its own (latex_workbench.tools.run_tool with group: a shell running tools in
     turn, as the batched SyncTeX lookups do) is stopped whole past its timeout, rather than the shell alone,
     whose child would hold the output (and the slot) until it ended."""
-    from latexlive import tools
+    from latex_workbench import tools
     began = time.monotonic()
     code, _ = tools.run_tool(["sh", "-c", "for n in 1 2; do sleep 20; done"], tempfile.gettempdir(), timeout=1, kind="check",
                              capture=1000, group=True)
@@ -617,13 +617,13 @@ def tool_timeout_checks():
 
 
 def runner_checks():
-    """The bounded runner that the tools, git and the agent hook share (latexlive.tools.run_bounded): what it keeps of
+    """The bounded runner that the tools, git and the agent hook share (latex_workbench.tools.run_bounded): what it keeps of
     stdout (the first bytes, and whether there was more), stopped there or not; stdin fed and stderr's end kept; past its
     timeout, None; with a process group of its own, nothing left running once it exits. Git through it (git.run_git):
     paths literal unless asked, a reading command without optional locks, file names as they are, and git's user.name
     (git_user); the first error of a TeX log (latex.first_error)."""
-    from latexlive import latex, tools
-    from latexlive.git import git_capped, git_user, run_git
+    from latex_workbench import latex, tools
+    from latex_workbench.git import git_capped, git_user, run_git
     ran = tools.run_bounded([sys.executable, "-c", "import sys; sys.stdout.write('x' * 300000)"], 20, limit=1000)
     if (ran.code, len(ran.out), ran.more, ran.open) != (0, 1000, True, False):
         fail(f"a run past its limit, read to its end: {ran.code} {len(ran.out)} {ran.more} {ran.open}")
@@ -653,7 +653,7 @@ def runner_checks():
         except OSError:
             return False
     wait_for("what a run in a group of its own left to be gone", gone, timeout=5)
-    with tempfile.TemporaryDirectory(prefix="latex-live-git-check-") as root:
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-git-check-") as root:
         git(root, "init", "-q")
         git(root, "config", "user.name", "Owner Example")
         put(os.path.join(root, "a.tex"), "a\n")
@@ -677,35 +677,104 @@ def runner_checks():
        " unless asked, reads without optional locks, and names files as they are; a TeX log's first error")
 
 
+def old_names_checks():
+    """Each setting by its name before 0.5.0 (LATEX_LIVE_* for LATEX_WORKBENCH_*), the same in config, latex_report.py and
+    standby.py: the new name wins whenever it is set (even to nothing), quietly; an on/off setting's warning names the
+    one that is set. The state folder: LATEX_WORKBENCH_STATE or LATEX_LIVE_STATE, else ~/.config/latex-workbench, unless
+    ~/.config/latex-live is there and it isn't, or holds no token (used as it is, never moved). A preview drops the
+    internal settings it inherited under their old names (config.INTERNAL)."""
+    from latex_workbench import config, standby
+    import latex_report
+    for env, want in (({"LATEX_WORKBENCH_CHECK_X": "new"}, "new"), ({"LATEX_LIVE_CHECK_X": "old"}, "old"),
+                      ({"LATEX_WORKBENCH_CHECK_X": "new", "LATEX_LIVE_CHECK_X": "old"}, "new"),
+                      ({"LATEX_WORKBENCH_CHECK_X": "", "LATEX_LIVE_CHECK_X": "old"}, ""), ({}, "unset")):
+        got = [config.setting("LATEX_WORKBENCH_CHECK_X", "unset", env=env), latex_report.setting("LATEX_WORKBENCH_CHECK_X", "unset", env=env),
+               standby.setting("LATEX_WORKBENCH_CHECK_X", "unset", env=env)]
+        if got != [want] * 3:
+            fail(f"a setting given as {env}: {got} (config, latex_report.py, standby.py), not {want!r}")
+    for env, default, want in (({"LATEX_LIVE_CHECK_FLAG": "1"}, False, True), ({"LATEX_WORKBENCH_CHECK_FLAG": "0", "LATEX_LIVE_CHECK_FLAG": "1"}, True, False),
+                               ({"LATEX_WORKBENCH_CHECK_FLAG": "", "LATEX_LIVE_CHECK_FLAG": "0"}, True, True)):
+        clean = {k: v for k, v in os.environ.items() if "CHECK_FLAG" not in k}
+        with patched(os, environ={**clean, **env}), contextlib.redirect_stderr(io.StringIO()) as err:
+            got = config.flag("LATEX_WORKBENCH_CHECK_FLAG", default)
+        if got is not want or err.getvalue():
+            fail(f"an on/off setting given as {env} (default {default}): {got}, {err.getvalue()!r}")
+    with patched(os, environ={**os.environ, "LATEX_LIVE_CHECK_FLAG": "yes"}), contextlib.redirect_stderr(io.StringIO()) as err:
+        config.flag("LATEX_WORKBENCH_CHECK_FLAG", False)
+    if "LATEX_LIVE_CHECK_FLAG must be 1" not in err.getvalue():
+        fail(f"the warning about an invalid on/off setting set by its name before 0.5.0 names another: {err.getvalue()!r}")
+    env = {"LATEX_WORKBENCH_EXEC": "a", "LATEX_LIVE_EXEC": "b", "OTHER": "c"}
+    config.drop_setting("LATEX_WORKBENCH_EXEC", env)
+    if env != {"OTHER": "c"}:
+        fail(f"config.drop_setting leaves {env}")
+    if standby.both_names(LATEX_WORKBENCH_RUN="r") != {"LATEX_WORKBENCH_RUN": "r", "LATEX_LIVE_RUN": "r"} \
+            or not {"LATEX_LIVE_EARLY_LABEL", "LATEX_LIVE_CLEAN_PASS"} <= set(standby.PASS_ONLY) or "LATEX_LIVE_STANDBY_OWNER" not in standby.NOT_KEY:
+        fail("a standby's record lacks the names before 0.5.0 that a preview from before then reads, or keys on one that varies")
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-state-") as tmp:
+        new, old = os.path.join(tmp, "latex-workbench"), os.path.join(tmp, "latex-live")
+        home = {"XDG_CONFIG_HOME": tmp}
+        got = [("neither", config.state_folder(home), new)]
+        os.makedirs(old)
+        cases = [("only latex-live", {}, old), ("only latex-live, LATEX_LIVE_STATE", {"LATEX_LIVE_STATE": os.path.join(tmp, "x")}, os.path.join(tmp, "x")),
+                  ("only latex-live, both settings", {"LATEX_LIVE_STATE": "/a", "LATEX_WORKBENCH_STATE": os.path.join(tmp, "y")}, os.path.join(tmp, "y"))]
+        got += [(what, config.state_folder({**home, **env}), want) for what, env, want in cases]
+        os.makedirs(new)  # (made by hand, say for a port file: no preview's yet)
+        got += [("both, latex-workbench without a token", config.state_folder(home), old)]
+        put(os.path.join(new, "token"), "x" * 22)
+        got += [("both", config.state_folder(home), new)]
+        os.rmdir(old)
+        got += [("only latex-workbench", config.state_folder(home), new)]
+        wrong = [(what, folder) for what, folder, want in got if folder != want]
+        if wrong:
+            fail(f"the state folder chosen: {wrong}")
+        shutil.rmtree(new)
+        os.makedirs(old)  # (a preview of this version where only latex-live is there: uses it, and makes no other)
+        probe = "import sys; sys.path.insert(0, '.'); from latex_workbench import auth, config; auth.load_token(); print(config.STATE)"
+        clean = {k: v for k, v in os.environ.items() if not k.startswith(("LATEX_WORKBENCH_", "LATEX_LIVE_"))}
+        out = subprocess.run([sys.executable, "-c", probe], env={**clean, **home}, cwd=config.HERE, capture_output=True, text=True)
+        if out.stdout.strip() != old or os.path.exists(new) or not os.path.isfile(os.path.join(old, "token")):
+            fail(f"a preview with only latex-live's state folder used {out.stdout.strip()!r} {out.stderr[-300:]}, made"
+                 f" latex-workbench's: {os.path.exists(new)}")
+    internal = set(config.INTERNAL)
+    if not {"LATEX_WORKBENCH_EXEC", "LATEX_WORKBENCH_STANDBY_OWNER", "LATEX_WORKBENCH_PUBLISH"} <= internal \
+            or internal & {"LATEX_WORKBENCH_TIMING", "LATEX_WORKBENCH_USERS", "LATEX_WORKBENCH_IMAGE", "LATEX_WORKBENCH_STATE"}:
+        fail(f"config.INTERNAL, the settings a preview drops under their old names: {sorted(internal)}")
+    ok("each setting also works by its name before 0.5.0 (LATEX_LIVE_*), quietly, the new name winning whenever it is set;"
+       " the state folder is LATEX_WORKBENCH_STATE or LATEX_LIVE_STATE, else ~/.config/latex-workbench, unless"
+       " ~/.config/latex-live is there and it isn't (or holds no token), which is then used as it is")
+
+
 def settings_checks():
     """The on/off settings (config.flag): 1 on, 0 off, unset the default, anything else the default (or what it gives
-    for an invalid value) with a warning; the build's environment drops a LATEX_LIVE_EXEC that live.py inherited, so
+    for an invalid value) with a warning; the build's environment drops a LATEX_WORKBENCH_EXEC that live.py inherited, so
     that --host-tex runs the host's TeX (main.build_env)."""
-    from latexlive import config, main
+    from latex_workbench import config, main
     cases = (("1", True, True), ("0", True, False), ("", False, False), (" 1 ", False, True), ("yes", True, True),
              ("true", False, False))
     for value, default, want in cases:
-        with patched(os, environ={**os.environ, "LATEX_LIVE_CHECK_FLAG": value}), contextlib.redirect_stderr(io.StringIO()) as err:
-            got = config.flag("LATEX_LIVE_CHECK_FLAG", default)
+        with patched(os, environ={**os.environ, "LATEX_WORKBENCH_CHECK_FLAG": value}), contextlib.redirect_stderr(io.StringIO()) as err:
+            got = config.flag("LATEX_WORKBENCH_CHECK_FLAG", default)
         if got is not want or bool(err.getvalue()) is not (value.strip() not in ("", "0", "1")):
-            fail(f"LATEX_LIVE_CHECK_FLAG={value!r} (default {default}): {got}, warning {err.getvalue()!r}")
-    with patched(os, environ={**os.environ, "LATEX_LIVE_CHECK_FLAG": "on"}), contextlib.redirect_stderr(io.StringIO()):
-        if config.flag("LATEX_LIVE_CHECK_FLAG", True, invalid=False) is not False:
-            fail("an invalid value of a setting that is off when invalid (LATEX_LIVE_LOOKUPS) is on")
-    with patched(os, environ={**os.environ, "LATEX_LIVE_EXEC": "/elsewhere/tex-exec image /paper"}):
-        env = main.build_env()
-        if "LATEX_LIVE_EXEC" in env or "LATEX_LIVE_EXEC" in os.environ or env.get("LATEX_LIVE_HOME") != config.HERE:
-            fail(f"the build's environment keeps an inherited LATEX_LIVE_EXEC: {env.get('LATEX_LIVE_EXEC')}")
-    from latexlive import standby
+            fail(f"LATEX_WORKBENCH_CHECK_FLAG={value!r} (default {default}): {got}, warning {err.getvalue()!r}")
+    with patched(os, environ={**os.environ, "LATEX_WORKBENCH_CHECK_FLAG": "on"}), contextlib.redirect_stderr(io.StringIO()):
+        if config.flag("LATEX_WORKBENCH_CHECK_FLAG", True, invalid=False) is not False:
+            fail("an invalid value of a setting that is off when invalid (LATEX_WORKBENCH_LOOKUPS) is on")
+    for name in ("LATEX_WORKBENCH_EXEC", "LATEX_LIVE_EXEC"):
+        with patched(os, environ={**os.environ, name: "/elsewhere/tex-exec image /paper"}):
+            env = main.build_env()
+            if name in env or name in os.environ or env.get("LATEX_WORKBENCH_HOME") != config.HERE:
+                fail(f"the build's environment keeps an inherited {name}: {env.get(name)}")
+    old_names_checks()
+    from latex_workbench import standby
     if "check.py" not in standby.command_line(os.getpid()) and "checks" not in standby.command_line(os.getpid()):
         fail(f"a process's command line (standby.command_line): {standby.command_line(os.getpid())!r}")
-    probe = "import sys; sys.path.insert(0, '.'); from latexlive import config; print(config.TEXLIVE_IMAGE, config.IMAGE_MISSING)"
-    env = {k: v for k, v in os.environ.items() if not k.startswith("LATEX_LIVE_")}
+    probe = "import sys; sys.path.insert(0, '.'); from latex_workbench import config; print(config.TEXLIVE_IMAGE, config.IMAGE_MISSING)"
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("LATEX_WORKBENCH_", "LATEX_LIVE_"))}
     images = [subprocess.run([sys.executable, "-c", probe], env={**env, **extra}, cwd=config.HERE, capture_output=True,
-                             text=True).stdout.split(" ", 1) for extra in ({}, {"LATEX_LIVE_IMAGE": " localhost/small:1 "})]
+                             text=True).stdout.split(" ", 1) for extra in ({}, {"LATEX_WORKBENCH_IMAGE": " localhost/small:1 "})]
     if [image for image, _ in images] != ["docker.io/minidocks/texlive:2024-full", "localhost/small:1"] \
             or any(f"podman pull {image}" not in missing for image, missing in images):
-        fail(f"LATEX_LIVE_IMAGE (unset, set) gives the images {images}")
+        fail(f"LATEX_WORKBENCH_IMAGE (unset, set) gives the images {images}")
     labels = []
     for image in (config.DEFAULT_IMAGE, "localhost/small:1"):
         with patched(config, TEXLIVE_IMAGE=image):
@@ -713,7 +782,7 @@ def settings_checks():
     if labels != ["TeX Live 2024", "the image localhost/small:1"]:
         fail(f"the startup line names the default image and another one {labels}")
     ok("an on/off setting is 1 or 0 (unset: its default; else its default, with a warning), and the build's environment"
-       " drops an inherited LATEX_LIVE_EXEC; a process's command line read one way; LATEX_LIVE_IMAGE chooses the TeX image,"
+       " drops an inherited LATEX_WORKBENCH_EXEC; a process's command line read one way; LATEX_WORKBENCH_IMAGE chooses the TeX image,"
        " which the startup line names")
 
 
@@ -723,7 +792,7 @@ def handler_routes():
     import ast
     import inspect
     import textwrap
-    from latexlive import handler, roles
+    from latex_workbench import handler, roles
     routes = {("POST", path) for path in handler.POSTS}
     for node in ast.walk(ast.parse(textwrap.dedent(inspect.getsource(handler.Handler.get)))):
         if isinstance(node, ast.Compare) and isinstance(node.left, ast.Name) and node.left.id == "path":
@@ -767,7 +836,7 @@ def guard_checks():
     action in handler.POSTS) has a role case in checks/shared_access.py (or in the module its ROLE_CASES_ELSEWHERE
     names), and CAPS (helpers) is every capability that GET me reports."""
     import ast
-    from latexlive import handler
+    from latex_workbench import handler
     from .helpers import CAPS
     routes = handler_routes()
     if len([r for r in routes if r[0] == "GET"]) < 20 or len(routes) < 40:
@@ -781,7 +850,7 @@ def guard_checks():
     if role_cases_missing(planted, text, {}) != sorted(planted):
         fail("the role-case guard doesn't notice a route without a role case (or takes a GET's case for a POST's, or a"
              " POST's for a GET's)")
-    with tempfile.TemporaryDirectory(prefix="latex-live-caps-") as root:
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-caps-") as root:
         owner = {"id": "owner", "name": "", "macro": "", "role": "owner", "via": "token"}
         can = handler.me(fake_server(root, git_name="Owner"), owner)["can"]
     if set(can) != set(CAPS) or len(CAPS) != len(set(CAPS)):
@@ -794,8 +863,8 @@ def guard_checks():
 def open_request_checks():
     """POST /open's body (navigation.open_source): a file and a line (a number or ASCII digits), maybe a column; anything
     else is 400 before anything opens, and a file outside the paper 404."""
-    from latexlive import navigation
-    with tempfile.TemporaryDirectory(prefix="latex-live-open-") as root:
+    from latex_workbench import navigation
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-open-") as root:
         put(os.path.join(root, "main.tex"), "x\n")
         for req in ({}, {"file": "main.tex"}, {"file": ["main.tex"], "line": 1}, {"file": "main.tex", "line": True},
                     {"file": "main.tex", "line": "\u00b2"}, {"file": "main.tex", "line": 1.5}, {"file": "main.tex", "line": 1, "column": "x"},
@@ -808,12 +877,12 @@ def open_request_checks():
 
 
 def standby_snapshot_checks():
-    """The warm standby notices a name that appears in a folder the paper links to (latexlive/standby.snapshot and
+    """The warm standby notices a name that appears in a folder the paper links to (latex_workbench/standby.snapshot and
     new_name, which look at the working directory: run in a process of their own), as TeX would find it
-    (\\IfFileExists of a file that was missing), ignores latex-live's own sibling artifacts in build/ (by their exact
+    (\\IfFileExists of a file that was missing), ignores latex-workbench's own sibling artifacts in build/ (by their exact
     names) while still noticing other files there, one named like them too, and retires an idle standby past IDLE_AGE
     instead of replacing it forever."""
-    tmp = tempfile.mkdtemp(prefix="latex-live-check-")
+    tmp = tempfile.mkdtemp(prefix="latex-workbench-check-")
     try:
         os.makedirs(os.path.join(tmp, "paper", "build"))
         os.makedirs(os.path.join(tmp, "assets"))
@@ -821,7 +890,7 @@ def standby_snapshot_checks():
         os.symlink(".", os.path.join(tmp, "paper", "loop"))
         script = ("import os, sys, time\n"
                   f"sys.path.insert(0, {HERE!r})\n"
-                  "from latexlive import standby\n"
+                  "from latex_workbench import standby\n"
                   "snap = standby.snapshot('build', 'main-live')\n"
                   "before = None if snap is None else standby.new_name(snap, 'build', 'main-live', 'build')\n"
                   "time.sleep(0.01)\n"
@@ -853,7 +922,7 @@ def standby_snapshot_checks():
         if r.stdout.split() != want:
             fail(f"standby snapshot mismatch: {r.stdout}{r.stderr}")
         # Idle ceiling: a standby past MAX_AGE is replaced while active, and retired once idle past IDLE_AGE.
-        from latexlive import standby
+        from latex_workbench import standby
         cwd = os.getcwd()
         os.chdir(os.path.join(tmp, "paper"))
         try:
@@ -875,7 +944,7 @@ def standby_snapshot_checks():
             os.chdir(cwd)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    ok("the warm standby notices files added in linked folders and build/ (ignoring latex-live's own sibling artifacts,"
+    ok("the warm standby notices files added in linked folders and build/ (ignoring latex-workbench's own sibling artifacts,"
        " by their exact names), and retires idle standbys past IDLE_AGE")
 
 
@@ -885,8 +954,8 @@ def source_swap_checks():
     outside the paper, or to /dev/zero), a read or a save follows no link, writes nothing outside the paper and leaves
     no temporary file, and the editor answers 404 for the read and 409 for the save; a file that is just as it was
     reads and saves as before, keeping its mode."""
-    from latexlive import editor, sources
-    tmp = tempfile.mkdtemp(prefix="latex-live-check-")
+    from latex_workbench import editor, sources
+    tmp = tempfile.mkdtemp(prefix="latex-workbench-check-")
     try:
         root, outside = os.path.join(tmp, "paper"), os.path.join(tmp, "outside")
         put(os.path.join(root, "main.tex"), "\\documentclass{article}\\begin{document}\\input{sub/ch}\\end{document}\n")
@@ -941,13 +1010,13 @@ def forward_cache_checks():
     """Forward search (navigation.forward_request) makes a lookup once per build, but one that found nothing (it may
     have failed for now: a busy slot, the TeX Live image missing) is made again a few seconds later rather than kept
     for the build; requests for it meanwhile share it."""
-    from latexlive import navigation
+    from latex_workbench import navigation
     calls, answers = [], [None, None]
 
     def target(*args):
         calls.append(args)
         return answers.pop(0) if answers else ("main.pdf", {"page": 1, "x": 0, "y": 0, "w": 1, "h": 1})
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp, patched(navigation, forward_target=target,
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp, patched(navigation, forward_target=target,
                                                                                   synctex_unavailable=lambda: None):
         root = os.path.join(tmp, "paper")
         put(os.path.join(root, "main.tex"), "text\n")
@@ -977,7 +1046,7 @@ def link_checks():
     node = shutil.which("node")
     if not node:
         return print("skip: no node, so the check of the viewer's modules' link is not checked itself", flush=True)
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as root:
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as root:
         for name, text in {"lib/a.js": "export const a = 1;\n", "lib/deep/b.js": "export const b = 2;\n",
                            "good.js": 'import { a } from "lib-a";\nimport { b } from "lib/deep/b.js";\nexport const c = a + b;\n',
                            "missing.js": 'import { c } from "./good.js";\nimport { d } from "./lib/a.js";\n',
@@ -1003,7 +1072,7 @@ def link_checks():
 def forward_script_checks():
     """forward.py (the editor's "show line in PDF") says why when SyncTeX can't run (no synctex, and no podman to run
     it in), rather than that the line is in no build."""
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as root:
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as root:
         put(os.path.join(root, "main.tex"), "text\n")
         put_bytes(os.path.join(root, "build", "main-live.synctex.gz"), gzip.compress(b""))  # (a build to find the paper by)
         r = subprocess.run([sys.executable, os.path.join(HERE, "forward.py"), "main.tex", "1"], cwd=root, capture_output=True,
@@ -1028,8 +1097,8 @@ def word_column_checks():
     """Inverse search finds the double-clicked word in its source line (navigation.word_column): by its neighbours, by
     its place among the line's same words when the PDF's line holds as many, through accents and markup, and not in a
     citation's key or a comment; a column in UTF-16 units (after a character outside the BMP)."""
-    from latexlive import navigation
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp:
+    from latex_workbench import navigation
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp:
         put(os.path.join(tmp, "main.tex"), "\n".join(WORD_LINES) + "\n")
         got = [navigation.word_column(os.path.join(tmp, "main.tex"), line, navigation.clicked_word({k: [v] for k, v in q.items()}))
                for (line, q), _ in WORD_CASES]
@@ -1045,8 +1114,8 @@ def shown_synctex_checks():
     regular file (a FIFO doesn't hold it up) and never through a link planted in build/shown/."""
     sys.path.insert(0, HERE)
     import latex_report
-    from latexlive import files
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp, patched(latex_report, BUILD=os.path.join(tmp, "build")):
+    from latex_workbench import files
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp, patched(latex_report, BUILD=os.path.join(tmp, "build")):
         build = latex_report.BUILD
         own, kept, outside = (os.path.join(build, "main-live.synctex.gz"), os.path.join(build, "shown", "main-live.synctex.gz"),
                               os.path.join(tmp, "outside"))
@@ -1116,8 +1185,8 @@ def graphics_synctex_checks():
     scaled graphic's boxes at the size TeX laid them out (synctex view grows them to the original's size); inverse search
     on a clipped graphic, where synctex edit answers line 0, finds the line of the boxes around the point; and an entry
     of the bibliography (a line of the .bbl) goes to its .bib entry."""
-    from latexlive import synctex
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp:
+    from latex_workbench import synctex
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp:
         synctex_gz = os.path.join(tmp, "main-live.synctex.gz")
         with gzip.open(synctex_gz, "wt") as f:
             f.write(GRAPHICS_SYNCTEX)
@@ -1167,10 +1236,10 @@ def turned_page_checks():
     nothing rotated; SyncTeX's records in a block go where they are drawn, an overfull line's too, and back (inverse
     search), while the records outside it stay; the boxes and points of each line follow; without poppler, nothing
     changes; and where those pages are shown turned."""
-    from latexlive import synctex
+    from latex_workbench import synctex
     info = "".join(f"Page    {n} size: 612 x 792 pts (letter)\nPage    {n} rot:  {r}\n" for n, r in ((1, 0), (2, 90), (3, 270), (4, 90)))
     pdfinfo = lambda argv, timeout=60: info if argv[0] == "pdfinfo" and argv[-1].endswith("main-live.pdf") else ""  # (the stand-in)
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp, patched(synctex, pdf_tool=pdfinfo):
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp, patched(synctex, pdf_tool=pdfinfo):
         synctex_gz = os.path.join(tmp, "main-live.synctex.gz")
         with gzip.open(synctex_gz, "wt") as f:
             f.write(turned_synctex())
@@ -1213,7 +1282,7 @@ def diff_retry_checks():
     is published (saying so when it has the plainer marks); a pass that timed out is not tried again; and files that
     \\input each other in a loop, on either side, stop it before latexdiff runs (input_loop, which follows \\input,
     \\include and \\import as latexdiff does, and skips comments)."""
-    from latexlive import baselines
+    from latex_workbench import baselines
     calls, outcome, TIMEOUT = [], {}, 99  # (outcome: a pass's errors with each marks, -1 for no PDF, or TIMEOUT)
 
     def run_tool(argv, cwd, **kwargs):  # (latexdiff writes a document; pdflatex makes a PDF of it, or not)
@@ -1228,7 +1297,7 @@ def diff_retry_checks():
             put(os.path.join(root, "build", "diff", "main-diff.pdf"), f"%PDF-1.5 {marks}\n")
         return (None if what == TIMEOUT else 0), ""
     stand_ins = {"run_tool": run_tool, "image_pulled": lambda: True, "container_argv": lambda root: []}
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp, patched(baselines, **stand_ins):
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp, patched(baselines, **stand_ins):
         root = os.path.join(tmp, "paper")
         put(os.path.join(root, "main.tex"), "\\documentclass{article}\\begin{document}\\input{a}\\end{document}\n")
         put(os.path.join(root, "a.tex"), "% \\input{main}\nText.\n")
@@ -1273,9 +1342,9 @@ def venue_checks():
     out), by a package or the class, named in full and not in a comment; --page-limit over its limit; each venue's
     style matches its own entry alone, and no style that venues with other limits share matches one; and each kind of
     statement that a venue leaves out has its heading in the viewer (pages.js STATEMENTS)."""
-    from latexlive import document
+    from latex_workbench import document
     found = []
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp:
         for i, (preamble, limit) in enumerate((
                 ("\\documentclass{article}\\usepackage{iclr2027_conference,times}", None),
                 ("\\documentclass[11pt]{article}\n\\usepackage[review]{acl}", None),
@@ -1319,7 +1388,7 @@ def arxiv_strip_checks():
     \\iffalse blocks and comment environments that take whole lines, and the notes' text; not what TeX reads verbatim,
     an escaped %, a % in \\url's argument, inline blocks, or a comment environment the sources define. And how it
     compares PDFs (arxiv.pdf_difference: dates and IDs aside), and that the arXiv check reads the package made."""
-    from latexlive import arxiv
+    from latex_workbench import arxiv
     source = ("\\documentclass{article}\r\n% a whole-line comment\r\n\\usepackage{url}% loads url\r\n"
               "50\\% and a break\\\\% then a comment\n\\url{http://x.org/a%20b} and \\verb|50%| stay % but this goes\n"
               "\\foo{%\n  bar}\n%\n\\begin{verbatim}\n% kept \\eb{kept}\n\\end{verbatim}\n\\iffalse\nhidden \\iftrue\\fi\n  \\fi\n"
@@ -1347,7 +1416,7 @@ def arxiv_strip_checks():
     todo_out, todo_counts = arxiv.strip_source(todo_src, {"ab": "AB"}, todonotes=True)
     if todo_out != todo_want or todo_counts != {"notes": 5}:
         fail(f"todonotes stripping in arXiv package: {todo_out!r}, {dict(todo_counts)}")
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp:
         pdf = b"%%PDF-1.5\n1 0 obj << /CreationDate (D:%s) >> endobj\ntrailer << /ID [<%s> <%s>] >>\n"
         put_bytes(os.path.join(tmp, "a.pdf"), pdf % (b"20261107120000Z", b"ab" * 16, b"cd" * 16))
         put_bytes(os.path.join(tmp, "b.pdf"), pdf % (b"20250101000000Z", b"12" * 16, b"34" * 16))
@@ -1374,7 +1443,7 @@ def completion_checks():
     """What the source pane completes (editor.label_lines, bib_completions): labels outside comments with their lines
     and the line around them, and a .bib file's keys with their titles, braced or quoted, and lines, without @string
     and the like; 15,000 entries in well under a second."""
-    from latexlive import editor, latex
+    from latex_workbench import editor, latex
     labels, around = editor.label_lines("a\n% \\label{gone}\n\\label{one} % \\label{two}\n\\caption{A plot.}\n\\label{three}\n", True)
     keys = editor.bib_completions(latex.bib_entries('@string{x="y"}\n@misc{a, title = "Quoted {T}itle", year=1}\n@book{ b ,\n'
                                                     ' author={Z}}\n@article(c, title={A {Nested} Title},\n)\n'))
@@ -1386,7 +1455,7 @@ def completion_checks():
     began = time.monotonic()
     if len(editor.bib_completions(latex.bib_entries(big))) != 15000 or time.monotonic() - began > 1:
         fail(f"a .bib file of 15,000 entries took {time.monotonic() - began:.1f} s to read for completion")
-    with tempfile.TemporaryDirectory(prefix="latex-live-bib-check-") as root:  # (the same reading, for SyncTeX and the checks)
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-bib-check-") as root:  # (the same reading, for SyncTeX and the checks)
         put(os.path.join(root, "refs", "refs.bib"), "@string{s = {x}}\n@misc{\n  first,\n title={One}}\n@book{second, title={Two}}\n")
         put(os.path.join(root, "b.bib"), "@misc{other, title={Other}}\n")
         if latex.find_bib_entry(root, "second") != (os.path.join("refs", "refs.bib"), 5) or latex.find_bib_entry(root, "first") != (
@@ -1407,8 +1476,8 @@ def assets_checks():
     """The paper's figures, which the source pane completes in \\includegraphics (sources.project_assets): images and
     PDFs in the paper's folders, not in the paper root (a PDF there), build/, dot folders, or through a link out of the
     paper; at most ASSETS_LIMIT, the walk stopping there; a list a few seconds old does until invalidate_assets."""
-    from latexlive import sources
-    with tempfile.TemporaryDirectory(prefix="latex-live-assets-") as root, tempfile.TemporaryDirectory() as elsewhere:
+    from latex_workbench import sources
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-assets-") as root, tempfile.TemporaryDirectory() as elsewhere:
         for rel in ("figures/plot.pdf", "figures/sub/photo.PNG", "logo.png", "main.pdf", "build/figures/x.png",
                     ".hidden/y.png", "figures/.z.png", "figures/notes.txt", "a/b/c/d/deep.png", "a/b/c/d/e/deeper.png"):
             put_bytes(os.path.join(root, rel), b"x")
@@ -1446,8 +1515,8 @@ def search_checks():
     """Search in the sources (editor.search_request): the first match of each line (shown from a little before it on
     a long line), case-insensitive unless asked, as a regular expression only outside shared mode (with $ at the line's
     end, before a \\r), at most SEARCH_LIMIT matches; places in UTF-16 units, as the editor counts."""
-    from latexlive import config, editor
-    with tempfile.TemporaryDirectory(prefix="latex-live-search-") as root:
+    from latex_workbench import config, editor
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-search-") as root:
         put(os.path.join(root, "main.tex"), "\\documentclass{article}\r\n\\begin{document}\r\nAlpha beta. alpha\r\n\\input{sec}\r\n\\end{document}\r\n")
         put(os.path.join(root, "sec.tex"), "axb and a.b\n\U0001d6fc astral\n" + "word " * 80 + "needle\n" + "line\n" * 300)
         server = fake_server(root)
@@ -1522,8 +1591,8 @@ def logs_checks():
     warnings and boxes in the file TeX's log opened last (none in a package), a package's wrapped warning as one; the
     paper's folder as ./ in the raw log, also once links are resolved; the build's own errors after the log's; only
     the log's end is read, and a log parsed once until it changes."""
-    from latexlive import config, logs
-    with tempfile.TemporaryDirectory(prefix="latex-live-logs-") as tmp:
+    from latex_workbench import config, logs
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-logs-") as tmp:
         real = os.path.join(tmp, "real")
         root = os.path.join(tmp, "paper")  # (a link to real: the log may name either)
         for name in ("main.tex", "sec/intro.tex", "sec/related work.tex", ".hidden.tex", "build/main-live.aux", "main.tex.bak"):
@@ -1597,8 +1666,8 @@ def presence_checks():
     most PRESENCE_TABS pages listed and the list at most PRESENCE_LIMIT, without crowding out pages already there; the
     list names users and pages by opaque keys (no ids or roles), says which are the asker's, and reading it changes
     nothing."""
-    from latexlive import status
-    with tempfile.TemporaryDirectory(prefix="latex-live-presence-") as root:
+    from latex_workbench import status
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-presence-") as root:
         put(os.path.join(root, "main.tex"), "\\documentclass{article}\\begin{document}\\input{sec}\\end{document}\n")
         put(os.path.join(root, "sec.tex"), "x\n")
         put(os.path.join(root, "notes.txt"), "x\n")
@@ -1670,10 +1739,10 @@ def connection_cap_checks():
     socket.getfqdn), which can take a minute on macOS."""
     import http.server
     import socket
-    from latexlive import hub, web
+    from latex_workbench import hub, web
     if not (issubclass(hub.HubServer, web.DualStackServer) and issubclass(web.LoopbackServer, web.DualStackServer)
             and web.DualStackServer.CONNECTIONS == 64):
-        fail("not every server of latex-live keeps to the connection cap")
+        fail("not every server of latex-workbench keeps to the connection cap")
     if web.DualStackServer.request_queue_size < web.DualStackServer.CONNECTIONS:  # (where a full queue resets: a burst)
         fail(f"a server queues {web.DualStackServer.request_queue_size} connections to be taken, fewer than it takes at once")
 
@@ -1759,7 +1828,7 @@ def header_deadline_checks():
     answer; a request sent at once is answered, and a body may take longer than the deadline (only the socket's own
     timeout bounds it)."""
     import socket
-    from latexlive import web
+    from latex_workbench import web
     if web.BaseHandler.HEADER_DEADLINE != 10:
         fail(f"BaseHandler.HEADER_DEADLINE is {web.BaseHandler.HEADER_DEADLINE}, not 10 s")
 
@@ -1816,8 +1885,8 @@ def missing_source_checks():
     """A source that the last build read and that is gone since (renamed or removed in the Files tab) is left out of
     the files the requests read (files.project_tex_files), so the checks (with an anonymous author block, which reads
     each one for names), the margin notes and the arXiv check answer rather than fail until the next build."""
-    from latexlive import checks, config, files, notes
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp, patched(config, SHARED=False):
+    from latex_workbench import checks, config, files, notes
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp, patched(config, SHARED=False):
         root = os.path.join(tmp, "paper")
         put(os.path.join(root, "main.tex"), "\\newcommand{\\eb}[1]{\\todotxt{#1}}\n\\begin{document}\nSome words. \\eb{a note}\n"
                                            "\\input{gone}\n\\end{document}\n")
@@ -1845,7 +1914,7 @@ def note_display_checks():
     match stays the source as written; and each note macro's color (notes.note_authors), the one its definition sets,
     as CSS (notes.css_color): xcolor's models, base, dvips and svg names, mixes, todonotes options, redefinitions and
     the paper's own names, else none; plus brace_group/enclosing_group backslash parity, \\\\% comments and nested \\iffalse."""
-    from latexlive import config, latex, note_writer, notes
+    from latex_workbench import config, latex, note_writer, notes
     # brace_group / enclosing_group with \\} and trailing \, and \\% comment stripping
     if latex.brace_group(r"\ab{first line\\} rest", 3) != (r"first line\\", 17) \
             or latex.brace_group(r"{a}\\", 0) != ("a", 3) \
@@ -1858,7 +1927,7 @@ def note_display_checks():
         fail(f"strip_comments missed \\\\%: {stripped!r}")
     if len(latex.blank_comments(r"a \\% bc")) != len(r"a \\% bc") or "%" in latex.blank_comments(r"a \\% bc"):
         fail("blank_comments mishandles \\\\%")
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp:
         src = os.path.join(tmp, "p.tex")
         put(src, "\\eb{hello}\n")
         for bad in (r"foo\\%bar", "line1\r\n\r\nline2"):
@@ -1866,10 +1935,10 @@ def note_display_checks():
                                               {"tex": "hello", "latex": bad}, {"eb": "EB"})
             if code != 400:
                 fail(f"change_note accepted {bad!r} (status {code})")
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp:
         long = " ".join(["word"] * 150)
         put(os.path.join(tmp, "main.tex"), "\\newcommand{\\todotxt}[1]{#1}\\definecolor{mine}{RGB}{10,200,30}\n"
-            "%% latex-live: notes \\gt\n"
+            "%% latex-workbench: notes \\gt\n"
             "\\newcommand{\\ad}[1]{\\todotxt{\\textcolor{Emerald}{[\\textbf{AD:} #1]}}}\n"
             "\\newcommand{\\be}[1]{\\todotxt{{\\color{mine!50}[\\textbf{BE:} #1]}}}\n\\newcommand{\\cy}[1]{\\todotxt{[\\textbf{CY:} #1]}}\n"
             "\\definecolor{blue}{RGB}{0,0,0}\\definecolor{blue}{RGB}{20,150,30}\\providecolor{red}{RGB}{0,0,0}\n"
@@ -1923,7 +1992,7 @@ def tex_text_checks():
     """The plain text of a note or a caption (latex.tex_to_text) keeps the spaces after a control symbol (\\% and \\&:
     TeX skips those after a control word only), and drops a color's name (\\textcolor{red}{...}); the arXiv check says
     a small package's size in KB, not as 0.0 MB (arxiv.size_text)."""
-    from latexlive import arxiv, latex
+    from latex_workbench import arxiv, latex
     for tex, want in (("50\\% \\& under\\_score", "50% & under_score"), ("\\textcolor{red}{[EB: Caption note.]}", "[EB: Caption note.]"),
                       ("\\textcolor [rgb]{1,0,0} {x} and \\color{blue}y", " x and y"), ("Fig.\\ 3 and \\LaTeX{} too", "Fig. 3 and  too"),
                       ("\\emph{one} \\unknown two", "one two"),
@@ -1946,7 +2015,7 @@ def failed_answer_checks():
     preview they can't reach; one that fails after its answer began gets nothing more."""
     import email
     import socket
-    from latexlive import web
+    from latex_workbench import web
     for raw_hdr in ("Transfer-Encoding: chunked\r\n\r\n", "Transfer-Encoding: \r\nTransfer-Encoding: chunked\r\n\r\n"):
         chunked = email.message_from_string(raw_hdr)
         if web.content_length(chunked, 1000) != (None, 411):
@@ -1995,7 +2064,7 @@ def in_flight_checks():
     and /favicon.ico aside) and at most USER_SPAWNS of those that may start a process (SyncTeX, forward search, the
     commits and a commit's diff, a note): past that, refused; another user and the owner are not counted, nor anyone outside shared mode;
     a request that ends, also with an error, frees its place."""
-    from latexlive import config, handler
+    from latex_workbench import config, handler
     viewer = {"id": "vw", "role": "viewer"}
     with patched(config, SHARED=True):
         with contextlib.ExitStack() as held:
@@ -2045,8 +2114,8 @@ def note_limit_checks():
     the source (a backslash escaped is 16), and an edit's LaTeX as much; no note takes a file past sources.EDITABLE_SIZE,
     which the editor no longer opens (write_source refuses any such write); a file that isn't the paper's is named in
     the refusal as asked, never by where its link leads."""
-    from latexlive import config, note_writer, sources
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp, patched(config, SHARED=config.SHARED):
+    from latex_workbench import config, note_writer, sources
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp, patched(config, SHARED=config.SHARED):
         root = os.path.join(tmp, "paper")
         main = os.path.join(root, "main.tex")
         put(main, "\\newcommand{\\eb}[1]{\\todotxt{\\textbf{EB:} #1}}\n\\begin{document}\nSome words here. \\eb{first note}\n"

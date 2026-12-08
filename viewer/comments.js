@@ -6,17 +6,18 @@ import { me, notSetUp, ownerName, who, whoLabel } from "./role.js";
 import { container, shownVariant, viewer } from "./pdfview.js";
 import { wrote } from "./build.js";
 import { revealControl } from "./toolbar.js";
+import { store, stored } from "./storage.js";
 
 // Comments: select text in the PDF, then 💬 (or press C), and a note of the author picked in the
 // toolbar goes into the source right after the selected words (live.py /note); latexmk rebuilds
 // and the note appears. In the margin and the sidebar, notes get ✓ (resolve: commented out under a
 // "% RESOLVED <date> (<initials>): <reason>" line), others' notes ↩ (reply), your own ✎ (edit), and
 // the ones written from this tab ✕ (delete, as an undo; this tab remembers them by file, macro, and text).
-const written = new Set(JSON.parse(sessionStorage.getItem(`latex-live:${hubBase}written`) || "[]"));
+const written = new Set(JSON.parse(stored(`${hubBase}written`, sessionStorage) || "[]"));
 const writtenKey = (file, macro, tex) => JSON.stringify([file, macro, tex]);
 function markWritten(key, on) {
   on ? written.add(key) : written.delete(key);
-  sessionStorage.setItem(`latex-live:${hubBase}written`, JSON.stringify([...written]));
+  store(`${hubBase}written`, JSON.stringify([...written]), sessionStorage);
 }
 
 // The selection's end, for a new note: {page, x, y (PDF points from the page's top-left), text, rect}.

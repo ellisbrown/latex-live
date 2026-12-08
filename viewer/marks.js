@@ -3,11 +3,12 @@
 
 import { el } from "./page.js";
 import { doc, eventBus, pageFrame, viewer } from "./pdfview.js";
+import { stored } from "./storage.js";
 
 // Persistent marks over pages: {page: [{rect ([left, top, right, bottom] on the page as shown: pageFrame), cls, title}]}.
 // PDF.js empties a page's div when it re-renders it (zoom, reload), so they are redrawn on every "pagerendered".
 export const marks = { changes: new Map(), unresolved: new Map(), cut: new Map() };
-export let cutOn = !!localStorage.getItem("latex-live:cut"); // (the cut marks show: ✂ in the toolbar)
+export let cutOn = !!stored("cut"); // (the cut marks show: ✂ in the toolbar)
 export function setCutOn(on) { cutOn = on; }
 function drawMarks(pageNumber) {
   const pageView = viewer.getPageView(pageNumber - 1);

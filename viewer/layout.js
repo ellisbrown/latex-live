@@ -5,23 +5,24 @@
 
 import { $, docFile, editorShown, HOLD, hubBase, isDiff, isPopout, setStatus } from "./page.js";
 import { container, refit, viewer } from "./pdfview.js";
+import { store, stored } from "./storage.js";
 
 // Toggles remembered across sessions: the sidebar, say. A pop-out window leaves the main window's settings alone.
 function setToggle(name, on) {
   document.body.classList.toggle(name, on);
-  if (!isPopout) localStorage.setItem(`latex-live:${name}`, on ? "1" : "");
+  if (!isPopout) store(name, on ? "1" : "");
 }
 
 // The sidebar's tab (a comparison has no notes, checks or figures: sidebar.js shows the outline then).
-export let tab = localStorage.getItem("latex-live:tab") || "outline";
+export let tab = stored("tab") || "outline";
 export function setTab(name) {
   tab = name;
-  if (!isPopout && !isDiff) localStorage.setItem("latex-live:tab", name); // (nor does a comparison, which has fewer tabs)
+  if (!isPopout && !isDiff) store("tab", name); // (nor does a comparison, which has fewer tabs)
 }
 export const sideOpen = (name) => !$("side").hidden && tab === name;
 
 // The sidebar's width: as dragged last, between its least and most, and leaving the rest of the window some room.
-let sideWidth = +localStorage.getItem("latex-live:sideWidth") || 276;
+let sideWidth = +stored("sideWidth") || 276;
 const SIDE_MIN = 210, SIDE_MAX = 440;
 function fitSide() {
   const most = Math.max(SIDE_MIN, Math.min(SIDE_MAX, innerWidth - 420));
@@ -44,13 +45,13 @@ export function setSide(on) {
 // hides the PDF, which stays laid out (viewer.css), so that its place survives the rebuilds meanwhile. A browser from
 // before the layouts remembered only whether the pane was open.
 const LAYOUTS = ["pdf", "split", "source"];
-export let layoutMode = isPopout ? "pdf" : localStorage.getItem("latex-live:layout") || (localStorage.getItem("latex-live:editor") ? "split" : "pdf");
+export let layoutMode = isPopout ? "pdf" : stored("layout") || (stored("editor") ? "split" : "pdf");
 if (!LAYOUTS.includes(layoutMode)) layoutMode = "pdf";
 export function setLayoutMode(mode, remember = true) {
   if (!LAYOUTS.includes(mode)) mode = "pdf";
   const besidePdf = mode === "split" && layoutMode !== "split"; // (the pane comes beside the PDF: make room for it)
   layoutMode = mode;
-  if (remember && !isPopout) localStorage.setItem("latex-live:layout", mode);
+  if (remember && !isPopout) store("layout", mode);
   for (const m of ["pdf", "split", "source"]) document.body.classList.toggle(`layout-${m}`, m === mode);
   for (const b of $("layoutSwitch").querySelectorAll("button")) b.classList.toggle("on", b.dataset.mode === mode);
   fitEditor(besidePdf);
@@ -63,7 +64,7 @@ export function setLayoutMode(mode, remember = true) {
 // then shows at half its size or more. Where opening the pane leaves it less than its least width even without the
 // gutters (which fold where there is no room for them: fitGutters), the sidebar makes way, and the status line says so.
 // Alone (Source), the pane takes the whole width.
-let editorWidth = +localStorage.getItem("latex-live:editorWidth") || 0;
+let editorWidth = +stored("editorWidth") || 0;
 const PDF_ROOM = 420, EDITOR_MIN = 300, FRAME = 18; // (FRAME: the workspace's padding and the source pane's grip)
 function fitEditor(opening = false) {
   if (layoutMode === "source") return editorWidth;
@@ -111,7 +112,7 @@ grip($("sideGrip"), () => (dragFrom = $("side").offsetWidth), (dx) => {
   fitGutters();
 }, () => {
   sideWidth = fitSide();
-  if (!isPopout) localStorage.setItem("latex-live:sideWidth", sideWidth);
+  if (!isPopout) store("sideWidth", sideWidth);
   if (editorShown()) fitEditor();
   fitGutters();
 });
@@ -121,7 +122,7 @@ grip($("editorGrip"), () => (dragFrom = $("editorPane").offsetWidth), (dx) => {
   fitGutters();
 }, () => {
   editorWidth = fitEditor();
-  localStorage.setItem("latex-live:editorWidth", editorWidth);
+  store("editorWidth", editorWidth);
   fitGutters();
 });
 window.addEventListener("resize", () => {
@@ -179,6 +180,7 @@ function fitGutters() {
 // channel of their own: a pop-out follows the main window's source, and the main window opens the source lines
 // double-clicked in a pop-out (links.js). A window answers a message that asks for something (askWindows) once it
 // takes it on; whoever asked then knows that some window did.
+// (named as before 0.5.0, so that a window opened after an update still talks with one opened before)
 const channel = !isDiff && typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(`latex-live:${hubBase}${docFile}`) : null;
 const handlers = new Map(), asked = new Map();
 const windowId = Math.random().toString(36).slice(2);

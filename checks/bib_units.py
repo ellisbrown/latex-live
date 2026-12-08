@@ -1,6 +1,6 @@
-"""The unit checks of the Refs panel's bibliography (latexlive.bib), without an instance and never online: the index
+"""The unit checks of the Refs panel's bibliography (latex_workbench.bib), without an instance and never online: the index
 and its citation counts, adding entries, reading what arXiv and Crossref answer (from stand-ins), and the lookups'
-requests: off without LATEX_LIVE_LOOKUPS, their redirects, rate and concurrency."""
+requests: off without LATEX_WORKBENCH_LOOKUPS, their redirects, rate and concurrency."""
 
 import contextlib
 import email.message
@@ -34,7 +34,7 @@ REFS = ("@string{conf = {Conf}}\n@article{alpha,\n  title = {{Alpha} Paper},\n  
 
 @contextlib.contextmanager
 def paper():
-    with tempfile.TemporaryDirectory(prefix="latex-live-bib-") as root:
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-bib-") as root:
         put(os.path.join(root, "main.tex"), MAIN)
         put(os.path.join(root, "sec.tex"), "\\nocite{beta}\n\\citet{alpha}\nA line break\\\\% then \\cite{gamma} in a comment\n")
         put(os.path.join(root, "refs.bib"), REFS)
@@ -46,7 +46,7 @@ def index_checks():
     """GET /bib/index (bib.bib_index): every entry of the paper's .bib files (not @string), its fields, how
     often the .tex files cite it outside comments and where (\\citep[...]{a, b}, \\nocite, \\citet), each file read
     again once it changed; and whether this preview looks references up online."""
-    from latexlive import bib, config
+    from latex_workbench import bib, config
     with paper() as (root, server):
         found = bib.bib_index(server)
         got = {e["key"]: (e["citeCount"], [(c["file"], c["line"]) for c in e["citedIn"]], e["file"], e["line"])
@@ -76,7 +76,7 @@ def add_checks():
     it is remembered, a \\r\\n file keeps its line ends); refused, writing nothing: no entry, braces that don't pair up,
     a key twice in what was sent (not only the first entry's), a key already in the file or in another .bib file
     (ignoring case), a file that is not one of the paper's .bib files, and a file that would grow past 4 MB."""
-    from latexlive import bib, sources
+    from latex_workbench import bib, sources
     with paper() as (root, server):
         refs = os.path.join(root, "refs.bib")
         code, answer = bib.add_request(server, {"bibtex": "@misc{eps, title={Eps}}\n\n@misc{zeta, title={Zeta}}"}, OWNER)
@@ -138,7 +138,7 @@ def metadata_checks():
     plain text on one line: braces that would end a field, backslashes, Crossref's markup and entities, and newlines
     gone, TeX's special characters escaped; a DOI that is not one is left out; the key is letters and digits; an Atom
     feed with a DOCTYPE is refused. Pasted BibTeX reads without asking anyone (lookup_request)."""
-    from latexlive import bib
+    from latex_workbench import bib
     answers = []
     stand_in = lambda url, accept="application/json", background=False: answers.append(url) or (
         ATOM.encode() if "arxiv" in url else json.dumps(CROSSREF).encode())
@@ -180,13 +180,13 @@ def metadata_checks():
 
 
 def lookups_off_checks():
-    """Without LATEX_LIVE_LOOKUPS (config.LOOKUPS false, shared mode's default), an arXiv ID's or a DOI's lookup is
+    """Without LATEX_WORKBENCH_LOOKUPS (config.LOOKUPS false, shared mode's default), an arXiv ID's or a DOI's lookup is
     refused, saying why, and nothing is requested; POST /bib/verify still runs local checks (duplicate keys, duplicate
     titles, uncited entries) with lookupsOff=True and checked=0, and pasted BibTeX, the index and adding still work.
     The setting's default: on in a preview of one's own, off in shared mode."""
     import subprocess
     import sys
-    from latexlive import bib, config
+    from latex_workbench import bib, config
     asked = []
     opener = types.SimpleNamespace(open=lambda *a, **k: asked.append(a) or fail("a lookup went out with lookups off"))
     with patched(config, LOOKUPS=False), patched(bib, OPENER=opener), paper() as (root, server):
@@ -210,18 +210,18 @@ def lookups_off_checks():
             fail("with lookups off, the index, pasted BibTeX or adding stopped working")
     if asked:
         fail(f"requests went out with lookups off: {asked}")
-    probe = "import sys; sys.path.insert(0, '.'); from latexlive import config; print(config.LOOKUPS)"
-    env = {k: v for k, v in os.environ.items() if not k.startswith("LATEX_LIVE_")}
+    probe = "import sys; sys.path.insert(0, '.'); from latex_workbench import config; print(config.LOOKUPS)"
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("LATEX_WORKBENCH_", "LATEX_LIVE_"))}
     with tempfile.TemporaryDirectory() as tmp:
         users = os.path.join(tmp, "users.json")
         put(users, "{}")
         got = [subprocess.run([sys.executable, "-c", probe], env={**env, **extra}, capture_output=True, text=True,
                               cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).stdout.strip()
-               for extra in ({}, {"LATEX_LIVE_USERS": users}, {"LATEX_LIVE_USERS": users, "LATEX_LIVE_LOOKUPS": "1"},
-                             {"LATEX_LIVE_LOOKUPS": "0"}, {"LATEX_LIVE_LOOKUPS": "yes"})]
+               for extra in ({}, {"LATEX_WORKBENCH_USERS": users}, {"LATEX_WORKBENCH_USERS": users, "LATEX_WORKBENCH_LOOKUPS": "1"},
+                             {"LATEX_WORKBENCH_LOOKUPS": "0"}, {"LATEX_WORKBENCH_LOOKUPS": "yes"})]
     if got != ["True", "False", "True", "False", "False"]:
-        fail(f"LATEX_LIVE_LOOKUPS (unset, shared, shared with 1, 0, yes): {got}")
-    ok("without LATEX_LIVE_LOOKUPS (off by default in shared mode only), lookups by ID are refused, POST /bib/verify runs"
+        fail(f"LATEX_WORKBENCH_LOOKUPS (unset, shared, shared with 1, 0, yes): {got}")
+    ok("without LATEX_WORKBENCH_LOOKUPS (off by default in shared mode only), lookups by ID are refused, POST /bib/verify runs"
        " local checks only with nothing going out, and pasted BibTeX, the index and adding still work")
 
 
@@ -245,11 +245,11 @@ class StandIn(urllib.request.HTTPSHandler):
 
 def request_checks():
     """The lookups' requests (bib.fetch, through bib.OPENER with a stand-in for HTTPS): only https to the allowed hosts,
-    with latex-live's version in the User-Agent; a redirect followed to an allowed host, refused to another host or to
+    with latex-workbench's version in the User-Agent; a redirect followed to an allowed host, refused to another host or to
     http (bib.SafeRedirect, also on its own), at most 3 of them; an answer over NET_READ refused; a lookup that
     would wait more than NET_WAIT for its host's turn, or past NET_SLOTS at once, refused at once (LookupBusy), the
     background check waiting."""
-    from latexlive import bib, config
+    from latex_workbench import bib, config
     a, b = "https://api.crossref.org/works/a", "https://api.crossref.org/works/b"
     opener = urllib.request.build_opener(bib.SafeRedirect, StandIn)
     try:
@@ -263,7 +263,7 @@ def request_checks():
                                 for i in range(9)},
                              "https://api.crossref.org/works/big": (200, {}, b"x" * 2000)}
             StandIn.log = []
-            if bib.fetch(a) != b"found" or [url for url, _ in StandIn.log] != [a, b] or f"latex-live/{config.VERSION}" not in StandIn.log[0][1]:
+            if bib.fetch(a) != b"found" or [url for url, _ in StandIn.log] != [a, b] or f"latex-workbench/{config.VERSION}" not in StandIn.log[0][1]:
                 fail(f"a lookup redirected within Crossref: {StandIn.log}")
             for name in ("evil", "plain", "port", "hop0"):
                 StandIn.log = []
@@ -348,7 +348,7 @@ def verify_checks():
     """The check of the bibliography (bib.start_verify, run_verify, verify_status; Crossref from a stand-in for
     bib.fetch): keys twice (ignoring case), titles twice, entries never cited; for cited ones, Crossref's year for a
     DOI (or that it doesn't know the DOI), and a preprint's published version found by its title."""
-    from latexlive import bib, config
+    from latex_workbench import bib, config
 
     def crossref(url, accept="application/json", background=False):
         if not background:
@@ -383,8 +383,8 @@ def verify_checks():
         if found:
             fail(f"a short title on Crossref was taken for a longer one: {found}")
     # bib_consistency also follows \include chapter .aux files and reads biber's .blg.
-    from latexlive import lints
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as root:
+    from latex_workbench import lints
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as root:
         put(os.path.join(root, "refs.bib"),
             "@article{a1, title={A Very Distinct Duplicate Paper Title}, booktitle={CVPR}}\n"
             "@article{a2, title={A Very Distinct Duplicate Paper Title}, booktitle={Computer Vision and Pattern Recognition}}\n")

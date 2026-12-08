@@ -2,7 +2,7 @@
 // often the paper cites it (3×, 0×; a click goes to the first citation), a button that types \cite{key} at the source
 // pane's cursor and one that opens the entry; adding entries by arXiv ID, DOI or pasted BibTeX (/bib/lookup, /bib/add);
 // and checking the bibliography (/bib/verify). An ID's lookup and the check against Crossref go online, which a
-// preview does only with LATEX_LIVE_LOOKUPS (index.lookups); pasted BibTeX works either way. The source pane's card for
+// preview does only with LATEX_WORKBENCH_LOOKUPS (index.lookups); pasted BibTeX works either way. The source pane's card for
 // a citation key shows what the index says of its entry, with a button that shows the entry here (setBibliography).
 //
 // The panel's controls (the search, the add box) are made once: a build or an added entry redraws only the list and the

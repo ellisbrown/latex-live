@@ -9,14 +9,14 @@ for a citation key shows its bibliography entry and opens it in the Refs tab (ci
 asks for a baseline that waits with POST /baseline, but not of an older server (baseline_checks); and a declared note
 macro's note is written, listed, shown as a bubble and resolved (declared_note_checks). Optional: without the playwright
 package or a Chromium for it, it says so
-and checks nothing (pip install playwright, then playwright install chromium; or LATEX_LIVE_CHECK_CHROMIUM, a
-Chromium's path). Only the checks use Playwright: latex-live itself needs nothing beyond Python's standard library."""
+and checks nothing (pip install playwright, then playwright install chromium; or LATEX_WORKBENCH_CHECK_CHROMIUM, a
+Chromium's path). Only the checks use Playwright: latex-workbench itself needs nothing beyond Python's standard library."""
 
 import json
 import os
 import urllib.parse
 
-from .base import fail, ok
+from .base import check_setting, fail, ok
 
 
 def browser_checks(url, editor=True, answer=None, who="the viewer", cites=False):
@@ -32,10 +32,10 @@ def browser_checks(url, editor=True, answer=None, who="the viewer", cites=False)
     errors, compared = [], False
     with sync_playwright() as p:
         try:
-            browser = p.chromium.launch(executable_path=os.environ.get("LATEX_LIVE_CHECK_CHROMIUM") or None)
+            browser = p.chromium.launch(executable_path=check_setting("LATEX_WORKBENCH_CHECK_CHROMIUM") or None)
         except Error as e:
             return print(f"skip: no Chromium for playwright ({str(e).strip().splitlines()[0]}), so the viewer is not checked in a"
-                         " browser (playwright install chromium, or LATEX_LIVE_CHECK_CHROMIUM)", flush=True)
+                         " browser (playwright install chromium, or LATEX_WORKBENCH_CHECK_CHROMIUM)", flush=True)
         def open_page():
             page = browser.new_page(viewport={"width": 1400, "height": 900})
             if answer:
@@ -109,6 +109,7 @@ def browser_checks(url, editor=True, answer=None, who="the viewer", cites=False)
             page.wait_for_timeout(500)  # (for what the last click started)
             if not answer:  # (the owner's preview: the same code as a coauthor's)
                 cut_checks(open_page(), url, errors)
+                storage_checks(open_page, url, errors)
                 dblclick_checks(open_page, url, errors)
                 baseline_checks(open_page, url, errors)
         except Error as e:
@@ -125,8 +126,9 @@ def browser_checks(url, editor=True, answer=None, who="the viewer", cites=False)
        + ("; a citation key's card shows its entry (shortened authors, venue, year, citations, arXiv and DOI links), says"
           " when a key is not in the bibliography, and opens the entry in the Refs tab, from the card and from the palette,"
           " legible in both themes" if cites else "")
-       + ("; where to cut fails quietly when drawing a page is cancelled, and two looks at once mark each spot once"
-          if not answer else ""))
+       + ("; where to cut fails quietly when drawing a page is cancelled, and two looks at once mark each spot once; what"
+          " a browser remembered before 0.5.0 (latex-live:*) carries over once, and a preview from before then still shows"
+          " its version and \"restart to update\"" if not answer else ""))
 
 
 def declared_note_checks(url, shots=None):
@@ -140,7 +142,7 @@ def declared_note_checks(url, shots=None):
     errors = []
     with sync_playwright() as p:
         try:
-            browser = p.chromium.launch(executable_path=os.environ.get("LATEX_LIVE_CHECK_CHROMIUM") or None)
+            browser = p.chromium.launch(executable_path=check_setting("LATEX_WORKBENCH_CHECK_CHROMIUM") or None)
         except Error as e:
             return print(f"skip: no Chromium for playwright ({str(e).strip().splitlines()[0]}), so a declared note macro is not"
                          " checked in a browser", flush=True)
@@ -230,6 +232,70 @@ def cut_checks(page, url, errors):
     elif not got["spots"] or got["marked"] != got["spots"]:
         errors.append(f"where to cut, looked for twice at once: {got['marked']} marks for {got['spots']} spots")
     page.close()
+
+
+def storage_checks(open_page, url, errors):
+    """What a browser remembered for the viewer before 0.5.0 (latex-live:* keys): on its first load, the viewer copies
+    each key whose new name (latex-workbench:*) has nothing yet, keeps the old ones, and uses them (the theme, the welcome
+    guide's state); it reads a key's old name when the new one has nothing (an older viewer, still open, writes there),
+    but not once it removed the key. And against a preview from before 0.5.0 (whose /status says latexLive), it still
+    shows the version and "restart to update"."""
+    # (these pages don't list themselves as present: the owner has at most four pages listed, which the other checks take)
+    absent = lambda route: route.fulfill(status=200, content_type="application/json", body="{}")
+    page = open_page()
+    page.route("**/presence", absent)
+    seed = """if (!sessionStorage.getItem("check:seeded")) {
+      sessionStorage.setItem("check:seeded", "1");
+      localStorage.setItem("latex-live:theme", "dark"); localStorage.setItem("latex-live:welcome", "hidden");
+      localStorage.setItem("latex-live:tint", "paper"); localStorage.setItem("latex-workbench:tint", "sage");
+    }"""
+    look = "[document.documentElement.dataset.theme, document.documentElement.dataset.tint, " \
+           "...['latex-workbench:theme', 'latex-live:theme', 'latex-workbench:tint', 'latex-live:tint', 'latex-workbench:migrated']" \
+           ".map((k) => localStorage.getItem(k)), !document.getElementById('welcome') || document.getElementById('welcome').hidden]"
+    try:
+        page.add_init_script(seed)
+        page.goto(url)
+        page.wait_for_selector(".page canvas", timeout=30_000)
+        first = page.evaluate(look)
+        if first != ["dark", "sage", "dark", "dark", "sage", "paper", "1", True]:
+            errors.append(f"the viewer's first load with what a browser remembered before 0.5.0 (theme, tint, their keys"
+                          f" new and old, migrated, welcome hidden): {first}")
+        # What an older viewer, still open, writes under the old name only, is read (the new name first).
+        page.evaluate("localStorage.removeItem('latex-workbench:theme'); localStorage.setItem('latex-live:theme', 'dark')")
+        page.reload()
+        page.wait_for_selector(".page canvas", timeout=30_000)
+        again = page.evaluate(look)
+        if again[0] != "dark" or again[2] is not None:
+            errors.append(f"the viewer doesn't read a key under its name before 0.5.0 when the new one has nothing: {again}")
+        # A key the viewer removes (storage.js unstore) stays removed, though its old name keeps its value.
+        page.evaluate("import(new URL('viewer/storage.js', document.baseURI)).then((s) => s.unstore('theme'))")
+        page.reload()
+        page.wait_for_selector(".page canvas", timeout=30_000)
+        last = page.evaluate(look)
+        if last[0] != "light" or last[3] != "dark":
+            errors.append(f"a key the viewer removed came back from its name before 0.5.0 on the next load: {last}")
+    finally:
+        page.close()
+    page = open_page()
+    page.route("**/presence", absent)
+    try:
+        def older_status(route):
+            r = route.fetch()
+            body = json.loads(r.body())
+            running = body.pop("latexWorkbench", None)
+            if running is not None:
+                body["latexLive"] = {**running, "version": "0.4.51", "updated": True}
+            route.fulfill(response=r, body=json.dumps(body))
+        page.route("**/status/**", older_status)
+        page.goto(url)
+        page.wait_for_selector(".page canvas", timeout=30_000)
+        page.wait_for_function("document.getElementById('versionInfo').textContent === 'latex-workbench 0.4.51'", timeout=10_000)
+        if page.evaluate("document.getElementById('updated').hidden"):
+            errors.append("against a preview from before 0.5.0 (/status with latexLive), the viewer doesn't show \"restart to update\"")
+        page.unroute("**/status/**", older_status)
+        page.goto("about:blank")  # (stops the polling: no route handler is left waiting when the page closes)
+    finally:
+        page.close()
 
 
 def dblclick_checks(open_page, url, errors):
@@ -629,7 +695,7 @@ def landscape_browser_checks(url):
     errors = []
     with sync_playwright() as p:
         try:
-            browser = p.chromium.launch(executable_path=os.environ.get("LATEX_LIVE_CHECK_CHROMIUM") or None)
+            browser = p.chromium.launch(executable_path=check_setting("LATEX_WORKBENCH_CHECK_CHROMIUM") or None)
         except Error as e:
             return print(f"skip: no Chromium for playwright ({str(e).strip().splitlines()[0]}), so landscape thumbnails"
                          " and bubble contrast are not checked in a browser", flush=True)
@@ -707,7 +773,7 @@ def templates_browser_checks(url, docs, show):
     errors = []
     with sync_playwright() as p:
         try:
-            browser = p.chromium.launch(executable_path=os.environ.get("LATEX_LIVE_CHECK_CHROMIUM") or None)
+            browser = p.chromium.launch(executable_path=check_setting("LATEX_WORKBENCH_CHECK_CHROMIUM") or None)
         except Error as e:
             return print(f"skip: no Chromium for playwright ({str(e).strip().splitlines()[0]}), so the template papers' page"
                          " badges are not checked in a browser", flush=True)

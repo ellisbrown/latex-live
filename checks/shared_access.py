@@ -249,7 +249,7 @@ def role_checks(sh):
     for path in ("/codemirror/", "/codemirror/../live.py", "/codemirror/%2e%2e/live.py", "/codemirror/nope.js",
                  "/viewer/", "/viewer/../live.py", "/viewer/%2e%2e/live.py", "/viewer/nope.js", "/viewer/%00.js"):
         expect(via_proxy("ed", path), 404, f"GET {path}")
-    for path in ("/live.py", "/latexlive/config.py", "/VERSION", "/check.py"):  # (the checkout's other files: not even the owner's to read)
+    for path in ("/live.py", "/latex_workbench/config.py", "/VERSION", "/check.py"):  # (the checkout's other files: not even the owner's to read)
         expect(with_token(owner, path), 404, f"GET {path} for the owner")
     expect(via_proxy("vw", "/favicon.ico"), (200, 204), "GET /favicon.ico for a viewer (browsers ask on every page)")
     for uid in ("vw", "cm"):  # (the checks run poppler on the host: editors only)
@@ -313,7 +313,7 @@ def role_checks(sh):
         expect(result, 403, f"POST switch {who} (a shared preview serves one document)")
     expect(via_proxy("vw", "/logout", "POST", {}), 200, "POST logout for a viewer (anyone signed in may sign out)")
     revise = {"selection": "two words", "paragraph": "Two words.", "note": "", "file": "body.tex", "line": 1}
-    for method, body in (("POST", revise), ("GET", None)):  # (with LATEX_LIVE_AGENT_CMD set: shared mode never runs it)
+    for method, body in (("POST", revise), ("GET", None)):  # (with LATEX_WORKBENCH_AGENT_CMD set: shared mode never runs it)
         for result, who in [(via_proxy(uid, "/agent/revise", method, body), uid) for uid in ("vw", "cm", "ed", "owner1")] + \
                            [(with_token(owner, "/agent/revise", method, body), "the owner's token")]:
             if expect(result, 403, f"{method} agent/revise for {who} (the agent hook is off in shared mode)").get("error") != "not in shared mode":
@@ -494,7 +494,7 @@ def in_flight_checks(spots):
 
 def bib_checks():
     """The Refs panel for the editor: the bibliography with its counts, pasted BibTeX read, an entry whose key is taken
-    refused (writing nothing); and without LATEX_LIVE_LOOKUPS, shared mode's default, no lookup by ID and no check
+    refused (writing nothing); and without LATEX_WORKBENCH_LOOKUPS, shared mode's default, no lookup by ID and no check
     against Crossref, saying why."""
     index = expect_dict(via_proxy("ed", "/bib/index"), 200, "GET bib/index for the editor")
     if expect_dict(via_proxy("ed", "/papers/index"), 200, "GET papers/index (its older name) for the editor") != index:
@@ -509,10 +509,10 @@ def bib_checks():
     expect(via_proxy("ed", "/bib/add", "POST", {"bibtex": "@misc{One, title={Again}}", "file": "refs.bib"}), 409,
            "POST bib/add of a key refs.bib has, for the editor")
     if not expect_dict(via_proxy("ed", "/bib/lookup", "POST", {"query": "2312.00752"}), 403,
-                       "POST /bib/lookup without LATEX_LIVE_LOOKUPS").get("lookupsOff"):
-        fail("POST /bib/lookup without LATEX_LIVE_LOOKUPS is refused, but not as lookups that are off")
-    started = expect_dict(via_proxy("ed", "/bib/verify", "POST", {}), 202, "POST /bib/verify without LATEX_LIVE_LOOKUPS")
+                       "POST /bib/lookup without LATEX_WORKBENCH_LOOKUPS").get("lookupsOff"):
+        fail("POST /bib/lookup without LATEX_WORKBENCH_LOOKUPS is refused, but not as lookups that are off")
+    started = expect_dict(via_proxy("ed", "/bib/verify", "POST", {}), 202, "POST /bib/verify without LATEX_WORKBENCH_LOOKUPS")
     if not started.get("lookupsOff"):
-        fail(f"POST /bib/verify without LATEX_LIVE_LOOKUPS did not report lookupsOff: {started}")
+        fail(f"POST /bib/verify without LATEX_WORKBENCH_LOOKUPS did not report lookupsOff: {started}")
     ok("the editor gets the bibliography with its counts, reads pasted BibTeX, and can't add a key the paper has; without"
-       " LATEX_LIVE_LOOKUPS (shared mode's default), lookups by ID are refused and /bib/verify runs local checks only")
+       " LATEX_WORKBENCH_LOOKUPS (shared mode's default), lookups by ID are refused and /bib/verify runs local checks only")

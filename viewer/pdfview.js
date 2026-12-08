@@ -3,6 +3,7 @@
 
 import * as pdfjsLib from "../pdfjs/build/pdf.min.mjs";
 import { $, file, hubBase } from "./page.js";
+import { store, stored } from "./storage.js";
 
 globalThis.pdfjsLib = pdfjsLib; // pdf_viewer.mjs reads the library from the global
 export { pdfjsLib }; // (and so do the modules that open or render PDFs of their own)
@@ -11,7 +12,7 @@ export const { EventBus, PDFViewer, PDFLinkService, PDFFindController, FindState
   await import("../pdfjs/web/pdf_viewer.mjs");
 
 export let shownVariant = null; // the build on screen: "notes" (the live build) or "clean" (poll.js picks it)
-const viewKey = `latex-live:${hubBase}${file}`;
+const viewKey = `${hubBase}${file}`;
 
 export const container = $("viewerContainer");
 export const eventBus = new EventBus();
@@ -21,8 +22,8 @@ export const viewer = new PDFViewer({ container, eventBus, linkService, findCont
 linkService.setViewer(viewer);
 
 // Scroll/zoom state survives PDF reloads, refreshing this tab, and restarting the browser.
-let restore = JSON.parse(localStorage.getItem(viewKey) || "null");
-const saveView = () => localStorage.setItem(viewKey, JSON.stringify(
+let restore = JSON.parse(stored(viewKey) || "null");
+const saveView = () => store(viewKey, JSON.stringify(
   { scale: viewer.currentScaleValue, top: container.scrollTop, left: container.scrollLeft }));
 container.addEventListener("scroll", saveView, { passive: true });
 

@@ -1,4 +1,4 @@
-"""The warm standby's checks (latexlive/standby.py: standby_run), in a thread of their own beside the instance
+"""The warm standby's checks (latex_workbench/standby.py: standby_run), in a thread of their own beside the instance
 checks, with a paper, a state folder, a port and an instance of their own; and what a document's warm standbys
 leave behind (standby_left), which the other checks look for too."""
 
@@ -75,7 +75,7 @@ def standby_keepers(paper):
 
 
 def latexmk_pids(paper):
-    """The pids of latex-live's latexmk processes working in paper (not the parent_watch supervisor)."""
+    """The pids of latex-workbench's latexmk processes working in paper (not the parent_watch supervisor)."""
     return pids_in(paper, lambda cmd: "latexmk" in cmd and "latexmkrc" in cmd and "parent_watch.py" not in cmd)
 
 
@@ -90,7 +90,7 @@ def process_stopped(pid):
 
 
 def parent_watch_pids(paper):
-    """The pids of latex-live's parent_watch supervisors working in paper."""
+    """The pids of latex-workbench's parent_watch supervisors working in paper."""
     return pids_in(paper, lambda cmd: "parent_watch.py" in cmd)
 
 
@@ -117,8 +117,8 @@ def standby_containers(paper, job="main-live"):
     """The ids of the containers of a document's warm standbys (none without podman)."""
     if not shutil.which("podman"):
         return []
-    from latexlive.standby import label_of
-    return subprocess.run(["podman", "ps", "-aq", "--filter", f"label=latex-live.standby={label_of(paper, 'build', job)}"],
+    from latex_workbench.standby import label_of
+    return subprocess.run(["podman", "ps", "-aq", "--filter", f"label=latex-workbench.standby={label_of(paper, 'build', job)}"],
                           capture_output=True, text=True, timeout=60).stdout.split()
 
 
@@ -151,7 +151,7 @@ def standby_run(tmp):
     write_text(paper, "macros.tex", "\\newcommand\\macro{Macro version one}\n")
     write_text(paper, "body.tex", STANDBY_BODY)
     token = make_state(state)
-    env = {**ENV, "LATEX_LIVE_STATE": state, "LATEX_LIVE_TIMING": "1"}  # (and each build's timing line: timing_check)
+    env = {**ENV, "LATEX_WORKBENCH_STATE": state, "LATEX_WORKBENCH_TIMING": "1"}  # (and each build's timing line: timing_check)
     build = os.path.join(paper, "build")
     status_file, records = os.path.join(build, "main-live.status.json"), os.path.join(build, "standby", "main-live.json")
     procs = [start(paper, "main", *extra, env=env, port=STANDBY_PORT)]
@@ -287,13 +287,13 @@ def standby_run(tmp):
             midpass_stop_check(paper, procs, extra, env, idle, body)
 
         before = passes()
-        procs.append(start(paper, "main", *extra, env={**env, "LATEX_LIVE_STANDBY": "0"}, port=STANDBY_PORT))
+        procs.append(start(paper, "main", *extra, env={**env, "LATEX_WORKBENCH_STANDBY": "0"}, port=STANDBY_PORT))
         wait_for("the instance without standbys", lambda: _quiet(lambda: read_json_file(os.path.join(build, "main-live.lock"))["pid"]
                                                                  == procs[-1].pid) and idle())
         ran, status = save("body.tex", body.replace("Koala", "Wombat"), ready=False)
         if not status.get("ok") or "Wombat" not in text() or passes() != before or standby_left(paper):
-            fail(f"with LATEX_LIVE_STANDBY=0: status {status}, passes {passes()} (before: {before}), left {standby_left(paper)}")
-        ok("LATEX_LIVE_STANDBY=0 builds without standbys")
+            fail(f"with LATEX_WORKBENCH_STANDBY=0: status {status}, passes {passes()} (before: {before}), left {standby_left(paper)}")
+        ok("LATEX_WORKBENCH_STANDBY=0 builds without standbys")
     finally:
         for proc in procs:
             stop(proc)
@@ -301,7 +301,7 @@ def standby_run(tmp):
 
 def midpass_stop_check(paper, procs, extra, env, idle, body):
     """Stopped in the middle of a pass (its process group, as check.py and a closing terminal stop it), the instance
-    leaves no process working in the paper. Each pass runs standby.py with live.py's own Python (LATEX_LIVE_PYTHON),
+    leaves no process working in the paper. Each pass runs standby.py with live.py's own Python (LATEX_WORKBENCH_PYTHON),
     never through a python3 launcher from the PATH that starts the real one as its child: one such launcher, signalled
     twice in a row (SIGCONT, SIGTERM), hung for good in its own signal handler, its interpreter gone."""
     build = os.path.join(paper, "build")
@@ -332,11 +332,11 @@ def midpass_stop_check(paper, procs, extra, env, idle, body):
 
 
 def timing_check(log, port, token):
-    """With LATEX_LIVE_TIMING=1, each build prints a line of its phases, counted from the save (here the last
+    """With LATEX_WORKBENCH_TIMING=1, each build prints a line of its phases, counted from the save (here the last
     one: two passes from the warm standby), and /status gives the server's clock for the viewer's own part."""
     def lines():
         with open(log, errors="replace") as f:
-            return [l for l in f.read().splitlines() if l.startswith("=== latex-live timing: main (ms after the save of body.tex): ")]
+            return [l for l in f.read().splitlines() if l.startswith("=== latex-workbench timing: main (ms after the save of body.tex): ")]
     end = time.monotonic() + 10  # (the line comes a moment after the build: its last event is noted after the status)
     while not (line := next((l for l in lines()[::-1] if l.count(", pass ") == 2 and "released" in l), None)) and time.monotonic() < end:
         time.sleep(0.1)
@@ -353,5 +353,5 @@ def timing_check(log, port, token):
     now = json.loads(conn.getresponse().read()).get("timing", {}).get("now")
     conn.close()
     if not isinstance(now, float) or abs(now - time.time()) > 5:
-        fail(f"/status with LATEX_LIVE_TIMING=1 gives no server clock: {now}")
-    ok("LATEX_LIVE_TIMING=1 prints each build's phases from the save (two passes from the warm standby), and /status the clock")
+        fail(f"/status with LATEX_WORKBENCH_TIMING=1 gives no server clock: {now}")
+    ok("LATEX_WORKBENCH_TIMING=1 prints each build's phases from the save (two passes from the warm standby), and /status the clock")

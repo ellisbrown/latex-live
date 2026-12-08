@@ -1,4 +1,4 @@
-"""The checks of the notes-free pass's warm standby (latex_report.py notes_free_pass, through latexlive/standby.py
+"""The checks of the notes-free pass's warm standby (latex_report.py notes_free_pass, through latex_workbench/standby.py
 run_tex: clean_standby_run), in a thread of their own beside the instance checks, with a paper, a state folder, a
 port and an instance of their own."""
 
@@ -62,7 +62,7 @@ def synctex_records(root):
 
 
 def clean_standby_run(tmp):
-    """The notes-free pass's warm standby (latex_report.py notes_free_pass, through latexlive/standby.py run_tex), on
+    """The notes-free pass's warm standby (latex_report.py notes_free_pass, through latex_workbench/standby.py run_tex), on
     a paper with notes and an instance of its own (with the live build's standby, as by default)."""
     paper, state = os.path.join(tmp, "clean-standby", "paper"), os.path.join(tmp, "clean-standby", "state")
     image = texlive_image()[1]
@@ -76,13 +76,13 @@ def clean_standby_run(tmp):
     write_text(paper, "macros.tex", CLEAN_MACROS)
     write_text(paper, "body.tex", body)
     token = make_state(state)
-    env = {**ENV, "LATEX_LIVE_STATE": state}
+    env = {**ENV, "LATEX_WORKBENCH_STATE": state}
     build = os.path.join(paper, "build")
     records, folder = os.path.join(build, "standby", "main-clean.json"), os.path.join(build, "standby")
     status_file, clean_status = os.path.join(build, "main-live.status.json"), os.path.join(build, "clean", "main-clean.status.json")
     clean_pdf, outcomes = os.path.join(build, "main-clean.pdf"), os.path.join(build, "clean-early", "outcomes.json")
     procs = [start(paper, "main", *extra, env=env, port=CLEAN_PORT)]
-    sys.path.insert(0, os.path.join(HERE, "latexlive"))
+    sys.path.insert(0, os.path.join(HERE, "latex_workbench"))
     import standby as standby_module  # (masked: a PDF's bytes without its dates and IDs)
 
     def passes():  # (how the notes-free pass's runs went: from a standby, verifying one, or normally)
@@ -114,7 +114,7 @@ def clean_standby_run(tmp):
         shutil.copytree(paper, copy, ignore=shutil.ignore_patterns("standby", "clean-early"))
         prefix = f"{os.path.join(HERE, 'tex-exec')} {texlive_image()[0]} {os.path.realpath(copy)}" if image else ""
         subprocess.run([sys.executable, "-c", "import latex_report as r; r.seed_notes_free('main-live', 'main'); r.notes_free_pass('main-live', 'main')"],
-                       cwd=copy, env={**ENV, "PYTHONPATH": HERE, "LATEX_LIVE_EXEC": prefix, "max_print_line": "10000"}, timeout=300, check=True)
+                       cwd=copy, env={**ENV, "PYTHONPATH": HERE, "LATEX_WORKBENCH_EXEC": prefix, "max_print_line": "10000"}, timeout=300, check=True)
         theirs = os.path.join(copy, "build", "main-clean.pdf")
         if pdf_pages_and_text(clean_pdf) != pdf_pages_and_text(theirs):
             fail(f"{what}: the notes-free PDF from the standby has other pages or text than a normal notes-free pass's")
@@ -168,7 +168,7 @@ def clean_standby_run(tmp):
         wait_for("the early pass to be dropped", lambda: (_quiet(lambda: read_json_file(outcomes)) or {}).get("dropped", 0) > dropped, timeout=60)
         left = [what for what, there in (("its folder", os.path.isdir(os.path.join(folder, taken[0]))), ("the pass", standby_module.alive(taken[1])),
                 ("its keeper", any(taken[0] in standby_module.command_line(k) for k in standby_keepers(paper))),
-                ("its container", shutil.which("podman") and subprocess.run(["podman", "ps", "-aq", "--filter", f"label=latex-live.run={taken[0]}"],
+                ("its container", shutil.which("podman") and subprocess.run(["podman", "ps", "-aq", "--filter", f"label=latex-workbench.run={taken[0]}"],
                                                                             capture_output=True, text=True, timeout=60).stdout.strip())) if there]
         now = {n: read_bytes(os.path.join(build, "clean", n)) for n in os.listdir(os.path.join(build, "clean")) if n != "pid"}
         if left or now != files or read_bytes(clean_pdf) != published or len(waiting()) > 1:
@@ -181,13 +181,13 @@ def clean_standby_run(tmp):
         if standby_left(paper, "main-clean"):
             fail(f"the notes-free pass's standbys outlive live.py: {standby_left(paper, 'main-clean')}")
         before = passes()
-        procs.append(start(paper, "main", *extra, env={**env, "LATEX_LIVE_STANDBY": "0"}, port=CLEAN_PORT))
+        procs.append(start(paper, "main", *extra, env={**env, "LATEX_WORKBENCH_STANDBY": "0"}, port=CLEAN_PORT))
         wait_for("the instance without standbys", lambda: _quiet(lambda: read_json_file(os.path.join(build, "main-live.lock"))["pid"]
                                                                  == procs[-1].pid) and done())
         save("body.tex", body.replace("Narwhal two", "Wombat two"))
         if "Wombat" not in pdf_pages_and_text(clean_pdf)[1] or passes() != before or standby_left(paper, "main-clean"):
-            fail(f"the notes-free pass with LATEX_LIVE_STANDBY=0: runs {passes()} (before: {before}), left {standby_left(paper, 'main-clean')}")
-        ok("the notes-free pass's standbys stop with live.py, and LATEX_LIVE_STANDBY=0 builds the notes-free PDF without one")
+            fail(f"the notes-free pass with LATEX_WORKBENCH_STANDBY=0: runs {passes()} (before: {before}), left {standby_left(paper, 'main-clean')}")
+        ok("the notes-free pass's standbys stop with live.py, and LATEX_WORKBENCH_STANDBY=0 builds the notes-free PDF without one")
     finally:
         for proc in procs:
             stop(proc)

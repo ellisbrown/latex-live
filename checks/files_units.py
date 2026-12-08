@@ -1,4 +1,4 @@
-"""The unit checks of the Files tab's server side (latexlive.sources, latexlive.editor, latexlive.commits), without an
+"""The unit checks of the Files tab's server side (latex_workbench.sources, latex_workbench.editor, latex_workbench.commits), without an
 instance: the names a new file may have, making, uploading, renaming and removing files (never over another, never
 through a link, never into the build directory in any case, a source never uploaded, a kind never changed by a rename),
 the upload limits, what a coauthor writes to the sources in a day and the size of the sources added (source_budget),
@@ -23,11 +23,11 @@ def files_checks():
 
 
 def containment_checks():
-    """The path checks that confine requests to the paper (latexlive.files: within, plain_rel, in_paper, child_aux; and
+    """The path checks that confine requests to the paper (latex_workbench.files: within, plain_rel, in_paper, child_aux; and
     built on them, sources.paper_file, changed_path and git.shown_path): a path in a folder, never the folder itself nor
     a sibling that shares its name's start; never .. out of the paper, a dot part, or build/ in any case; in shared
     mode, never through a link out of the paper or into build/ (outside it, the owner's links count as before)."""
-    from latexlive import config, files, git, sources
+    from latex_workbench import config, files, git, sources
     for path, folder, want in (("/a/b", "/a", True), ("/a", "/a", False), ("/ab", "/a", False), ("/", "/", False),
                                ("/x", "/", True), ("/a/b/c", "/a/b", True)):
         if files.within(path, folder) is not want:
@@ -38,7 +38,7 @@ def containment_checks():
                       (".", None), (None, None)):
         if files.plain_rel(rel) != want or git.shown_path(rel) is not (want is not None):
             fail(f"plain_rel({rel!r}) is {files.plain_rel(rel)!r}, shown_path {git.shown_path(rel)}, not {want!r}")
-    with tempfile.TemporaryDirectory(prefix="latex-live-confine-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-confine-") as tmp:
         root, outside = os.path.join(tmp, "paper"), os.path.join(tmp, "outside.tex")
         for rel in ("main.tex", "sub/sec.tex", "build/gen.tex", "Build/x.tex", ".hidden/x.tex", "build2.tex"):
             put(os.path.join(root, rel), "x\n")
@@ -83,8 +83,8 @@ def name_checks():
     """new_path: letters, digits, - _ + and dots, folders below the paper root (at most ASSETS_DEPTH), never the build
     directory (in any case), a dot part, .., a PDF in the paper root, another kind's extension, or a folder that is a
     link; paper_file (the editor's files) refuses the build directory in any case too."""
-    from latexlive import sources
-    with tempfile.TemporaryDirectory(prefix="latex-live-names-") as root, tempfile.TemporaryDirectory() as elsewhere:
+    from latex_workbench import sources
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-names-") as root, tempfile.TemporaryDirectory() as elsewhere:
         os.symlink(elsewhere, os.path.join(root, "linked"))
         put(os.path.join(root, "afile"), "x")
         good = {"figures/plot.pdf": sources.ASSET_EXTS, "a/b/c/d/x.png": sources.ASSET_EXTS, "sec_2+v1.tex": sources.EDITABLE_EXTS,
@@ -117,8 +117,8 @@ def change_checks():
     """create_source, add_file, move_file and remove_file: never over a file that is there (also one that comes while
     an upload is written), no temporary file left, a source stays a source and a figure a figure, nothing through a
     link, and figures in the paper root's folders only."""
-    from latexlive import sources
-    with tempfile.TemporaryDirectory(prefix="latex-live-changes-") as root, tempfile.TemporaryDirectory() as elsewhere:
+    from latex_workbench import sources
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-changes-") as root, tempfile.TemporaryDirectory() as elsewhere:
         if sources.create_source(root, "sections/intro.tex", "Hi\n") != "sections/intro.tex" \
                 or read_text(os.path.join(root, "sections", "intro.tex")) != "Hi\n":
             fail("create_source did not make sections/intro.tex")
@@ -196,11 +196,11 @@ def request_checks():
     coauthor's figures are the document's (those its build read and those added), the owner's every one; the files
     added are listed (the editor opens a source added, though no \\input names it) and kept for a restart; each change
     is remembered for its commit, a rename's two paths too."""
-    from latexlive import config, editor, file_actions, sources
+    from latex_workbench import config, editor, file_actions, sources
     owner = {"id": "owner", "name": "Owner", "role": "owner", "macro": "", "email": None, "via": "token"}
     ed = {"id": "ed", "name": "Eden", "role": "editor", "macro": "ed", "email": None, "via": "proxy"}
     limits = {"UPLOAD_TOTAL": file_actions.UPLOAD_TOTAL, "UPLOAD_RATE": file_actions.UPLOAD_RATE, "ASSETS_LIMIT": file_actions.ASSETS_LIMIT}  # (as they are)
-    with tempfile.TemporaryDirectory(prefix="latex-live-requests-") as root, tempfile.TemporaryDirectory() as state, \
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-requests-") as root, tempfile.TemporaryDirectory() as state, \
             patched(config, STATE=state, SHARED=config.SHARED), patched(file_actions, paused=lambda s: None, **limits):
         put(os.path.join(root, "main.tex"), "\\documentclass{article}\n\\begin{document}\nx\n\\end{document}\n")
         put_bytes(os.path.join(root, "figures", "old.png"), b"x" * 10)
@@ -258,14 +258,14 @@ def source_budget_checks():
     file when it is not among their writes still to commit (a note too); past that, 429 with a message, nothing written; the owner's
     and anyone's outside shared mode are not counted, nor a save that changes nothing. A source added through the Files
     tab may not grow once the added sources pass ADDED_SOURCES_TOTAL (413, for everyone), but may shrink."""
-    from latexlive import bib, commits, config, editor, file_actions, note_writer, sources
+    from latex_workbench import bib, commits, config, editor, file_actions, note_writer, sources
     owner = {"id": "owner", "name": "Owner", "role": "owner", "macro": "", "email": None, "via": "token"}
     ed = {"id": "ed", "name": "Eden", "role": "editor", "macro": "ed", "email": None, "via": "proxy"}
     for old, new, want in (("abc", "abXc", 1), ("aaaa", "aaaaa", 1), ("", "xyz", 3), ("xyz", "", 0), ("abab", "ab", 0),
                            ("same", "same", 0), ("one two", "one three two", 6)):
         if commits.changed_bytes(old.encode(), new.encode()) != want:
             fail(f"changed_bytes({old!r}, {new!r}) is {commits.changed_bytes(old.encode(), new.encode())}, not {want}")
-    with tempfile.TemporaryDirectory(prefix="latex-live-budget-") as root, tempfile.TemporaryDirectory() as state, \
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-budget-") as root, tempfile.TemporaryDirectory() as state, \
             patched(config, STATE=state, SHARED=True), patched(editor, paused=lambda s: None), patched(file_actions, paused=lambda s: None), patched(commits, SOURCE_RATE=1000, ADDED_SOURCES_TOTAL=3000), \
             patched(bib, paused=lambda s: None), patched(note_writer, paused=lambda s: None):
         main = os.path.join(root, "main.tex")
@@ -357,9 +357,9 @@ def commit_checks():
     """commit_files with the Files tab's changes: a new file is added to git (unless git ignores it), a removed one is
     committed as removed, a rename as both; a file made and removed before its commit, nothing; an edit after a file
     was made keeps it a new file (remember_write); a commit that fails leaves nothing in the index."""
-    from latexlive import commits
-    from latexlive.git import GitRun
-    with tempfile.TemporaryDirectory(prefix="latex-live-commits-") as root, tempfile.TemporaryDirectory() as state:
+    from latex_workbench import commits
+    from latex_workbench.git import GitRun
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-commits-") as root, tempfile.TemporaryDirectory() as state:
         git(root, "init", "-q")
         git(root, "config", "user.name", "Owner Example")
         git(root, "config", "user.email", "owner@example.org")
@@ -409,9 +409,9 @@ def rebuild_checks():
     does renaming a file to a name the build read; nothing builds for another file, in shared mode (whose builder sees
     for itself), or with --no-build."""
     import queue
-    from latexlive import build, config, file_actions, handler
+    from latex_workbench import build, config, file_actions, handler
     owner = {"id": "owner", "name": "Owner", "role": "owner", "macro": "", "email": None, "via": "token"}
-    with tempfile.TemporaryDirectory(prefix="latex-live-rebuild-") as root, tempfile.TemporaryDirectory() as state, \
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-rebuild-") as root, tempfile.TemporaryDirectory() as state, \
             patched(config, STATE=state, SHARED=False), patched(file_actions, paused=lambda s: None):
         put(os.path.join(root, "main.tex"), "\\begin{document}\n\\input{sections/x}\n\\end{document}\n")
         for name in ("sections/x.tex", "figures/a.png", "figures/b.png"):
@@ -452,9 +452,9 @@ def linked_root_checks():
     """A note written in a paper reached through a link (its folder, or a folder above it) is counted and committed as
     the editor and the Files tab name its file (relative to the paper's real folder): an added source's notes count
     against the added sources' total, and the writes to commit are keyed by the file's own name, never ../.."""
-    from latexlive import commits, config, note_writer
+    from latex_workbench import commits, config, note_writer
     ed = {"id": "ed", "name": "Eden", "role": "editor", "macro": "ed", "email": None, "via": "proxy"}
-    with tempfile.TemporaryDirectory(prefix="latex-live-linked-") as tmp, tempfile.TemporaryDirectory() as state, \
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-linked-") as tmp, tempfile.TemporaryDirectory() as state, \
             patched(config, STATE=state, SHARED=True), patched(note_writer, paused=lambda s: None):
         real = os.path.join(tmp, "real")
         put(os.path.join(real, "main.tex"), "\\newcommand{\\ed}[1]{\\todotxt{#1}}\n\\begin{document}\n\\input{sec}\n\\end{document}\n")
@@ -477,7 +477,7 @@ def linked_root_checks():
 def csp_checks():
     """A figure's own Content-Security-Policy (GET /asset: nothing runs in it) is that response's only: the next one on
     the connection has the usual one (BaseHandler.end_headers forgets it)."""
-    from latexlive import handler
+    from latex_workbench import handler
     h = object.__new__(handler.Handler)
     h.path, h.request_version, h.wfile, h._headers_buffer = "/asset?path=x.svg", "HTTP/1.1", io.BytesIO(), []
     h.csp_override = handler.ASSET_CSP

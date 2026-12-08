@@ -1,5 +1,5 @@
 # check: the parts of check.py that need neither TeX nor podman (the static and unit checks), on Linux and macOS.
-# full: all of check.py on Linux, with Debian's TeX Live in a small image (LATEX_LIVE_IMAGE) in place of the 8 GB one,
+# full: all of check.py on Linux, with Debian's TeX Live in a small image (LATEX_WORKBENCH_IMAGE) in place of the 8 GB one,
 # so it doesn't replace python3 check.py locally.
 name: check
 
@@ -41,7 +41,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      LATEX_LIVE_IMAGE: localhost/latex-live-ci-tex
+      LATEX_WORKBENCH_IMAGE: localhost/latex-workbench-ci-tex
       TEX_PACKAGES: texlive-latex-base texlive-latex-recommended texlive-plain-generic texlive-pictures texlive-bibtex-extra biber libalgorithm-diff-perl lmodern
     steps:
       - uses: actions/checkout@v5
@@ -60,7 +60,7 @@ jobs:
       - name: TeX image
         run: |
           if [ -f ~/tex-image.tar ]; then podman load -q -i ~/tex-image.tar; exit; fi
-          podman build -t "$LATEX_LIVE_IMAGE" -f - "$RUNNER_TEMP" <<EOF
+          podman build -t "$LATEX_WORKBENCH_IMAGE" -f - "$RUNNER_TEMP" <<EOF
           FROM docker.io/library/debian:trixie-slim
           RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $TEX_PACKAGES && rm -rf /var/lib/apt/lists/*
           ADD --chmod=755 https://raw.githubusercontent.com/ftilmann/latexdiff/a69a053feddbf6bbd2747e351e440be05d415ddc/latexdiff /usr/local/bin/latexdiff
@@ -68,7 +68,7 @@ jobs:
           ADD https://raw.githubusercontent.com/henrikmidtiby/todonotes/4605e00eedd635eded01c1592a67d538b334ed26/todonotes.ins /tmp/todonotes/todonotes.ins
           RUN cd /tmp/todonotes && latex -interaction=batchmode todonotes.ins && install -Dm644 todonotes.sty /usr/local/share/texmf/tex/latex/todonotes/todonotes.sty && rm -rf /tmp/todonotes && mktexlsr /usr/local/share/texmf
           EOF
-          podman save -o ~/tex-image.tar "$LATEX_LIVE_IMAGE"
+          podman save -o ~/tex-image.tar "$LATEX_WORKBENCH_IMAGE"
       - name: Host tools, and Playwright's Chromium
         shell: bash
         run: |
@@ -76,7 +76,7 @@ jobs:
           curl -sSfL https://raw.githubusercontent.com/TeX-Live/texlive-source/26fc9db997741825f3f094d14b7c1b8966138311/texk/texlive/linked_scripts/latexmk/latexmk.pl | sudo install /dev/stdin /usr/local/bin/latexmk
           for tool in pdflatex kpsewhich; do  # (on the scratch papers, in /tmp)
             printf '#!/bin/sh\nexec podman run --rm --pull=never -v /tmp:/tmp -w "$PWD" -e max_print_line %s %s "$@"\n' \
-              "$LATEX_LIVE_IMAGE" $tool | sudo install /dev/stdin /usr/local/bin/$tool
+              "$LATEX_WORKBENCH_IMAGE" $tool | sudo install /dev/stdin /usr/local/bin/$tool
           done
           pip install -q playwright==1.40.0 && playwright install chromium
       - name: check.py, with no part skipped

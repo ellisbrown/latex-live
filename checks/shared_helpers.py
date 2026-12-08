@@ -14,8 +14,8 @@ from .base import SECRETS, SHARED_PORT, _quiet, fail, prints_token, wait_for
 from .helpers import git_out, mtime_ns
 
 
-PUBLIC = "http://paper.invalid:8443"  # its LATEX_LIVE_PUBLIC_URL: the origin browsers would use
-PROXY_HOST = "proxy.invalid"  # its LATEX_LIVE_PROXY_HOST: the Host of the proxy's requests (via_proxy)
+PUBLIC = "http://paper.invalid:8443"  # its LATEX_WORKBENCH_PUBLIC_URL: the origin browsers would use
+PROXY_HOST = "proxy.invalid"  # its LATEX_WORKBENCH_PROXY_HOST: the Host of the proxy's requests (via_proxy)
 
 SOURCES = ("main.tex", "body.tex", "people.tex", "generated.inc")  # what the shared copy's build reads (settled)
 
@@ -170,7 +170,7 @@ def commit_user(root, sha):
 
 def wait_commit(sh, uid, paths, what):
     """Wait for the background auto-commit of uid's edits to paths (once uid has been quiet for
-    LATEX_LIVE_COMMIT_IDLE), with no one else's commit in between. Each user writes in a phase of their own,
+    LATEX_WORKBENCH_COMMIT_IDLE), with no one else's commit in between. Each user writes in a phase of their own,
     so that one user's commit can't hold another's edits of the same file."""
     root = sh["root"]
 
@@ -202,8 +202,8 @@ def instance_containers(pid, run=None, every=False):
 def labelled_containers(every=False):
     """(id, instance label, kind) of each container that tex-exec labelled for a shared instance (running ones, or
     with every, those in any state)."""
-    r = subprocess.run(["podman", "ps", *(["-a"] if every else []), "--filter", "label=latex-live.instance", "--format",
-                        '{{.ID}} {{index .Labels "latex-live.instance"}} {{index .Labels "latex-live.kind"}}'],
+    r = subprocess.run(["podman", "ps", *(["-a"] if every else []), "--filter", "label=latex-workbench.instance", "--format",
+                        '{{.ID}} {{index .Labels "latex-workbench.instance"}} {{index .Labels "latex-workbench.kind"}}'],
                        capture_output=True, text=True, timeout=60)
     return [f for f in (line.split() for line in r.stdout.splitlines()) if len(f) == 3]
 

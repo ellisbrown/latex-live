@@ -1,4 +1,4 @@
-"""Turned pages (latexlive.synctex page_turns: pdflscape's landscape pages), in a thread of their own beside the instance
+"""Turned pages (latex_workbench.synctex page_turns: pdflscape's landscape pages), in a thread of their own beside the instance
 checks, with a paper, a state folder, a port and an instance of their own (landscape_run)."""
 
 import http.client
@@ -61,7 +61,7 @@ def page_sizes(pdf):
 
 def stored(box, height):
     """A box on a page with /Rotate 90 as shown (pdftotext's) on the page as stored, height points high: SyncTeX's
-    frame, and latex-live's."""
+    frame, and latex-workbench's."""
     x0, y0, x1, y1 = box
     return [y0, height - x1, y1, height - x0]
 
@@ -80,7 +80,7 @@ def comment_rects(pdf):
         except zlib.error:
             continue
     return {int(m[1]): [float(v) for v in m[2].split()] for chunk in chunks
-            for m in re.finditer(rb"/NM\(latex-live-note-(\d+)\).*?/Rect\s*\[([^\]]*)\]", chunk, re.S)}
+            for m in re.finditer(rb"/NM\(latex-workbench-note-(\d+)\).*?/Rect\s*\[([^\]]*)\]", chunk, re.S)}
 
 
 def landscape_run(tmp):
@@ -99,7 +99,7 @@ def landscape_run(tmp):
     write_text(paper, "main.tex", LANDSCAPE)
     token = make_state(state)
     build = os.path.join(paper, "build")
-    proc = start(paper, "main", *(() if image else ("--host-tex",)), env={**ENV, "LATEX_LIVE_STATE": state}, port=LANDSCAPE_PORT)
+    proc = start(paper, "main", *(() if image else ("--host-tex",)), env={**ENV, "LATEX_WORKBENCH_STATE": state}, port=LANDSCAPE_PORT)
 
     def ask(path, method="GET"):  # (this preview's own port; with the token as the cookie, a POST needs no Origin)
         conn = http.client.HTTPConnection("127.0.0.1", LANDSCAPE_PORT + 1, timeout=60)

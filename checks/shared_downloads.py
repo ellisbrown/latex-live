@@ -43,7 +43,7 @@ def export_checks(sh):
         fail(f"/pdf/main-export.pdf for a viewer: {pdf[0]} {header(pdf, 'Content-Type')}")
     with open(os.path.join(root, "build", "export", "main", "main-export.log"), errors="replace") as f:
         texlog = f.read()
-    if "latex-live-check: TeX refused an absolute path" not in texlog:
+    if "latex-workbench-check: TeX refused an absolute path" not in texlog:
         fail("the download without notes " + ("read /etc/passwd: its TeX runs without openin_any=p, not in the hardened image"
                                                if "TeX read an absolute path" in texlog else "logged nothing from the probe"))
     if expect_dict(via_proxy("cm", "/export", "POST", {}), 200, "POST export for a commenter").get("version") != done["version"]:
@@ -63,7 +63,7 @@ def export_checks(sh):
         fail(f"/arxiv.tar.gz for the owner: {tarball[0]} {header(tarball, 'Content-Type')}")
     with open(os.path.join(root, "build", "arxiv", "main", "test", "main.log"), errors="replace") as f:
         texlog = f.read()
-    if "latex-live-check: TeX refused an absolute path" not in texlog or not made["same"]:
+    if "latex-workbench-check: TeX refused an absolute path" not in texlog or not made["same"]:
         fail(f"the shared copy's arXiv package was not built alone in the hardened image, or differs from the export: {made}")
     ok("the owner makes the shared paper's arXiv package, built alone in the hardened image, as the export")
 
@@ -144,7 +144,7 @@ def review_shared_checks(sh):
             probed = f.read()
     except FileNotFoundError:  # (the probe pass did not run)
         probed = ""
-    if "latex-live-check: TeX refused an absolute path" not in probed or "latex-live|pages|" not in probed:
+    if "latex-workbench-check: TeX refused an absolute path" not in probed or "latex-workbench|pages|" not in probed:
         fail("the review copy's probe pass " + ("read /etc/passwd: its TeX runs without openin_any=p, not in the hardened image"
                                                 if "TeX read an absolute path" in probed
                                                 else "did not get through people.tex and the notes"))

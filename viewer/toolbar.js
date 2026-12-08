@@ -40,7 +40,7 @@ showLook();
 $("popoutBtn").onclick = () => {
   const url = new URL(location.href);
   url.searchParams.set("mode", "pdf");
-  window.open(url, `latex-live-pdf:${location.host}${hubBase}${docFile}`, "width=900,height=1100");
+  window.open(url, `latex-workbench-pdf:${location.host}${hubBase}${docFile}`, "width=900,height=1100");
 };
 $("popoutBtn").hidden = isPopout || isDiff;
 
@@ -102,7 +102,7 @@ $("keysBtn").onclick = () => { showMore(false); showKeys(true); };
 // preview there needs its link again; the page then says so (?signed-out=1).
 $("signOut").onclick = async () => {
   showMore(false);
-  if (!confirm(`Sign out of latex-live in this browser? Every preview at ${location.hostname} will need its link (with ?t=) again.`)) return;
+  if (!confirm(`Sign out of latex-workbench in this browser? Every preview at ${location.hostname} will need its link (with ?t=) again.`)) return;
   const got = await sendJSON("logout", {});
   if (!got.ok) return setStatus(`couldn't sign out: ${got.error}`, "error");
   location.replace(`viewer.html?${new URLSearchParams({ file, "signed-out": "1" })}`);

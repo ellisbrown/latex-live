@@ -29,7 +29,7 @@ def early_run(tmp):
     body = NOTE_PARAGRAPHS + "\n\n".join(" ".join(words[(i * 5 + j) % 12] for j in range(80)) for i in range(6)) + "\n"
     write_text(paper, "body.tex", body)
     make_state(state)
-    env = {**ENV, "LATEX_LIVE_STATE": state, "LATEX_LIVE_STANDBY": "0"}
+    env = {**ENV, "LATEX_WORKBENCH_STATE": state, "LATEX_WORKBENCH_STANDBY": "0"}
     build = os.path.join(paper, "build")
     outcomes, clean_pdf = os.path.join(build, "clean-early", "outcomes.json"), os.path.join(build, "main-clean.pdf")
     status_file = os.path.join(build, "main-live.status.json")
@@ -66,8 +66,8 @@ def early_run(tmp):
         shutil.copytree(paper, copy)
         prefix = f"{os.path.join(HERE, 'tex-exec')} {texlive_image()[0]} {os.path.realpath(copy)}" if image else ""
         subprocess.run([sys.executable, "-c", "import latex_report as r; r.seed_notes_free('main-live', 'main'); r.notes_free_pass('main-live', 'main')"],
-                       cwd=copy, env={**ENV, "PYTHONPATH": HERE, "LATEX_LIVE_EXEC": prefix, "max_print_line": "10000"}, timeout=300, check=True)
-        sys.path.insert(0, os.path.join(HERE, "latexlive"))
+                       cwd=copy, env={**ENV, "PYTHONPATH": HERE, "LATEX_WORKBENCH_EXEC": prefix, "max_print_line": "10000"}, timeout=300, check=True)
+        sys.path.insert(0, os.path.join(HERE, "latex_workbench"))
         import standby as standby_module  # (masked: a PDF's bytes without its dates and IDs)
         synctex = lambda root: [line for line in gzip.decompress(read_bytes(os.path.join(root, "build", "clean", "main-clean.synctex.gz")))
                                 .replace(os.path.realpath(root).encode(), b"ROOT").splitlines()

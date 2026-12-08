@@ -46,7 +46,7 @@ def fake_server(root, state=None, **overrides):
     without one: what the requests read and keep, as an instance has them before any request (the document, empty
     caches and records, their locks, no autocommit), its records in the state folder state if given (the Files
     tab's added files, the pending writes), and overrides."""
-    from latexlive.synctex import Kept
+    from latex_workbench.synctex import Kept
     files = {"added_file": os.path.join(state, "added", "paper-test-main.json"),
              "pending_file": os.path.join(state, "pending.json")} if state else {}
     return types.SimpleNamespace(**{
@@ -154,7 +154,7 @@ def hub_get(path, token):
 def read_hub():
     """The hub's port and pid (HUB_FILE), if it answers."""
     try:
-        with open(os.path.join(ENV["LATEX_LIVE_STATE"], "hub.json")) as f:
+        with open(os.path.join(ENV["LATEX_WORKBENCH_STATE"], "hub.json")) as f:
             hub.update(json.load(f))
         return request("/hub/ping", TOKEN[0])[0] == 200
     except (OSError, ValueError, KeyError):
@@ -189,7 +189,7 @@ def text_point(lookup, file, line):
 
 
 def editor_stub(tmp, name):
-    """A stand-in for the editor's command-line tool (LATEX_LIVE_EDITOR) that only logs its arguments, one
+    """A stand-in for the editor's command-line tool (LATEX_WORKBENCH_EDITOR) that only logs its arguments, one
     call per line: (its path, the log's)."""
     stub, log = os.path.join(tmp, f"{name}.sh"), os.path.join(tmp, f"{name}.log")
     with open(stub, "w") as f:
@@ -199,7 +199,7 @@ def editor_stub(tmp, name):
 
 
 def agent_example():
-    """LATEX_LIVE_AGENT_CMD for the example agent plugin, which calls no model (examples/agent-tidy.py)."""
+    """LATEX_WORKBENCH_AGENT_CMD for the example agent plugin, which calls no model (examples/agent-tidy.py)."""
     return f"{shlex.quote(sys.executable)} {shlex.quote(os.path.join(HERE, 'examples', 'agent-tidy.py'))}"
 
 
@@ -235,7 +235,7 @@ def pdf_pages_and_text(pdf):
 
 def texlive_image():
     """(The TeX Live image that live.py builds in, its config.TEXLIVE_IMAGE; whether podman has it here.)"""
-    from latexlive import config
+    from latex_workbench import config
     image = config.TEXLIVE_IMAGE
     return image, bool(shutil.which("podman")) and subprocess.run(["podman", "image", "exists", image], timeout=60).returncode == 0
 

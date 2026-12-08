@@ -3,8 +3,9 @@
 
 import { $, docFile, editorShown, el, hubBase, isDiff, setStatus, SIGNED_OUT, sleep, UNREACHABLE } from "./page.js";
 import { readBody, signInPage, unreachable } from "./net.js";
+import { stored } from "./storage.js";
 
-// Who is asking (live.py /me). In shared mode (LATEX_LIVE_USERS) a collaborator has a role and
+// Who is asking (live.py /me). In shared mode (LATEX_WORKBENCH_USERS) a collaborator has a role and
 // comments as themselves; otherwise it is the owner, who may do everything. A server older than
 // this viewer has no /me: the owner then, as before, without the browser editor (and with the GET
 // forms of switch, diff and open, the only ones it knows).
@@ -68,7 +69,7 @@ export const editorAllowed = () => !isDiff && !me.legacy && !!me.can.edit;
 
 // Whose notes this user writes (the note macro picked in the toolbar; a collaborator's own: applyRole), and the
 // paper's note authors (/authors).
-export let who = localStorage.getItem(`latex-live:${hubBase}who`) || "", authors = [];
+export let who = stored(`${hubBase}who`) || "", authors = [];
 
 export function setWho(macro) { who = macro; }
 // How the user's notes are labeled, in the toolbar and on the comment button alike: as /authors labels

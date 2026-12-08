@@ -17,6 +17,7 @@ import "./refs.js";
 import "./files.js";
 import "./history.js";
 import "./agent.js";
+import { stored } from "./storage.js";
 
 // Controls follow the role (once /me has answered): a collaborator comments only as themselves,
 // and sees no controls for what their role can't do (live.py refuses those anyway).
@@ -43,7 +44,7 @@ function applyRole() {
 const leftLayout = layoutMode;
 
 // The sidebar, as it was left (a pop-out window starts without it).
-if (localStorage.getItem("latex-live:side") && !isPopout) showSide(true);
+if (stored("side") && !isPopout) showSide(true);
 
 // Start: who is asking first (it decides the controls, and whose notes new ones are), then the
 // documents (the owner's menu), the authors, the status poll, the source pane if it was open (or on

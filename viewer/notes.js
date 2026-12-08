@@ -9,6 +9,7 @@ import { openSource, showSource } from "./links.js";
 import { noteTools } from "./comments.js";
 import { setNoteMacros } from "./cm.js";
 import { getJSON } from "./net.js";
+import { store, stored } from "./storage.js";
 
 // Notes (\todo and per-author note macros) from live.py, in reading order. Click one to see
 // it in the PDF; click its file:line to open it in the editor.
@@ -76,7 +77,7 @@ export function recolorNotes() {
   drawAllMargins();
   if (editorAllowed()) markNotes();
 }
-const hiddenAuthors = new Set(JSON.parse(localStorage.getItem(`latex-live:${hubBase}hiddenAuthors`) || "[]"));
+const hiddenAuthors = new Set(JSON.parse(stored(`${hubBase}hiddenAuthors`) || "[]"));
 let noteList = [];
 // For editors (/notehint): the comment line that would make the paper's note-like macros note macros, while it has
 // none, and what its declarations name that is no note macro.
@@ -118,7 +119,7 @@ function renderNotes() {
     applyChip(chip, notePalette(macros[author], author));
     chip.onclick = () => {
       hiddenAuthors.has(author) ? hiddenAuthors.delete(author) : hiddenAuthors.add(author);
-      localStorage.setItem(`latex-live:${hubBase}hiddenAuthors`, JSON.stringify([...hiddenAuthors]));
+      store(`${hubBase}hiddenAuthors`, JSON.stringify([...hiddenAuthors]));
       renderNotes();
       drawAllMargins();
     };
@@ -156,7 +157,7 @@ function renderNotes() {
 // bubble or caret to follow the wire; click to open the source. Where the PDF's pane is too narrow for the gutters
 // (layout.js), a left column's bubbles go right of the page, or the notes show only their carets (hover one to read
 // its note).
-export let marginOn = localStorage.getItem("latex-live:margin") !== "0";
+export let marginOn = stored("margin") !== "0";
 let marginAnchors = new Map(); // page -> [{note, x, top, left}] (points from the top-left of the page as shown, baseline)
 export function resetMargin() { marginAnchors = new Map(); } // (a new document: loadMargin anchors its notes)
 const leftOfPage = (a) => a.left; // a note in the left column
@@ -178,7 +179,7 @@ export function showMarginButton() {
 onGutters(() => { showMarginButton(); drawAllMargins(); });
 $("marginBtn").onclick = () => {
   marginOn = !marginOn;
-  localStorage.setItem("latex-live:margin", marginOn ? "1" : "0");
+  store("margin", marginOn ? "1" : "0");
   showMarginButton();
   fitGutters();
   drawAllMargins();
@@ -326,7 +327,7 @@ eventBus.on("pagerendered", (e) => drawMargin(e.pageNumber));
 
 $("whoPick").onchange = (e) => {
   setWho(e.target.value);
-  localStorage.setItem(`latex-live:${hubBase}who`, who);
+  store(`${hubBase}who`, who);
   renderNotes();
   drawAllMargins();
 };
