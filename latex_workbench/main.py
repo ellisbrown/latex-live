@@ -98,9 +98,9 @@ def serve(paper_root, default_pdf, port, page_limit, hub_port=None):
 
 def build_env():
     """The environment of the build's tools: this process's, with latex-workbench's folder, its Python and long log lines,
-    and without a LATEX_WORKBENCH_EXEC it inherited, under either name (e.g. from another preview's build): how TeX runs
-    here is main's choice, which sets it for the image, and leaves it out for the host's TeX (--host-tex)."""
-    config.drop_setting("LATEX_WORKBENCH_EXEC")
+    and without a LATEX_WORKBENCH_EXEC it inherited (e.g. from another preview's build): how TeX runs here is main's
+    choice, which sets it for the image, and leaves it out for the host's TeX (--host-tex)."""
+    os.environ.pop("LATEX_WORKBENCH_EXEC", None)
     # (LATEX_WORKBENCH_PYTHON: latexmkrc runs the Python helpers with this interpreter, not with whatever python3 is on the
     # PATH, which may be another Python, or a launcher that starts one as its child and can hang when stopped)
     return {**os.environ, "LATEX_WORKBENCH_HOME": config.HERE, "LATEX_WORKBENCH_PYTHON": sys.executable or "python3",
@@ -152,8 +152,8 @@ def check_shared(args):
     if args.host_tex or not shutil.which("podman"):
         sys.exit("latex-workbench: a shared instance builds only in the TeX Live image (coauthors write the sources), "
                  + ("so not with --host-tex" if args.host_tex else "with rootless podman, which is not installed here"))
-    default = next((d for d in config.default_states() if os.path.realpath(config.STATE) == os.path.realpath(d)), None)
-    if default:
+    default = config.default_state()
+    if os.path.realpath(config.STATE) == os.path.realpath(default):
         sys.exit(f"latex-workbench: a shared instance needs a state folder of its own (LATEX_WORKBENCH_STATE), not {default}: there"
                  " it would share your previews' token and list itself among them")
     if config.IDENTITY_HEADER and config.PROXY_UID is None:
@@ -186,8 +186,10 @@ def print_hub_urls(doc, fallback_port, wait=0, use_hub=True, local=None):
 
 def main(argv=None, prog=None):
     """A preview, from the command line argv (default: this process's); prog: the command's name in --help."""
-    for name in config.INTERNAL:  # (only under their new names from here on: config.INTERNAL)
-        os.environ.pop(config.old_name(name), None)
+    stale = sorted(key for key in os.environ if key.startswith("LATEX_LIVE_"))  # (not read: say so, rather than quietly)
+    if stale:
+        print(f"=== latex-workbench: ignoring {', '.join(stale)}: the settings are named LATEX_WORKBENCH_* since 0.5.0",
+              file=sys.stderr, flush=True)
     prog = prog or os.path.basename(sys.argv[0])
     ap = argparse.ArgumentParser(prog=prog, description=DESCRIPTION, epilog=f"Also: `{prog} forward FILE LINE` shows a source line"
                                  f" in the viewer of its paper; `{prog} init [FOLDER]` writes the VS Code tasks that start the"

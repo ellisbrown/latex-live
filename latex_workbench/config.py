@@ -1,6 +1,5 @@
 """Settings: where latex-workbench and its state are, the build directory, and shared mode's settings,
-from the environment (LATEX_WORKBENCH_*, or each by its name before 0.5.0, LATEX_LIVE_*: setting), plus the bounds on
-reading what TeX writes.
+from the environment (LATEX_WORKBENCH_*: setting), plus the bounds on reading what TeX writes.
 
 Other modules read these as config.NAME at the time of use, never through `from .config import`:
 main changes BUILD and PUBLISH (--build-dir) after the import, and check.py changes SHARED, INSTANCE and
@@ -13,43 +12,14 @@ import sys
 import urllib.parse
 
 
-# Each setting's name before 0.5.0, when latex-workbench was latex-live: LATEX_LIVE_* for LATEX_WORKBENCH_*. Both work.
-PREFIX, OLD_PREFIX = "LATEX_WORKBENCH_", "LATEX_LIVE_"
-
-
-def old_name(name):
-    """A setting's name before 0.5.0 (LATEX_WORKBENCH_*: LATEX_LIVE_*)."""
-    return OLD_PREFIX + name[len(PREFIX):] if name.startswith(PREFIX) else name
-
-
-def setting_name(name, env=None):
-    """The name a setting is given by in env (default: this process's environment): name (LATEX_WORKBENCH_*) if it is
-    set there, else its name before 0.5.0 (LATEX_LIVE_*) if that is, else name."""
-    env = os.environ if env is None else env
-    return name if name in env or old_name(name) not in env else old_name(name)
+PREFIX = "LATEX_WORKBENCH_"  # (every setting's)
 
 
 def setting(name, default="", env=None):
-    """A setting (LATEX_WORKBENCH_*) from env (default: this process's environment): by its name if it is set, even to
-    nothing, else by its name before 0.5.0 (LATEX_LIVE_*, which keeps working quietly: a user's settings, and what a
-    preview started before then passes its latexmk), else default."""
+    """A setting (LATEX_WORKBENCH_*) from env (default: this process's environment): its value if it is set, even to
+    nothing, else default."""
     env = os.environ if env is None else env
-    return env.get(setting_name(name, env), default)
-
-
-# The settings that only latex-workbench's own processes set for each other (CONTRIBUTING.md's list), which a preview
-# drops under their old names when it starts (main.main): it passes them on under the new names only, and an old one it
-# inherited (from a preview from before 0.5.0, say) would otherwise be read where it sets none.
-INTERNAL = tuple(f"LATEX_WORKBENCH_{n}" for n in ("BUILD", "PUBLISH", "DOC", "HOME", "PYTHON", "EXEC", "TIMEOUT", "RUN", "INSTANCE",
-                                                    "SANDBOX", "REQUIRE_IMAGE", "STANDBY_OWNER", "STANDBY_LABEL", "EARLY_LABEL",
-                                                    "CLEAN_PASS"))
-
-
-def drop_setting(name, env=None):
-    """Remove a setting from env (default: this process's environment) under both its names."""
-    env = os.environ if env is None else env
-    for key in (name, old_name(name)):
-        env.pop(key, None)
+    return env.get(name, default)
 
 
 # latex-workbench's own folder, this package's, with what it runs and serves besides its modules (latexmkrc, tex-exec,
@@ -69,27 +39,19 @@ PUBLISH = "" if BUILD == "build" else BUILD
 LOCAL = False
 
 
-def default_states(env=None):
-    """The state folders that previews use when none is set: latex-workbench's in the user's config folder
-    ($XDG_CONFIG_HOME, else ~/.config), and latex-live's there (its name before 0.5.0). (Absolute: main changes into the
-    paper root.)"""
+def default_state(env=None):
+    """The state folder that previews use when none is set: latex-workbench in the user's config folder
+    ($XDG_CONFIG_HOME, else ~/.config). (Absolute: main changes into the paper root.)"""
     env = os.environ if env is None else env
     base = env.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
-    return [os.path.abspath(os.path.join(base, name)) for name in ("latex-workbench", "latex-live")]
+    return os.path.abspath(os.path.join(base, "latex-workbench"))
 
 
 def state_folder(env=None):
-    """The state folder: LATEX_WORKBENCH_STATE (or LATEX_LIVE_STATE) if set, else latex-workbench's default folder,
-    unless latex-live's is there and latex-workbench's isn't (default_states): that one then, as it is, never moved, so
-    that previews from before and after 0.5.0 share the hub, the instance list and the token."""
+    """The state folder: LATEX_WORKBENCH_STATE if set, else the default one (default_state)."""
     env = os.environ if env is None else env
     explicit = setting("LATEX_WORKBENCH_STATE", env=env)
-    if explicit:
-        return os.path.abspath(explicit)
-    new, old = default_states(env)
-    # (and while latex-workbench's holds no token, which a preview makes there first: one made by hand, say for its port
-    # file, must not take this preview away from the hub and the token of the others)
-    return old if os.path.isdir(old) and not os.path.lexists(os.path.join(new, "token")) else new
+    return os.path.abspath(explicit) if explicit else default_state(env)
 
 
 # Per-user state, shared by every checkout (a pinned version and a development one see the same
@@ -119,7 +81,7 @@ def flag(name, default, strict=False, invalid=None):
     if value in ("", "0", "1"):
         return default if value == "" else value == "1"
     result = default if invalid is None else invalid
-    message = f"{setting_name(name)} must be 1 (or 0), not {value!r}"
+    message = f"{name} must be 1 (or 0), not {value!r}"
     if strict and SHARED:
         SHARED_PROBLEMS.append(message)
     else:  # (warn, not exit: forward.py imports this module too)
@@ -189,7 +151,7 @@ def host_entries(text, name):
         if entry and m:
             found.append((m.group(1).lower().strip("[]"), int(m.group(2)) if m.group(2) else None))
         elif entry:  # (warn, not exit: forward.py imports this module too)
-            print(f"=== latex-workbench: ignoring {entry!r} in {setting_name(name)}, not a host name (or host:port)", file=sys.stderr, flush=True)
+            print(f"=== latex-workbench: ignoring {entry!r} in {name}, not a host name (or host:port)", file=sys.stderr, flush=True)
     return found
 
 
@@ -322,9 +284,9 @@ AGENT_ENV = [name for name in re.split(r"[\s,]+", setting("LATEX_WORKBENCH_AGENT
 AGENT_TIMEOUT = 90
 if AGENT_CMD and SHARED:  # (warn, not exit: forward.py imports this module too)
     print("=== latex-workbench: ignoring LATEX_WORKBENCH_AGENT_CMD, which shared mode never runs", file=sys.stderr, flush=True)
-if any(name.startswith((PREFIX, OLD_PREFIX)) for name in AGENT_ENV):
-    print("=== latex-workbench: LATEX_WORKBENCH_AGENT_ENV never passes latex-workbench's own settings (LATEX_WORKBENCH_*,"
-          " LATEX_LIVE_*) on", file=sys.stderr, flush=True)
+if any(name.startswith(PREFIX) for name in AGENT_ENV):
+    print("=== latex-workbench: LATEX_WORKBENCH_AGENT_ENV never passes latex-workbench's own settings (LATEX_WORKBENCH_*) on",
+          file=sys.stderr, flush=True)
 
 
 # Sizes are in decimal units throughout (a MB is 1,000,000 bytes), as the docs and the viewer give them.

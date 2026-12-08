@@ -1,6 +1,6 @@
 """latex-workbench: LaTeX Workshop-style live preview without the extension.
 
-The latex-workbench command (cli; from a checkout, live.py) runs main from a paper's root folder: `latexmk -pvc`
+The latex-workbench command (cli; without installing it, live.py) runs main from a paper's root folder: `latexmk -pvc`
 rebuilds the document into build/ whenever one of its files changes, latex_report.py publishes <doc>.pdf after each
 successful pass, and the server sends the PDF.js viewer (viewer.html, viewer/) and the JSON it asks for, behind the
 hub's one port for every preview on the machine. This folder holds all it runs and serves, installed as it is. With

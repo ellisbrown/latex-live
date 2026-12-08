@@ -1,6 +1,6 @@
 """Auto-commit (shared mode, LATEX_WORKBENCH_COMMIT=1): what the server writes for each user (their saves, their
 notes) is committed to git as theirs, one commit per pause of theirs (LATEX_WORKBENCH_COMMIT_IDLE seconds),
-only the files the server wrote for them, with a "Latex-Live-Shared: <user id>" trailer; the owner
+only the files the server wrote for them, with a "Latex-Workbench-Shared: <user id>" trailer; the owner
 commits everything pending at once with POST /commit. A file the Files tab made, uploaded, renamed or removed
 is committed so too: added to git, or its removal. A commit takes a whole file, so before the server
 writes a file for one user, what it wrote there for others is committed first (commit_others): each
@@ -250,7 +250,7 @@ def claim_leftovers(server):
             entry["paths"][rel] = ("edit", server.write_seq)
         save_pending(server)
     print(f"=== latex-workbench: no one's saves account for the uncommitted edits in {', '.join(left)}; committing them as the"
-          " owner's (Latex-Live-Shared: unattributed)", flush=True)
+          " owner's (Latex-Workbench-Shared: unattributed)", flush=True)
 
 
 def start_commits(server):
@@ -431,7 +431,7 @@ def commit_files(server, user, paths):
             subject, trailer = f"{name}: {verb} {listed}", user["id"]
         r = run(["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "gc.auto=0", "-c", f"user.name={owner}",
                  "-c", f"user.email={owner_email}", "commit", "--only", f"--author={name} <{email}>",
-                 "-m", f"{subject}\n\nLatex-Live-Shared: {trailer}", "--", *files], write=True)  # (as before 0.5.0: one name in a paper's history)
+                 "-m", f"{subject}\n\nLatex-Workbench-Shared: {trailer}", "--", *files], write=True)
         if r.code != 0:
             raise RuntimeError((r.err.strip() or r.text.strip() or f"git commit failed ({r.code})").splitlines()[-1])
         added = []  # (committed)

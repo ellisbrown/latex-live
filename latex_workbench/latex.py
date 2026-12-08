@@ -64,10 +64,9 @@ def source_tree(paper_root, doc):
 
 def pick_doc(paper_root, docs):
     """The root document whose sources were edited last. On a tie (the newest file is shared, e.g.
-    a preamble), the one last built here (build/latex-live-doc: named as before 0.5.0, which previews of either
-    version write and read)."""
+    a preamble), the one last built here (build/latex-workbench-doc)."""
     try:
-        with open(os.path.join(paper_root, config.BUILD, "latex-live-doc")) as f:
+        with open(os.path.join(paper_root, config.BUILD, "latex-workbench-doc")) as f:
             last = f.read().strip()
     except OSError:
         last = None

@@ -19,7 +19,7 @@ import threading
 import types
 import urllib.parse
 
-from .base import ENV, HERE, LOGS, PORT, START_LOCK, TOKEN, fail, hub
+from .base import ENV, HERE, LOGS, PACKAGE, PORT, START_LOCK, TOKEN, fail, hub
 
 
 CAPS = ("comment", "edit", "rebuild", "compare", "switch", "openHost", "synctexPost", "baseline", "download", "arxiv", "checks", "logs", "history", "restore",
@@ -103,7 +103,7 @@ def start(paper, doc="main", *extra, env=None, port=PORT):
         LOGS.append(os.path.join(paper, "..", f"live-{len(LOGS)}.log"))
         path = LOGS[-1]
     with open(path, "w") as log:
-        proc = subprocess.Popen([sys.executable, os.path.join(HERE, "live.py"), f"{doc}.tex", "--no-open", "--port", str(port), *extra],
+        proc = subprocess.Popen([sys.executable, os.path.join(PACKAGE, "live.py"), f"{doc}.tex", "--no-open", "--port", str(port), *extra],
                                 cwd=paper, stdout=log, stderr=subprocess.STDOUT, start_new_session=True, env=env or ENV)
     proc.log = path
     return proc
@@ -114,7 +114,7 @@ def request(path, token=None, method="GET", body=None, cookie=None, headers=None
     conn = http.client.HTTPConnection("127.0.0.1", hub["port"], timeout=30)
     if token:
         path += ("&" if "?" in path else "?") + f"t={token}"
-    sent = {"Cookie": f"latex_live={cookie}"} if cookie else {}
+    sent = {"Cookie": f"latex_workbench={cookie}"} if cookie else {}
     if body is not None:
         sent["Content-Type"] = "application/json"
     sent.update(headers or {})

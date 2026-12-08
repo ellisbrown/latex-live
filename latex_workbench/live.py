@@ -1,5 +1,6 @@
 """A preview, as a script: what `latex-workbench [doc] [options]` runs in place of itself (cli), so that the preview's
-process is `python .../live.py ...`, as a checkout's is (instances.is_live_argv). It takes this folder off Python's path
+process is `python .../live.py ...` (instances.is_live_argv); and latex-workbench from a checkout without installing it
+(`python3 <checkout>/latex_workbench/live.py [doc] [options]`, `... live.py forward FILE LINE`). It takes this folder off Python's path
 (the package's modules are not to be found as top-level ones) and loads the package from it by its path, which puts
 nothing else of the folder above (site-packages, say) ahead of the standard library, and no other copy of the package
 in its place."""

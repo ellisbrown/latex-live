@@ -230,7 +230,7 @@ def fetch(url, accept="application/json", background=False):
                 raise LookupBusy()
             net_next[host] = turn + HOSTS[host]
         time.sleep(turn - now)
-        agent = f"latex-workbench/{config.VERSION} (+https://github.com/ellisbrown/latex-live)"
+        agent = f"latex-workbench/{config.VERSION} (+https://github.com/ellisbrown/latex-workbench)"
         req = urllib.request.Request(url, headers={"User-Agent": agent, "Accept": accept})
         deadline = time.monotonic() + NET_TIMEOUT
         with OPENER.open(req, timeout=NET_TIMEOUT) as r:

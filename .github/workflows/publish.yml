@@ -1,0 +1,58 @@
+# Publishes a release on PyPI as latex-workbench: the sdist and the wheel built from its tag, uploaded with PyPI's
+# trusted publishing (OIDC: no token is stored anywhere; PyPI trusts this workflow, publish.yml, in the pypi
+# environment of ellisbrown/latex-workbench). Runs when a release is published, and by hand on a tag (Run workflow,
+# or gh run rerun) once a failed upload's cause is fixed. CONTRIBUTING.md has the release steps and the one-time setup.
+name: publish
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: The tag is v<VERSION>
+        shell: bash
+        run: |
+          version=$(cat latex_workbench/VERSION)
+          if [ "$GITHUB_REF" != "refs/tags/v$version" ]; then
+            echo "::error::publish runs on the release's tag, v$version (latex_workbench/VERSION), not on $GITHUB_REF"
+            exit 1
+          fi
+      - name: Build the sdist and the wheel
+        run: uv build
+      - name: Check them
+        shell: bash
+        run: |
+          uvx twine check --strict dist/*
+          version=$(cat latex_workbench/VERSION)
+          ls dist/latex_workbench-"$version".tar.gz dist/latex_workbench-"$version"-py3-none-any.whl
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/latex-workbench/
+    permissions:
+      id-token: write  # (the OIDC token that PyPI exchanges for a short-lived upload token: this job only)
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3

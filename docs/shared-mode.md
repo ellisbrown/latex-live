@@ -8,7 +8,7 @@ its notes, or with its notes in the margin or as PDF comments. The preview runs 
 of the paper (a git worktree on its own branch) and can commit each person's
 edits to git as theirs, for you to merge.
 
-A shared instance is a `latex-workbench` run (or a checkout's `live.py`) with `LATEX_WORKBENCH_USERS` set to a users
+A shared instance is a `latex-workbench` run with `LATEX_WORKBENCH_USERS` set to a users
 file. It needs rootless podman and the TeX Live image, so set up
 [your own previews](setup.md) first.
 
@@ -221,7 +221,7 @@ LATEX_WORKBENCH_COMMIT=1 \
 latex-workbench --port 44120 --no-open
 ```
 
-(From a checkout, run `python3 ~/.local/share/latex-workbench/live.py` in place
+(Without installing, run `python3 <checkout>/latex_workbench/live.py` in place
 of `latex-workbench`.)
 
 The reverse proxy or tunnel must run on this machine too, and pass the
@@ -256,7 +256,7 @@ Without printing a token. As the owner, with this instance's token:
 
 ```bash
 TOKEN=$(cat ~/.config/latex-workbench-shared/token)
-curl -s -b "latex_live=$TOKEN" http://127.0.0.1:44120/me | grep -o '"role": "[a-z]*"'   # "role": "owner"
+curl -s -b "latex_workbench=$TOKEN" http://127.0.0.1:44120/me | grep -o '"role": "[a-z]*"'   # "role": "owner"
 ```
 
 As a coauthor, the way the proxy asks:
@@ -276,9 +276,8 @@ previews use on `localhost`.
 ### 5. Keep it running
 
 A systemd user service keeps it running, restarting it whenever it exits. (One
-set up before 0.5.0, such as `latex-live-shared` with `LATEX_LIVE_*` settings and
-`live.py` from a `latex-live` checkout, keeps working as it is: the old names of
-the settings still work.) Put
+set up before 0.5.0, with `LATEX_LIVE_*` settings and a latex-live checkout's
+`live.py`, needs the new names: see [From latex-live](setup.md#from-latex-live-before-050).) Put
 this in `~/.config/systemd/user/latex-workbench-shared.service`, with your paths
 and the settings of step 3 (`%h` is your home folder; systemd doesn't expand
 `~`):
@@ -307,8 +306,8 @@ WantedBy=default.target
 Then run `systemctl --user daemon-reload && systemctl --user enable --now
 latex-workbench-shared`.
 
-- From a checkout, the command is `ExecStart=/usr/bin/python3
-  %h/.local/share/latex-workbench/live.py --port 44120 --no-open`.
+- Without installing, the command is `ExecStart=/usr/bin/python3
+  <checkout>/latex_workbench/live.py --port 44120 --no-open`.
 - If `podman` is outside the `PATH` that `systemctl --user show-environment`
   shows, add an `Environment=PATH=...` line.
 - With lingering on (see [Keeping the image](setup.md#keeping-the-image)), it

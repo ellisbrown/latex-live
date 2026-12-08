@@ -1,6 +1,6 @@
 """Where the checks run and how they report: the checkout (HERE), the block of ports they take (below the ports
 that outgoing connections take), the environment of the instances they start (ENV: a state folder of their own,
-none of the user's LATEX_WORKBENCH_* or LATEX_LIVE_* settings), and the output (ok, fail, wait_for, redacting tokens) of checks that run in
+none of the user's LATEX_WORKBENCH_* settings, nor old LATEX_LIVE_* ones), and the output (ok, fail, wait_for, redacting tokens) of checks that run in
 threads beside each other (in_thread), the first failure stopping them all."""
 
 import os
@@ -19,8 +19,8 @@ PACKAGE = os.path.join(HERE, "latex_workbench")  # (latex-workbench's own folder
 
 
 def check_setting(name):
-    """A setting of the checks' own (LATEX_WORKBENCH_CHECK_*), else by its name before 0.5.0 (LATEX_LIVE_CHECK_*)."""
-    return os.environ[name] if name in os.environ else os.environ.get(name.replace("LATEX_WORKBENCH_", "LATEX_LIVE_", 1))
+    """A setting of the checks' own (LATEX_WORKBENCH_CHECK_*), or None."""
+    return os.environ.get(name)
 
 
 PORTS = 30  # (the block of ports the checks take, from PORT on)
@@ -85,16 +85,17 @@ LOGS = []  # the instances' output, shown on failure
 OUT_LOCK, START_LOCK, STOPPING = threading.Lock(), threading.Lock(), threading.Event()
 # For the instances: their own token and instance list (live_checks), a protected marker, token mode (so macOS's
 # local-mode default doesn't disable the token checks; local_access_checks tests local mode itself), and none of
-# the user's own settings, under either name, but the TeX image (LATEX_WORKBENCH_IMAGE: the TeX the checks build with).
+# the user's own settings (nor old LATEX_LIVE_* ones, which a preview warns about) but the TeX image (LATEX_WORKBENCH_IMAGE:
+# the TeX the checks build with).
 ENV = {k: v for k, v in os.environ.items() if k != "VSCODE_IPC_HOOK_CLI"
-       and (not k.startswith(("LATEX_WORKBENCH_", "LATEX_LIVE_")) or k in ("LATEX_WORKBENCH_IMAGE", "LATEX_LIVE_IMAGE"))}
+       and (not k.startswith(("LATEX_WORKBENCH_", "LATEX_LIVE_")) or k == "LATEX_WORKBENCH_IMAGE")}
 ENV["LATEX_WORKBENCH_PROTECTED"] = r"\\eb\{left as is\}"
 ENV["LATEX_WORKBENCH_LOCAL"] = "0"
 
 
 def redact(text):
     """Never print a token: as a URL parameter, a cookie, or itself."""
-    text = re.sub(r"(\bt=|latex_live=)[A-Za-z0-9_-]{8,}", r"\1REDACTED", str(text))  # (\b: not TeX's "format=pdflatex")
+    text = re.sub(r"(\bt=|latex_workbench=)[A-Za-z0-9_-]{8,}", r"\1REDACTED", str(text))  # (\b: not TeX's "format=pdflatex")
     for secret in (TOKEN[0], *SECRETS):
         if secret:
             text = text.replace(secret, "REDACTED")

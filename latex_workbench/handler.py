@@ -143,11 +143,11 @@ class Handler(BaseHandler):
 
     def misdirected(self):
         """A request the hub meant for another paper or another mode (HubHandler.forward): answered 421."""
-        want = self.headers.get("X-Latex-Live-Paper")
+        want = self.headers.get("X-Latex-Workbench-Paper")
         if want and want != self.server.paper_id:
             self.send_error(421, f"this preview is {self.server.paper_id}, not {want}")
             return True
-        hub_local = self.headers.get("X-Latex-Live-Local")
+        hub_local = self.headers.get("X-Latex-Workbench-Local")
         if (hub_local is not None and hub_local != ("1" if config.LOCAL else "0")) or (
                 config.LOCAL and want is not None and hub_local is None):
             self.send_error(421, "this preview runs in another mode (local vs token)")

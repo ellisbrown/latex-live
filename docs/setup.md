@@ -47,29 +47,30 @@ git --version
 ## 2. Install latex-workbench and the TeX image
 
 ```bash
-uv tool install git+https://github.com/ellisbrown/latex-live    # or: pipx install git+https://github.com/ellisbrown/latex-live
+uv tool install latex-workbench                                  # or: pipx install latex-workbench
 podman pull docker.io/minidocks/texlive:2024-full                # Linux, once: a 4.6 GB download, about 8 GB on disk
 ```
 
-This installs the `latex-workbench` command (into `~/.local/bin`, which should
-be on your `PATH`; `uv tool update-shell` or `pipx ensurepath` puts it there).
-It needs [uv](https://docs.astral.sh/uv/) or pipx; with neither, `python3 -m
-pip install --user git+https://github.com/ellisbrown/latex-live` works too. A
-release instead of the newest code: add its tag, e.g. `...latex-live@v0.5.0`.
-A folder with the code (a checkout, say) installs the same way, by its path.
+This installs the `latex-workbench` command from PyPI (into `~/.local/bin`,
+which should be on your `PATH`; `uv tool update-shell` or `pipx ensurepath`
+puts it there). It needs [uv](https://docs.astral.sh/uv/) or pipx; with
+neither, `python3 -m pip install --user latex-workbench` works too. The newest
+code instead of the latest release: `uv tool install
+git+https://github.com/ellisbrown/latex-workbench`.
 
-**Or run it from a checkout,** to change it or to follow `main` with
+**Or install it from a checkout,** to change it or to follow `main` with
 `git pull`:
 
 ```bash
-git clone https://github.com/ellisbrown/latex-live ~/.local/share/latex-workbench
+git clone https://github.com/ellisbrown/latex-workbench
+uv tool install -e ./latex-workbench    # or: pipx install -e ./latex-workbench
 ```
 
-Then, wherever this guide says `latex-workbench`, run
-`python3 ~/.local/share/latex-workbench/live.py` (e.g. `live.py --no-open`,
-`live.py init`); forward search is `forward.py FILE LINE` there. A checkout from
-before 0.5.0, such as `~/.local/share/latex-live`, works where it is (see [From
-latex-live](#from-latex-live-before-050)).
+`-e` (editable) has the command run the checkout's code, so a `git pull`
+updates it. Without installing anything, `python3 latex-workbench/latex_workbench/live.py`
+runs the same command from a checkout, wherever this guide says
+`latex-workbench` (e.g. `.../live.py --no-open`, `.../live.py init`,
+`.../live.py forward FILE LINE`).
 
 pdflatex, bibtex and latexdiff run in that TeX Live 2024 image, which is close
 to Overleaf, and so does synctex unless the host has one; latexmk runs on the
@@ -99,9 +100,8 @@ Expected output, in order:
    single-user warning line, and no `?t=`), or in token mode
    `=== latex-workbench: viewer (on a remote machine, forward port 44100 first): http://localhost:44100/p/...?t=...`
    (a second, direct URL follows with `LATEX_WORKBENCH_HOST`). The first run
-   creates the token, `~/.config/latex-workbench/token` (mode 0600; in
-   `~/.config/latex-live/` instead, the state folder of a setup from before
-   0.5.0, if that is there), which every checkout shares (kept in local mode too, so switching to token mode needs no
+   creates the token, `~/.config/latex-workbench/token` (mode 0600), which every
+   install shares (kept in local mode too, so switching to token mode needs no
    setup). If others can read an existing token file, latex-workbench makes
    it private (`chmod 600`) and says so: delete it and restart your previews for
    a new token if anyone may have read it.
@@ -115,7 +115,7 @@ Check it without printing the token:
 
 ```bash
 PORT=$(python3 -c 'import json; print(json.load(open("build/<doc>-live.lock"))["port"])')
-TOKEN=$(cat ~/.config/latex-workbench/token 2>/dev/null || cat ~/.config/latex-live/token)   # (latex-live: from before 0.5.0)
+TOKEN=$(cat ~/.config/latex-workbench/token)
 curl -s "http://127.0.0.1:$PORT/status/<doc>.pdf?t=$TOKEN" | python3 -m json.tool | grep '"ok"'   # "ok": true
 ```
 
@@ -143,8 +143,8 @@ what it did; it replaces an existing `tasks.json` or adds the key only once you
 say yes (or with `--force`; the old `tasks.json` is kept as `tasks.json.bak`,
 its preview task's settings move to the new one, and it names the old file's
 other tasks), and a `tasks.json` that is in git only with `--force`.
-From a checkout, `python3 ~/.local/share/latex-workbench/live.py init` writes
-tasks that run the checkout's `live.py` and `forward.py`.
+Run without installing (`python3 <checkout>/latex_workbench/live.py init`), it
+writes tasks that run that `live.py`.
 
 The tasks, to write or adjust by hand (the commands are those of your install,
 which `init` puts in):
@@ -187,10 +187,11 @@ which `init` puts in):
 }
 ```
 
-From a checkout, the first command is `python3 ${env:HOME}/.local/share/latex-workbench/live.py --no-open --replace`,
-and the second task runs `python3` with the args `["${env:HOME}/.local/share/latex-workbench/forward.py", "${file}", "${lineNumber}"]`.
+Without installing, the first command is `python3 <checkout>/latex_workbench/live.py --no-open --replace`,
+and the second task runs `python3` with the args `["<checkout>/latex_workbench/live.py", "forward", "${file}", "${lineNumber}"]`.
 Use the Python itself (e.g. `/usr/bin/python3`) if your `python3` is a wrapper
-(see [Troubleshooting](#troubleshooting)).
+(see [Troubleshooting](#troubleshooting)); for the installed command, install it
+with that Python (`uv tool install --python /usr/bin/python3 ...`).
 
 For a folder with several papers (say, a notes repository with each paper in a
 subfolder), add a copy of the first task whose command passes the current file,
@@ -253,52 +254,43 @@ Check that:
 
 ```bash
 uv tool upgrade latex-workbench     # or: pipx upgrade latex-workbench
-git -C ~/.local/share/latex-workbench pull    # from a checkout
+git -C <checkout> pull              # installed from a checkout with -e
 ```
 
 Then restart the task with Cmd+Shift+B; until then, the viewer shows "restart
-to update". With the installed command, restart it right away: an upgrade
-replaces the installed files, which a preview still running reads as it builds
-(a checkout keeps the old paths working until the restart). Releases are tagged `v<VERSION>` (`latex-workbench --version` prints
-the version, and the viewer's ⋯ menu shows it), with notes on the GitHub
-releases page. To stay on a release, install its tag (e.g.
-`uv tool install --force git+https://github.com/ellisbrown/latex-live@v0.5.0`), or
-check it out (`git -C ~/.local/share/latex-workbench checkout v0.5.0`).
+to update". Restart it right away: an update replaces the files that a preview
+still running reads as it builds. Releases are tagged `v<VERSION>`
+(`latex-workbench --version` prints the version, and the viewer's ⋯ menu shows
+it), with notes on the GitHub releases page and on PyPI. To stay on a release,
+install that version (e.g. `uv tool install --force latex-workbench==0.5.0`), or
+check its tag out in your checkout (`git -C <checkout> checkout v0.5.0`).
 `uv tool uninstall latex-workbench` (or `pipx uninstall latex-workbench`)
 removes the command; the state folder stays. To propose a change, see
 [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## From latex-live (before 0.5.0)
 
-latex-workbench was called latex-live before 0.5.0. Updating needs no change to
-your setup: what you set up under the old names keeps working.
+latex-workbench was called latex-live before 0.5.0, and 0.5.0 reads nothing
+under the old names. To move a setup from before:
 
-- **The checkout and the VS Code tasks:** a checkout cloned as
-  `~/.local/share/latex-live` stays where it is, and tasks that run its
-  `live.py` and `forward.py` work as before. To move to the installed command,
-  install it (step 2) and run `latex-workbench init --force` in the paper's
-  folder, which replaces the tasks (keeping the old file as `tasks.json.bak`,
-  and the preview task's settings).
-- **The command:** `latex-live`, installed with the package, still runs
-  latex-workbench (with a line saying it is now called latex-workbench).
-- **Settings:** each [environment variable](#environment-variables) also works
-  by its old name, `LATEX_LIVE_*` (e.g. `LATEX_LIVE_ANON_TERMS`); when both are
-  set, the `LATEX_WORKBENCH_*` one wins.
-- **The state folder:** while `~/.config/latex-workbench` doesn't exist (or
-  holds no `token` yet), `~/.config/latex-live` is used as it is (the token, the
-  `port` file, the running previews), so previews from before and after the
-  update share one hub, one token and one list. Leave it where it is, and put
-  what the docs say goes in the state folder (a `port` file, say) there.
-- **Papers:** a `% latex-live: notes ...` declaration still declares note
-  macros ([Notes](viewer.md#notes)).
-- **The viewer:** what your browser remembered (theme, layout, open files,
-  unsaved edits) carries over on the first load.
-- **The TeX image's container** (`latex-live-texlive` in [Keeping the
-  image](#keeping-the-image)) and a [shared instance](shared-mode.md)'s service
-  and settings keep working under their names.
-
-A preview that runs while you update keeps running, and its viewer shows
-"restart to update" until its task restarts.
+1. Install the command (step 2), e.g. `uv tool install latex-workbench`, or
+   from a checkout with `-e`. A checkout of latex-live
+   (`~/.local/share/latex-live`, say) can stay as one of latex-workbench: point
+   it at the new address (`git remote set-url origin
+   https://github.com/ellisbrown/latex-workbench`) and pull, or clone again.
+   Its `live.py` and `forward.py` at the top are gone.
+2. Move the state folder: `mv ~/.config/latex-live ~/.config/latex-workbench`
+   (the token, so your bookmarked links keep working, and the `port` file).
+3. Rename the settings: `LATEX_LIVE_*` is `LATEX_WORKBENCH_*` (e.g.
+   `LATEX_WORKBENCH_ANON_TERMS`). A preview says which old ones it ignores.
+4. Rewrite the VS Code tasks: `latex-workbench init --force` in the paper's
+   folder (it keeps the old file as `tasks.json.bak`, and the preview task's
+   settings: rename them as in 3).
+5. In papers, `% latex-live: notes ...` is `% latex-workbench: notes ...`.
+6. Stop every preview of the old version, then start the new ones. The two
+   don't share a hub, and the browser signs in again (open the link with `?t=`
+   once); what it remembered (theme, layout, open files, unsaved edits) starts
+   afresh.
 
 ## Ports and the token
 
@@ -310,8 +302,7 @@ A preview that runs while you update keeps running, and its viewer shows
   and `/papers` lists them too.
 - **Moving the ports.** The hub's port is `--port`, else `$LATEX_WORKBENCH_PORT`,
   else the number in the `port` file of the state folder
-  (`~/.config/latex-workbench/port`, or `~/.config/latex-live/port` for a state folder
-  from before 0.5.0), else 44100; the previews take the ten ports
+  (`~/.config/latex-workbench/port`), else 44100; the previews take the ten ports
   after it. Use the file to move every preview at once, e.g.
   `echo 28100 > ~/.config/latex-workbench/port`, then restart the preview tasks and
   update the ports in step 5.
@@ -367,11 +358,9 @@ A preview that runs while you update keeps running, and its viewer shows
   latex-workbench's own scripts, and no other site may frame them (VS Code's
   Simple Browser may).
 - **The state folder** is `~/.config/latex-workbench` (`$XDG_CONFIG_HOME/latex-workbench`
-  if that is set, or `$LATEX_WORKBENCH_STATE`), or `~/.config/latex-live` if
-  that exists and `~/.config/latex-workbench` doesn't, or holds no `token` (from
-  before 0.5.0). It
-  holds the token, the `port` file, the hub's lock and the list of running
-  instances, shared by every checkout of latex-workbench.
+  if that is set, or `$LATEX_WORKBENCH_STATE`). It holds the token, the `port`
+  file, the hub's lock and the list of running instances, shared by every
+  install of latex-workbench.
 
 ## Options
 
@@ -381,9 +370,8 @@ latex-workbench forward FILE LINE
 latex-workbench init [FOLDER] [--force] [--no-key]
 ```
 
-From a checkout, `live.py` takes the same (and `forward.py FILE LINE` is
-forward search). A document named `forward` or `init` is given with its
-`.tex`.
+Without installing, `python3 <checkout>/latex_workbench/live.py` takes the same.
+A document named `forward` or `init` is given with its `.tex`.
 
 - **`forward FILE LINE`:** shows that line of the file in the viewer of its
   paper (forward search; the VS Code task of step 4 runs it).
@@ -426,9 +414,8 @@ Set these in the VS Code task's `options.env` (step 4). Those for shared mode
 are in [shared-mode.md](shared-mode.md#settings). An on/off setting takes `1`
 or `0`; another value is taken as its default, with a warning (a shared
 instance refuses to start with one in `LATEX_WORKBENCH_COMMIT` or
-`LATEX_WORKBENCH_LOOKUPS`). Each also works by its name before 0.5.0,
-`LATEX_LIVE_*` (e.g. `LATEX_LIVE_ANON_TERMS`); when both are set, the
-`LATEX_WORKBENCH_*` one wins.
+`LATEX_WORKBENCH_LOOKUPS`). Their names before 0.5.0, `LATEX_LIVE_*`, are not
+read (a preview says which it ignores).
 
 - `LATEX_WORKBENCH_ANON_TERMS`: a regular expression of affiliations and other
   terms that identify the authors, for the anonymity check, e.g.
@@ -445,7 +432,7 @@ instance refuses to start with one in `LATEX_WORKBENCH_COMMIT` or
   change it there like any other text.
 - `LATEX_WORKBENCH_AGENT_CMD`: an [agent plugin](agent-plugins.md) for the source
   pane's "Polish with the agent", e.g. `/path/to/agent-claude.sh` (a copy of the
-  repository's `examples/agent-claude.sh`, or the file in a checkout).
+  repository's `examples/agent-claude.sh`, or that file in a checkout).
   Off by default, and never in shared mode. `LATEX_WORKBENCH_AGENT_ENV` names the
   variables it gets besides a minimal environment, separated by commas.
 - `LATEX_WORKBENCH_EDITOR`: the editor command that double-click opens the source
@@ -501,8 +488,7 @@ instance refuses to start with one in `LATEX_WORKBENCH_COMMIT` or
   Code task's `options.env` to pin either mode. Never allowed in shared mode or
   with `LATEX_WORKBENCH_HOST`/`LATEX_WORKBENCH_ALLOWED_HOSTS`.
 - `LATEX_WORKBENCH_PORT`: the hub's port (see [Ports and the token](#ports-and-the-token)).
-- `LATEX_WORKBENCH_STATE`: the state folder (default `~/.config/latex-workbench`, or
-  `~/.config/latex-live` while only that one exists: see [Ports and the token](#ports-and-the-token)).
+- `LATEX_WORKBENCH_STATE`: the state folder (default `~/.config/latex-workbench`: see [Ports and the token](#ports-and-the-token)).
 - `LATEX_WORKBENCH_IMAGE`: the TeX Live image that TeX runs in (default
   `docker.io/minidocks/texlive:2024-full`), e.g. a smaller one that has what
   your papers use.
@@ -533,8 +519,7 @@ WantedBy=default.target
 
 Then run `systemctl --user daemon-reload && systemctl --user start
 latex-workbench-texlive`. It starts again at boot and pulls the image if it is
-missing. The container's name is yours to choose: one set up before 0.5.0 as
-`latex-live-texlive` keeps working as it is.
+missing.
 
 ## Troubleshooting
 
@@ -543,12 +528,12 @@ missing. The container's name is yours to choose: one set up before 0.5.0 as
 | ⚠ TeX image missing in the viewer, or `is not pulled` in the task output | Pull the image (step 2). No restart is needed. If it keeps disappearing, a cleanup job is probably pruning unused podman images (`podman system prune -a`). See [Keeping the image](#keeping-the-image). |
 | `already running for <doc>.tex` | Another instance builds that document, e.g. from another VS Code window, and still answers. It prints that instance's URL; `--replace` (which the VS Code task in step 4 passes) stops it and runs here instead. `http://localhost:44100/papers` lists every running preview. |
 | "restart to update" in the viewer | latex-workbench changed on disk (e.g. after a pull) since the task started. Restart the task, then reload. |
-| 403 in the browser | Open the full URL with `?t=` once. The token is in the state folder's `token` file (`~/.config/latex-workbench/token`, or `~/.config/latex-live/token` from before 0.5.0). |
+| 403 in the browser | Open the full URL with `?t=` once. The token is in the state folder's `token` file (`~/.config/latex-workbench/token`). |
 | 403 `this preview does not answer to <name>` | The browser reaches the preview under a name or port it doesn't answer to (see [Ports and the token](#ports-and-the-token)): forward the port to the same number, or add the name to `LATEX_WORKBENCH_HOST` or `LATEX_WORKBENCH_ALLOWED_HOSTS` in the task's `options.env`, and restart the task. |
 | Stopping the task leaves latexmk running | Your `python3` may be a wrapper that doesn't pass signals on. Use the interpreter itself, e.g. `/usr/bin/python3`. |
 | Double-click opens the browser editor, not VS Code | latex-workbench runs outside a VS Code terminal, so `code` can't reach the window. Start it with the VS Code task, or set `LATEX_WORKBENCH_EDITOR`. |
 | Double-click does nothing, or says the image is not pulled | Without a `synctex` on the host, SyncTeX runs in the image: pull it (step 2). |
-| `port 44100 is taken, so the hub waits for it` | Another program holds 44100, or, if the message says it is among the ports for outgoing connections, a connection may hold it for a while. Move latex-workbench for good with `echo 28100 > ~/.config/latex-workbench/port` (in `~/.config/latex-live` if that is your state folder) (or the port the message suggests; every preview reads it; the previews' own ports follow, from 28101), restart the preview tasks, and update the ports in step 5. Meanwhile each viewer works on its preview's own port, which the task prints; forward that port by hand. |
+| `port 44100 is taken, so the hub waits for it` | Another program holds 44100, or, if the message says it is among the ports for outgoing connections, a connection may hold it for a while. Move latex-workbench for good with `echo 28100 > ~/.config/latex-workbench/port` (or the port the message suggests; every preview reads it; the previews' own ports follow, from 28101), restart the preview tasks, and update the ports in step 5. Meanwhile each viewer works on its preview's own port, which the task prints; forward that port by hand. |
 | Every `localhost:44100/p/...` viewer hangs | The preview serving the hub is paused (Ctrl+Z in its terminal: run `fg` there) or stuck. Starting a preview of another document (or with `--replace`) replaces a stuck one after about 10 s. |
 | `no free port in 44101-44110` | Too many previews: stop old ones (`pgrep -af /live.py` on Linux; `pgrep -fl /live.py` on macOS). |
 | Viewer shows an old PDF with a red banner | The last build failed and the previous PDF was kept. Click the error to open it. |

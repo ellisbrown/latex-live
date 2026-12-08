@@ -737,70 +737,48 @@ def runner_checks():
 
 
 def old_names_checks():
-    """Each setting by its name before 0.5.0 (LATEX_LIVE_* for LATEX_WORKBENCH_*), the same in config, latex_report.py and
-    standby.py: the new name wins whenever it is set (even to nothing), quietly; an on/off setting's warning names the
-    one that is set. The state folder: LATEX_WORKBENCH_STATE or LATEX_LIVE_STATE, else ~/.config/latex-workbench, unless
-    ~/.config/latex-live is there and it isn't, or holds no token (used as it is, never moved). A preview drops the
-    internal settings it inherited under their old names (config.INTERNAL)."""
+    """latex-workbench's settings are read by their names only (LATEX_WORKBENCH_*), never by those before 0.5.0
+    (LATEX_LIVE_*): in config, latex_report.py and standby.py, and as on/off settings; a preview says it ignores those it
+    finds. The state folder is LATEX_WORKBENCH_STATE, else ~/.config/latex-workbench: never ~/.config/latex-live (the
+    one before 0.5.0), even when only that one is there, nor LATEX_LIVE_STATE."""
     from latex_workbench import config, standby
     from latex_workbench import latex_report
-    for env, want in (({"LATEX_WORKBENCH_CHECK_X": "new"}, "new"), ({"LATEX_LIVE_CHECK_X": "old"}, "old"),
-                      ({"LATEX_WORKBENCH_CHECK_X": "new", "LATEX_LIVE_CHECK_X": "old"}, "new"),
+    for env, want in (({"LATEX_WORKBENCH_CHECK_X": "new"}, "new"), ({"LATEX_LIVE_CHECK_X": "old"}, "unset"),
                       ({"LATEX_WORKBENCH_CHECK_X": "", "LATEX_LIVE_CHECK_X": "old"}, ""), ({}, "unset")):
         got = [config.setting("LATEX_WORKBENCH_CHECK_X", "unset", env=env), latex_report.setting("LATEX_WORKBENCH_CHECK_X", "unset", env=env),
                standby.setting("LATEX_WORKBENCH_CHECK_X", "unset", env=env)]
         if got != [want] * 3:
             fail(f"a setting given as {env}: {got} (config, latex_report.py, standby.py), not {want!r}")
-    for env, default, want in (({"LATEX_LIVE_CHECK_FLAG": "1"}, False, True), ({"LATEX_WORKBENCH_CHECK_FLAG": "0", "LATEX_LIVE_CHECK_FLAG": "1"}, True, False),
-                               ({"LATEX_WORKBENCH_CHECK_FLAG": "", "LATEX_LIVE_CHECK_FLAG": "0"}, True, True)):
-        clean = {k: v for k, v in os.environ.items() if "CHECK_FLAG" not in k}
-        with patched(os, environ={**clean, **env}), contextlib.redirect_stderr(io.StringIO()) as err:
-            got = config.flag("LATEX_WORKBENCH_CHECK_FLAG", default)
-        if got is not want or err.getvalue():
-            fail(f"an on/off setting given as {env} (default {default}): {got}, {err.getvalue()!r}")
-    with patched(os, environ={**os.environ, "LATEX_LIVE_CHECK_FLAG": "yes"}), contextlib.redirect_stderr(io.StringIO()) as err:
-        config.flag("LATEX_WORKBENCH_CHECK_FLAG", False)
-    if "LATEX_LIVE_CHECK_FLAG must be 1" not in err.getvalue():
-        fail(f"the warning about an invalid on/off setting set by its name before 0.5.0 names another: {err.getvalue()!r}")
-    env = {"LATEX_WORKBENCH_EXEC": "a", "LATEX_LIVE_EXEC": "b", "OTHER": "c"}
-    config.drop_setting("LATEX_WORKBENCH_EXEC", env)
-    if env != {"OTHER": "c"}:
-        fail(f"config.drop_setting leaves {env}")
-    if standby.both_names(LATEX_WORKBENCH_RUN="r") != {"LATEX_WORKBENCH_RUN": "r", "LATEX_LIVE_RUN": "r"} \
-            or not {"LATEX_LIVE_EARLY_LABEL", "LATEX_LIVE_CLEAN_PASS"} <= set(standby.PASS_ONLY) or "LATEX_LIVE_STANDBY_OWNER" not in standby.NOT_KEY:
-        fail("a standby's record lacks the names before 0.5.0 that a preview from before then reads, or keys on one that varies")
+    clean = {k: v for k, v in os.environ.items() if "CHECK_FLAG" not in k}
+    with patched(os, environ={**clean, "LATEX_LIVE_CHECK_FLAG": "1"}), contextlib.redirect_stderr(io.StringIO()) as err:
+        got = config.flag("LATEX_WORKBENCH_CHECK_FLAG", False)
+    if got or err.getvalue():
+        fail(f"an on/off setting given only as LATEX_LIVE_CHECK_FLAG=1: {got}, {err.getvalue()!r}")
     with tempfile.TemporaryDirectory(prefix="latex-workbench-state-") as tmp:
         new, old = os.path.join(tmp, "latex-workbench"), os.path.join(tmp, "latex-live")
         home = {"XDG_CONFIG_HOME": tmp}
-        got = [("neither", config.state_folder(home), new)]
-        os.makedirs(old)
-        cases = [("only latex-live", {}, old), ("only latex-live, LATEX_LIVE_STATE", {"LATEX_LIVE_STATE": os.path.join(tmp, "x")}, os.path.join(tmp, "x")),
-                  ("only latex-live, both settings", {"LATEX_LIVE_STATE": "/a", "LATEX_WORKBENCH_STATE": os.path.join(tmp, "y")}, os.path.join(tmp, "y"))]
-        got += [(what, config.state_folder({**home, **env}), want) for what, env, want in cases]
-        os.makedirs(new)  # (made by hand, say for a port file: no preview's yet)
-        got += [("both, latex-workbench without a token", config.state_folder(home), old)]
-        put(os.path.join(new, "token"), "x" * 22)
-        got += [("both", config.state_folder(home), new)]
-        os.rmdir(old)
-        got += [("only latex-workbench", config.state_folder(home), new)]
+        put(os.path.join(old, "token"), "o" * 22)
+        got = [(what, config.state_folder({**home, **env}), want) for what, env, want in (
+            ("only latex-live there", {}, new), ("LATEX_LIVE_STATE", {"LATEX_LIVE_STATE": os.path.join(tmp, "x")}, new),
+            ("LATEX_WORKBENCH_STATE", {"LATEX_LIVE_STATE": "/a", "LATEX_WORKBENCH_STATE": os.path.join(tmp, "y")}, os.path.join(tmp, "y")))]
         wrong = [(what, folder) for what, folder, want in got if folder != want]
         if wrong:
             fail(f"the state folder chosen: {wrong}")
-        shutil.rmtree(new)
-        os.makedirs(old)  # (a preview of this version where only latex-live is there: uses it, and makes no other)
         probe = "import sys; sys.path.insert(0, '.'); from latex_workbench import auth, config; auth.load_token(); print(config.STATE)"
         clean = {k: v for k, v in os.environ.items() if not k.startswith(("LATEX_WORKBENCH_", "LATEX_LIVE_"))}
         out = subprocess.run([sys.executable, "-c", probe], env={**clean, **home}, cwd=HERE, capture_output=True, text=True)
-        if out.stdout.strip() != old or os.path.exists(new) or not os.path.isfile(os.path.join(old, "token")):
-            fail(f"a preview with only latex-live's state folder used {out.stdout.strip()!r} {out.stderr[-300:]}, made"
-                 f" latex-workbench's: {os.path.exists(new)}")
-    internal = set(config.INTERNAL)
-    if not {"LATEX_WORKBENCH_EXEC", "LATEX_WORKBENCH_STANDBY_OWNER", "LATEX_WORKBENCH_PUBLISH"} <= internal \
-            or internal & {"LATEX_WORKBENCH_TIMING", "LATEX_WORKBENCH_USERS", "LATEX_WORKBENCH_IMAGE", "LATEX_WORKBENCH_STATE"}:
-        fail(f"config.INTERNAL, the settings a preview drops under their old names: {sorted(internal)}")
-    ok("each setting also works by its name before 0.5.0 (LATEX_LIVE_*), quietly, the new name winning whenever it is set;"
-       " the state folder is LATEX_WORKBENCH_STATE or LATEX_LIVE_STATE, else ~/.config/latex-workbench, unless"
-       " ~/.config/latex-live is there and it isn't (or holds no token), which is then used as it is")
+        token = (read_text(os.path.join(new, "token")) if os.path.isfile(os.path.join(new, "token")) else "").strip()
+        if out.stdout.strip() != new or not token or token == "o" * 22 or read_text(os.path.join(old, "token")) != "o" * 22:
+            fail(f"a preview where only latex-live's state folder is there used {out.stdout.strip()!r} {out.stderr[-300:]}, or"
+                 " took its token, or changed it")
+    clean = {k: v for k, v in os.environ.items() if not k.startswith(("LATEX_WORKBENCH_", "LATEX_LIVE_"))}
+    warned = subprocess.run([sys.executable, os.path.join(PACKAGE, "live.py"), "--version"], cwd=HERE, capture_output=True, text=True,
+                            env={**clean, "LATEX_LIVE_ANON_TERMS": "x", "LATEX_LIVE_HOST": "y"}, timeout=60)
+    if warned.returncode or "ignoring LATEX_LIVE_ANON_TERMS, LATEX_LIVE_HOST" not in warned.stderr or "LATEX_WORKBENCH_*" not in warned.stderr:
+        fail(f"a preview given LATEX_LIVE_* settings doesn't say it ignores them: {warned.returncode} {warned.stderr!r}")
+    ok("settings are read by their names only (LATEX_WORKBENCH_*), never as LATEX_LIVE_* (their names before 0.5.0), which a"
+       " preview says it ignores; the state folder is LATEX_WORKBENCH_STATE, else ~/.config/latex-workbench, never"
+       " ~/.config/latex-live (nor its token), even when only that one is there")
 
 
 def settings_checks():
@@ -818,7 +796,7 @@ def settings_checks():
     with patched(os, environ={**os.environ, "LATEX_WORKBENCH_CHECK_FLAG": "on"}), contextlib.redirect_stderr(io.StringIO()):
         if config.flag("LATEX_WORKBENCH_CHECK_FLAG", True, invalid=False) is not False:
             fail("an invalid value of a setting that is off when invalid (LATEX_WORKBENCH_LOOKUPS) is on")
-    for name in ("LATEX_WORKBENCH_EXEC", "LATEX_LIVE_EXEC"):
+    for name in ("LATEX_WORKBENCH_EXEC",):
         with patched(os, environ={**os.environ, name: "/elsewhere/tex-exec image /paper"}):
             env = main.build_env()
             if name in env or name in os.environ or env.get("LATEX_WORKBENCH_HOME") != config.HERE:
@@ -828,7 +806,7 @@ def settings_checks():
     if "check.py" not in standby.command_line(os.getpid()) and "checks" not in standby.command_line(os.getpid()):
         fail(f"a process's command line (standby.command_line): {standby.command_line(os.getpid())!r}")
     probe = "import sys; sys.path.insert(0, '.'); from latex_workbench import config; print(config.TEXLIVE_IMAGE, config.IMAGE_MISSING)"
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("LATEX_WORKBENCH_", "LATEX_LIVE_"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("LATEX_WORKBENCH_")}
     images = [subprocess.run([sys.executable, "-c", probe], env={**env, **extra}, cwd=HERE, capture_output=True,
                              text=True).stdout.split(" ", 1) for extra in ({}, {"LATEX_WORKBENCH_IMAGE": " localhost/small:1 "})]
     if [image for image, _ in images] != ["docker.io/minidocks/texlive:2024-full", "localhost/small:1"] \
@@ -955,7 +933,7 @@ def standby_snapshot_checks():
                   "time.sleep(0.01)\n"
                   "for d in ('clean', 'clean-early', 'shown', 'export'):\n"
                   "    os.makedirs(os.path.join('build', d), exist_ok=True)\n"
-                  "for f in ('main-clean.pdf', 'main-export.pdf', 'main-review.pdf', 'main-head-clean.pdf', 'latex-live-doc'):\n"
+                  "for f in ('main-clean.pdf', 'main-export.pdf', 'main-review.pdf', 'main-head-clean.pdf', 'latex-workbench-doc'):\n"
                   "    open(os.path.join('build', f), 'w').close()\n"
                   "own_live = standby.new_name(snap, 'build', 'main-live', 'build')\n"
                   "open(os.path.join('build', 'figure.pdf'), 'w').close()\n"
@@ -1134,7 +1112,7 @@ def forward_script_checks():
     with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as root:
         put(os.path.join(root, "main.tex"), "text\n")
         put_bytes(os.path.join(root, "build", "main-live.synctex.gz"), gzip.compress(b""))  # (a build to find the paper by)
-        r = subprocess.run([sys.executable, os.path.join(HERE, "forward.py"), "main.tex", "1"], cwd=root, capture_output=True,
+        r = subprocess.run([sys.executable, os.path.join(PACKAGE, "live.py"), "forward", "main.tex", "1"], cwd=root, capture_output=True,
                            text=True, timeout=60, env={"PATH": os.path.join(root, "nothing"), "HOME": root})
     if r.returncode != 1 or "no synctex" not in r.stderr:
         fail(f"forward.py without synctex or podman: exit {r.returncode}, {r.stderr.strip()!r} (not why SyncTeX can't run)")

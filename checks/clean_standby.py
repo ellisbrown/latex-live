@@ -127,7 +127,7 @@ def clean_standby_run(tmp):
         with open(os.path.join(build, "main-live.lock")) as f:
             own = json.load(f)["port"]
         conn = http.client.HTTPConnection("127.0.0.1", own, timeout=30)
-        conn.request("GET", path, headers={"Cookie": f"latex_live={token}"})
+        conn.request("GET", path, headers={"Cookie": f"latex_workbench={token}"})
         data = conn.getresponse().read()
         conn.close()
         return json.loads(data)

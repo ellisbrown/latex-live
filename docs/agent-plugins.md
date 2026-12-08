@@ -32,8 +32,8 @@ mode, whatever the setting.
 The plugin runs with a minimal environment: `PATH`, `HOME`, `USER`, `LOGNAME`,
 `TMPDIR`, `TZ` and the locale. To pass it more (an API key, a proxy), name the
 variables in `LATEX_WORKBENCH_AGENT_ENV`, separated by commas, e.g.
-`ANTHROPIC_API_KEY,HTTPS_PROXY`. latex-workbench's own settings (`LATEX_WORKBENCH_*`,
-and `LATEX_LIVE_*`, their names before 0.5.0) are never passed.
+`ANTHROPIC_API_KEY,HTTPS_PROXY`. latex-workbench's own settings (`LATEX_WORKBENCH_*`)
+are never passed.
 
 ## The protocol (version 1)
 
@@ -170,8 +170,7 @@ python3 -m latex_workbench.agent --test "/path/to/my-plugin" --note "shorter"
 It prints the request and the answer, and exits with 0 if latex-workbench would
 show it, else 1 with what was wrong. A path relative to the current folder is
 tested as an absolute one, with a note: `LATEX_WORKBENCH_AGENT_CMD` needs absolute
-paths. (Before 0.5.0 the module was `latexlive.agent`; `python3 -m latexlive.agent`
-still works.)
+paths.
 
 ## A prompt for your coding agent
 

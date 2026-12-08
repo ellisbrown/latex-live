@@ -92,7 +92,7 @@ def old_tasks(text):
 def preview_task(tasks):
     """The task among tasks that starts the preview: by its label, else the first background one that runs
     latex-workbench (or live.py), if any."""
-    runs = lambda task: re.search(r"live\.py|latex-workbench|latex-live", json.dumps([task.get("command"), task.get("args")]))
+    runs = lambda task: re.search(r"live\.py|latex-workbench", json.dumps([task.get("command"), task.get("args")]))
     return next((task for task in tasks if task.get("label") == PREVIEW), None) \
         or next((task for task in tasks if task.get("isBackground") and runs(task)), None)
 

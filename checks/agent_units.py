@@ -147,14 +147,14 @@ def stop_checks(agent, cmd, tmp):
 
 
 def env_checks(agent, config, cmd):
-    """The plugin's environment: the minimal one and LATEX_WORKBENCH_AGENT_ENV's names, never a LATEX_WORKBENCH_ setting
-    (nor one by its name before 0.5.0, LATEX_LIVE_*); its folder: an empty one of its own."""
+    """The plugin's environment: the minimal one and LATEX_WORKBENCH_AGENT_ENV's names, never a LATEX_WORKBENCH_ setting;
+    its folder: an empty one of its own."""
     planted = {"SECRET_TOKEN": "s3cret", "LATEX_WORKBENCH_STATE": "/elsewhere", "LATEX_WORKBENCH_USERS": "/elsewhere/users.json",
-               "LATEX_LIVE_USERS": "/elsewhere/old-users.json", "AGENT_CHECK_EXTRA": "yes"}
+               "AGENT_CHECK_EXTRA": "yes"}
     before = {name: os.environ.get(name) for name in planted}
     os.environ.update(planted)
     try:
-        with patched(config, AGENT_ENV=["AGENT_CHECK_EXTRA", "LATEX_WORKBENCH_USERS", "LATEX_LIVE_USERS"]):
+        with patched(config, AGENT_ENV=["AGENT_CHECK_EXTRA", "LATEX_WORKBENCH_USERS"]):
             error, result = agent.run_plugin(cmd("env"), REQUEST, timeout=20)
     finally:
         for name, value in before.items():
@@ -170,7 +170,7 @@ def env_checks(agent, config, cmd):
     if seen["files"] or os.path.realpath(seen["cwd"]) == os.path.realpath(os.getcwd()) or "latex-workbench-agent-" not in seen["cwd"]:
         fail(f"an agent plugin's folder: {seen['cwd']} holding {seen['files']}, not an empty one of its own")
     ok("an agent plugin gets PATH, HOME and the locale, and the variables LATEX_WORKBENCH_AGENT_ENV names, never another"
-       " secret or a setting of latex-workbench's (LATEX_WORKBENCH_*, LATEX_LIVE_*), and runs in an empty folder of its own")
+       " secret or a setting of latex-workbench's (LATEX_WORKBENCH_*), and runs in an empty folder of its own")
 
 
 def request_checks(agent, config, cmd, tmp):
@@ -225,18 +225,15 @@ def test_checks():
     """python3 -m latex_workbench.agent --test CMD: the example plugin passes, also given by a path relative to the current
     folder (made absolute, with a note that LATEX_WORKBENCH_AGENT_CMD needs absolute paths); a broken one doesn't."""
     tidy = agent_example()
-    run = lambda command, module="latex_workbench.agent": subprocess.run([sys.executable, "-m", module, "--test", command], cwd=HERE,
-                                                                         env=ENV, capture_output=True, text=True, timeout=60)
-    good, broken, before = run(tidy), run("/nonexistent/plugin"), run(tidy, "latexlive.agent")  # (as the docs gave it before 0.5.0)
+    run = lambda command: subprocess.run([sys.executable, "-m", "latex_workbench.agent", "--test", command], cwd=HERE, env=ENV,
+                                         capture_output=True, text=True, timeout=60)
+    good, broken = run(tidy), run("/nonexistent/plugin")
     relative = run(f"{shlex.quote(sys.executable)} {os.path.join('examples', 'agent-tidy.py')}")
     if good.returncode or "valid" not in good.stdout or "We use a novel method" not in good.stdout or "note:" in good.stdout:
         fail(f"python3 -m latex_workbench.agent --test on the example plugin:\n{good.stdout}{good.stderr}")
     if relative.returncode or "We use a novel method" not in relative.stdout or "absolute paths" not in relative.stdout:
         fail(f"python3 -m latex_workbench.agent --test on the example plugin by a relative path:\n{relative.stdout}{relative.stderr}")
-    untimed = lambda out: re.sub(r"^answer \(\d+\.\d s\)", "answer (… s)", out, flags=re.M)  # (each run takes its own time)
-    if before.returncode or untimed(before.stdout) != untimed(good.stdout):
-        fail(f"python3 -m latexlive.agent --test (as before 0.5.0) on the example plugin:\n{before.stdout}{before.stderr}")
     if broken.returncode != 1 or "not valid" not in broken.stderr:
         fail(f"python3 -m latex_workbench.agent --test on a missing plugin: {broken.returncode}\n{broken.stdout}{broken.stderr}")
     ok("python3 -m latex_workbench.agent --test passes the example plugin (examples/agent-tidy.py; by a relative path too, saying"
-       " that LATEX_WORKBENCH_AGENT_CMD needs an absolute one; as latexlive.agent too, its name before 0.5.0) and fails a missing one")
+       " that LATEX_WORKBENCH_AGENT_CMD needs an absolute one) and fails a missing one")

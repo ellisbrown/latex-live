@@ -105,7 +105,7 @@ def watch_build_size(server):
     the paper's TeX decides what it writes into build/ (--ulimit fsize bounds each file, not how many), so
     every second this adds up build/, and past LATEX_WORKBENCH_BUILD_LIMIT (or 200 000 entries) it stops every
     container of this instance and empties build/ but for the lock file the instance holds (and a small
-    latex-live-doc), which the next build fills again; the run it stopped says why (shared_run), and is tried again a few times, further
+    latex-workbench-doc), which the next build fills again; the run it stopped says why (shared_run), and is tried again a few times, further
     apart each time."""
     root = os.path.join(server.paper_root, config.BUILD)
     while not server.stopping:
@@ -117,7 +117,7 @@ def watch_build_size(server):
                   " build and emptied it", flush=True)
             for name in os.listdir(root):
                 path = os.path.join(root, name)
-                if own_lock(server, path) or name == "latex-live-doc" and os.path.isfile(path) and not os.path.islink(path) \
+                if own_lock(server, path) or name == "latex-workbench-doc" and os.path.isfile(path) and not os.path.islink(path) \
                         and os.path.getsize(path) < 4096:
                     continue
                 if os.path.isdir(path) and not os.path.islink(path):

@@ -19,7 +19,7 @@ def session_checks(sh):
     sessions = []
     for _ in range(2):
         first = send("GET", f"/me?t={user['token']}", [("Host", public)])
-        m = re.match(r"latex_live=(s1\.[^;]+)", header(first, "Set-Cookie") or "")
+        m = re.match(r"latex_workbench=(s1\.[^;]+)", header(first, "Set-Cookie") or "")
         if first[0] != 200 or not m:
             fail(f"a personal link on the public Host: {first[0]}, no session cookie")
         sessions.append(m.group(1))
@@ -48,7 +48,7 @@ def session_checks(sh):
     refused = with_token(sessions[1], "/logout", "POST", {}, host=public, origin="http://evil.example")
     out = with_token(sessions[1], "/logout", "POST", {}, host=public, origin=PUBLIC)
     cleared = header(out, "Set-Cookie") or ""
-    if refused[0] != 403 or out[0] != 200 or not cleared.startswith("latex_live=;") or "max-age=0" not in cleared.lower():
+    if refused[0] != 403 or out[0] != 200 or not cleared.startswith("latex_workbench=;") or "max-age=0" not in cleared.lower():
         fail(f"sign-out with a personal link: {refused[0]} from another site, {out[0]} {cleared!r} from the viewer's page"
              " (want 403, then 200 with a cookie that expires at once)")
     proxy_out = via_proxy("ed", "/logout", "POST", {})  # (via_proxy fails if it sets a cookie)

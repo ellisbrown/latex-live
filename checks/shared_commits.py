@@ -42,7 +42,7 @@ def commit_checks(sh):
                 or not all(f in subject for f in files)):
             fail(f"commit {sha[:9]}: author {name} <{email}>, committer {cname} <{cemail}>, {subject!r}, user {uid}, files {files}"
                  " (want the user's name and email from the users file, the owner's as committer, '<Name>: ...' naming the files,"
-                 " a Latex-Live-Shared trailer)")
+                 " a Latex-Workbench-Shared trailer)")
         wrote.setdefault(uid, set()).update(files)
     if wrote != {"ed": {"body.tex", "crlf.bib"}, "cm": {"body.tex"}}:
         fail(f"the commits hold other files, or other users' edits, than the server wrote for each: {wrote}")
@@ -152,7 +152,7 @@ def shared_stop_checks(sh, sharing):
     def answering():
         if proc.poll() is not None:
             fail(f"the restarted shared-mode instance exited (status {proc.returncode})")
-        r = send("GET", "/me", [("Cookie", f"latex_live={sh['token']}")], quiet=True)
+        r = send("GET", "/me", [("Cookie", f"latex_workbench={sh['token']}")], quiet=True)
         return r is not None and r[0] == 200
 
     wait_for("the shared-mode instance, restarted", answering, timeout=60)

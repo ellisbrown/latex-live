@@ -1,6 +1,6 @@
 # latex-workbench build config (LaTeX Workshop replacement); used by live.py.
 # Manual use from a paper root:  latexmk -r <latex-workbench's folder>/latexmkrc -pvc <doc>
-# (this file's folder: latex_workbench/ in a checkout, whose latexmkrc at the top is a link to this file, or installed)
+# (this file's folder: latex_workbench/, in a checkout or installed)
 #
 # Builds into build/ in the paper root. live.py adds -jobname=<doc>-live, so
 # TeX and bibtex never pick up stale <doc>.aux/.bbl left in the root by
@@ -12,19 +12,15 @@
 # LATEX_WORKBENCH_EXEC (set by live.py) prefixes the TeX tools, e.g. with
 # `podman exec` into a TeX Live 2024 container; latexmk itself stays on the host.
 
-# A setting from live.py (LATEX_WORKBENCH_*), by its name if set, else by its name before 0.5.0 (LATEX_LIVE_*: a
-# preview started before then reads this file again when it switches documents after an update).
-my $setting = sub { my ($name) = @_; exists $ENV{"LATEX_WORKBENCH_$name"} ? $ENV{"LATEX_WORKBENCH_$name"} : $ENV{"LATEX_LIVE_$name"} };
+# A setting from live.py (LATEX_WORKBENCH_*).
+my $setting = sub { my ($name) = @_; $ENV{"LATEX_WORKBENCH_$name"} };
 # latex-workbench's folder, which holds latex_report.py and standby.py: this file's, from latexmk's list of the rc files
-# it read (this one last; followed through links, such as a checkout's latexmkrc), else LATEX_WORKBENCH_HOME.
+# it read (this one last; followed through links), else LATEX_WORKBENCH_HOME.
 require Cwd;
 require File::Basename;
 my $rc = @rc_files_read ? Cwd::abs_path($rc_files_read[-1]) : undef;
 $rc = $rc && File::Basename::dirname($rc);
-my $here = $rc && -e "$rc/latex_report.py" ? $rc : $setting->('HOME') || "$ENV{HOME}/.local/share/latex-workbench/latex_workbench";
-$here = "$here/latex_workbench" if !-e "$here/standby.py" && -e "$here/latex_workbench/standby.py";  # (an older preview names the checkout)
-# Whether a preview from before 0.5.0 runs this latexmk: it reads the page layout under the name it had then.
-my $before_050 = !exists $ENV{LATEX_WORKBENCH_PYTHON} && exists $ENV{LATEX_LIVE_PYTHON};
+my $here = $rc && -e "$rc/latex_report.py" ? $rc : $setting->('HOME') // '';
 
 my $exec = $setting->('EXEC') // '';
 my $build = $setting->('BUILD') || 'build';  # live.py --build-dir
@@ -48,7 +44,6 @@ $pre_tex_code = '\\def\\latexworkbenchlayout{\\typeout{latex-workbench layout:'
     . ' \\the\\paperwidth,\\the\\paperheight,\\the\\hoffset,\\the\\oddsidemargin,\\the\\voffset,\\the\\topmargin,'
     . '\\the\\headheight,\\the\\headsep,\\the\\textwidth,\\the\\textheight,\\the\\columnwidth,\\the\\baselineskip}}'
     . '\\ifdefined\\AddToHook\\AddToHook{begindocument/end}{\\latexworkbenchlayout}\\else\\AtBeginDocument{\\latexworkbenchlayout}\\fi';
-$pre_tex_code =~ s/latex-workbench layout:/latex-live layout:/ if $before_050;  # (the name a preview before 0.5.0 reads)
 # With LATEX_WORKBENCH_STANDBY_OWNER (live.py's pid; LATEX_WORKBENCH_STANDBY=0 turns it off), each pass goes through
 # standby.py, which runs it in a warm standby (a pdflatex that has read the preamble already)
 # when it can, else as before, with the same arguments and $exec (which it reads from the environment).

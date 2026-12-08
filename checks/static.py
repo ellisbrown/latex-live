@@ -33,9 +33,9 @@ GUTTERS = ["(this.container.clientWidth - hPadding)", "_getVisiblePages() {", "r
 
 
 def python_files():
-    """The Python files of the checkout: the scripts, the server's package (latex_workbench/) and the smoke test's
+    """The Python files of the checkout: check.py, the server's package (latex_workbench/) and the smoke test's
     (checks/)."""
-    return ["live.py", "forward.py", "check.py",
+    return ["check.py",
             *sorted(os.path.relpath(p, HERE) for p in glob.glob(os.path.join(PACKAGE, "*.py"))),
             *sorted(os.path.relpath(p, HERE) for p in glob.glob(os.path.join(HERE, "checks", "*.py")))]
 
@@ -50,27 +50,44 @@ COMPILE = ("import sys\n"
            "        print(f'{path}: {type(e).__name__}: {e}')\n")
 
 
-# The checkout's links into latex_workbench/, at the paths its files had before 0.5.0 (for previews started then, and
-# setups that name them), and latexlive/'s.
-ROOT_LINKS = ("viewer.html", "viewer", "pdfjs", "codemirror", "latexmkrc", "latex_report.py", "tex-exec", "VERSION")
-OLD_LINKS = ("latexlive/standby.py", "latexlive/parent_watch.py")
+# latex-workbench's name before 0.5.0 (latex-live, latex_live, LATEX_LIVE_*, latexLive, X-Latex-Live-*, ...), which
+# nothing in latex_workbench/ reads or writes any more (old_name_problems): only main warns about LATEX_LIVE_* settings.
+OLD_NAME_RE = re.compile(r"(?i)latex[-_ ]?live")
+OLD_NAME_ALLOWED = {"latex_workbench/main.py": 1}  # (the lines that may name it, by file)
+
+
+def old_name_problems(code=None):
+    """The lines of latex_workbench/ (but the vendored pdfjs/ and codemirror/) that name latex-workbench's name before
+    0.5.0, beyond OLD_NAME_ALLOWED. code: {file: text} instead of latex_workbench/'s."""
+    if code is None:
+        code = {}
+        for folder, dirs, files in os.walk(PACKAGE):
+            dirs[:] = [d for d in dirs if d not in ("pdfjs", "codemirror", "__pycache__")]
+            for name in files:
+                path = os.path.join(folder, name)
+                code[os.path.relpath(path, HERE)] = read_text(path) or ""
+    problems = []
+    for path, text in sorted(code.items()):
+        lines = [line.strip()[:120] for line in text.splitlines() if OLD_NAME_RE.search(line)]
+        if len(lines) > OLD_NAME_ALLOWED.get(path, 0):
+            problems.append(f"{path} names latex-live (its name before 0.5.0): {lines[:5]}")
+    return problems
 
 
 def layout_checks():
-    """The checkout's layout: the links into latex_workbench/ (ROOT_LINKS, OLD_LINKS), and no module of the package named
-    as one of the standard library (latex_report.py, run as a script from the package's folder, has it on its path)."""
-    wrong = [f"{name} -> {os.readlink(path) if os.path.islink(path) else '(not a link)'}"
-             for name in (*ROOT_LINKS, *OLD_LINKS) for path in [os.path.join(HERE, name)]
-             if not os.path.islink(path) or os.path.normpath(os.path.join(os.path.dirname(name), os.readlink(path)))
-             != os.path.join("latex_workbench", os.path.basename(name)) or not os.path.exists(path)]
-    if wrong:
-        fail(f"the checkout's links into latex_workbench/ are wrong: {wrong}")
+    """The checkout's layout: no module of the package named as one of the standard library (latex_report.py, run as a
+    script from the package's folder, has it on its path), and nothing in the package under latex-workbench's name before
+    0.5.0 (old_name_problems)."""
     modules = {os.path.basename(p)[:-3] for p in glob.glob(os.path.join(PACKAGE, "*.py"))}
     clash = sorted(modules & set(getattr(sys, "stdlib_module_names", ())))
     if clash:
         fail(f"latex_workbench/ has modules named as the standard library's: {clash}")
-    ok("the checkout's files from before 0.5.0 are links into latex_workbench/ (" + ", ".join((*ROOT_LINKS, *OLD_LINKS)) + "), and no"
-       " module of latex_workbench/ is named as one of the standard library")
+    problems = old_name_problems()
+    if problems or not old_name_problems({"x.js": "new BroadcastChannel(`latex-live:${doc}`)"}) \
+            or not old_name_problems({"latex_workbench/main.py": "LATEX_LIVE_A\nLATEX_LIVE_B"}):
+        fail("latex_workbench/ still uses its name before 0.5.0 (or the guard misses it):\n" + "\n".join(problems))
+    ok("no module of latex_workbench/ is named as one of the standard library, and nothing in it reads or writes"
+       " latex-workbench's name before 0.5.0 (latex-live, LATEX_LIVE_*, ...), but main's warning about LATEX_LIVE_* settings")
 
 
 def static_checks():
@@ -142,7 +159,6 @@ def docs_checks():
     if not any("LATEX_WORKBENCH_USERS" in p for p in settings_problems(docs="", contributing=contributing)) \
             or not any("LATEX_WORKBENCH_RUN" in p for p in settings_problems(contributing="")) \
             or not any("LATEX_WORKBENCH_GONE" in p for p in settings_problems(docs="LATEX_WORKBENCH_GONE", contributing=contributing)) \
-            or not any("only as LATEX_LIVE_SANDBOX" in p for p in settings_problems(code={"tex-exec": "$LATEX_LIVE_SANDBOX"})) \
             or not any("['nohub']" in p for p in module_map_problems("latex_workbench", "### The server (`latex_workbench/`)",
                                                                    contributing.replace("| `hub` |", "| `hub`, `nohub` |"))) \
             or not any("lacks ['hub']" in p for p in module_map_problems("latex_workbench", "### The server (`latex_workbench/`)",
@@ -151,8 +167,7 @@ def docs_checks():
     if problems:
         fail("the docs don't match the code:\n" + "\n".join(problems))
     ok("CONTRIBUTING.md maps every module of latex_workbench/ and checks/ (bottom up, as each package's __init__ lists them), and"
-       " every LATEX_WORKBENCH_* setting is documented (docs/, or CONTRIBUTING.md's internal ones), and named by its name before"
-       " 0.5.0 (LATEX_LIVE_*) only beside its own")
+       " every LATEX_WORKBENCH_* setting is documented (docs/, or CONTRIBUTING.md's internal ones)")
 
 
 def module_map_problems(package, heading, contributing=None):
@@ -192,25 +207,20 @@ def module_map_problems(package, heading, contributing=None):
 
 
 # The files whose LATEX_WORKBENCH_* names settings_problems looks up in the docs: what runs latex-workbench (not the checks).
-SETTINGS_CODE = ["live.py", "forward.py", "latex_workbench/*.py", "latex_workbench/latexmkrc", "latex_workbench/tex-exec"]
+SETTINGS_CODE = ["latex_workbench/*.py", "latex_workbench/latexmkrc", "latex_workbench/tex-exec"]
 
 
 def settings_problems(docs=None, contributing=None, code=None):
-    """What is wrong with the docs of the LATEX_WORKBENCH_* settings: a name in the code (SETTINGS_CODE; a name from before
-    0.5.0, LATEX_LIVE_*, counts as LATEX_WORKBENCH_*), or one that checks/ reads from the environment
-    (LATEX_WORKBENCH_CHECK_*), in neither docs/ nor CONTRIBUTING.md's "Settings that only latex-workbench sets"; one named
-    in either that nothing uses; or one in both. And a file of the code that names a setting only by its name from before
-    0.5.0, which is read only after the new one (config.setting). code: {file: text} instead of SETTINGS_CODE's."""
+    """What is wrong with the docs of the LATEX_WORKBENCH_* settings: a name in the code (SETTINGS_CODE), or one that
+    checks/ reads from the environment (LATEX_WORKBENCH_CHECK_*), in neither docs/ nor CONTRIBUTING.md's "Settings that
+    only latex-workbench sets"; one named in either that nothing uses; or one in both. code: {file: text} instead of
+    SETTINGS_CODE's."""
     name_re = re.compile(r"\bLATEX_WORKBENCH_[A-Z0-9_]*[A-Z0-9]\b")
-    old_re = re.compile(r"\bLATEX_LIVE_([A-Z0-9_]*[A-Z0-9])\b")
     if code is None:
         code = {os.path.relpath(path, HERE): read_text(path) for pattern in SETTINGS_CODE for path in glob.glob(os.path.join(HERE, pattern))}
     used, problems = set(), []
     for path, text in code.items():
-        new, old = set(name_re.findall(text)), {f"LATEX_WORKBENCH_{n}" for n in old_re.findall(text)}
-        problems += [f"{path} names {name} only as LATEX_LIVE_{name[len('LATEX_WORKBENCH_'):]}, its name before 0.5.0"
-                     for name in sorted(old - new)]
-        used |= new | old
+        used |= set(name_re.findall(text))
     used |= {n for path in glob.glob(os.path.join(HERE, "checks", "*.py"))
              for n in re.findall(r"""(?:environ(?:\.get\(|\[)|check_setting\()\s*["'](LATEX_WORKBENCH_CHECK_[A-Z0-9_]+)""", read_text(path))}
     if docs is None:

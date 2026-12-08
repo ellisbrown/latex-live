@@ -128,29 +128,15 @@ WATCH_LIMIT = 20000  # (the most names in the paper's folders that a standby wat
 SCHEME = "2"  # (part of every key: a change to how standbys work voids the records)
 
 
-def old_name(name):
-    """A setting's name before 0.5.0, when latex-workbench was latex-live (LATEX_WORKBENCH_*: LATEX_LIVE_*)."""
-    return "LATEX_LIVE_" + name[len("LATEX_WORKBENCH_"):]
-
-
 def setting(name, default="", env=None):
-    """A setting (LATEX_WORKBENCH_*) from env (default: this process's environment): by its name if set, else by its
-    name before 0.5.0 (LATEX_LIVE_*: from a preview started before then, whose latexmk runs this file after an update),
-    else default. (config.setting, which this file can't import.)"""
+    """A setting (LATEX_WORKBENCH_*) from env (default: this process's environment), else default. (config.setting,
+    which this file can't import.)"""
     env = os.environ if env is None else env
-    return env[name] if name in env else env.get(old_name(name), default)
-
-
-def both_names(**values):
-    """values (LATEX_WORKBENCH_*=...) under their names before 0.5.0 too: what a standby's record keeps for a preview
-    started before then, which reads them by those."""
-    return {**{old_name(k): v for k, v in values.items()}, **values}
+    return env.get(name, default)
 
 
 PASS_ONLY = ("LATEX_WORKBENCH_EARLY_LABEL", "LATEX_WORKBENCH_CLEAN_PASS")  # (what ties a notes-free pass's runs to it: never a standby's)
-PASS_ONLY += tuple(map(old_name, PASS_ONLY))
-NOT_KEY = {"_", "SHLVL", "PWD", "OLDPWD", "TRACEPARENT", "TRACESTATE", "LATEX_WORKBENCH_STANDBY_OWNER", "LATEX_LIVE_STANDBY_OWNER",
-           *PASS_ONLY}  # (they vary by process)
+NOT_KEY = {"_", "SHLVL", "PWD", "OLDPWD", "TRACEPARENT", "TRACESTATE", "LATEX_WORKBENCH_STANDBY_OWNER", *PASS_ONLY}  # (they vary by process)
 LOCK_WAIT = 10  # (s: how long a notes-free pass waits for another one's standby work, run_tex, before it runs normally)
 NAME_RE = re.compile(r"[A-Za-z0-9_+-][A-Za-z0-9_.+-]*")
 OUTDIR_RE = re.compile(r"--?output-directory=(.*)")
@@ -618,9 +604,8 @@ def start_standby(p, records, key, lines, line, active=None):
     for sub in build_folders(p.out):  # (TeX writes an \include's .aux in B's subfolders, which latexmk makes)
         os.makedirs(os.path.join(out, sub), exist_ok=True)
     texinputs = p.env.get("TEXINPUTS")
-    env = {"TEXINPUTS": f"{p.out}:{texinputs or ''}", **both_names(LATEX_WORKBENCH_STANDBY_LABEL=label_of(p.cwd, p.build, p.job),
-                                                                   LATEX_WORKBENCH_RUN=os.path.basename(folder),
-                                                                   LATEX_WORKBENCH_TIMEOUT=str(DEADLINE))}
+    env = {"TEXINPUTS": f"{p.out}:{texinputs or ''}", "LATEX_WORKBENCH_STANDBY_LABEL": label_of(p.cwd, p.build, p.job),
+           "LATEX_WORKBENCH_RUN": os.path.basename(folder), "LATEX_WORKBENCH_TIMEOUT": str(DEADLINE)}
     argv = [f"-output-directory={out}" if OUTDIR_RE.fullmatch(a) else a for a in p.argv]
     now = time.time()
     write_json(os.path.join(folder, "standby.json"), {
@@ -708,7 +693,7 @@ def own_in_build(name, job):
     a sibling build or download does not invalidate a waiting standby. An artifact is matched by its exact name
     (the document's name and one of OWN_BUILD_SUFFIXES): a file of the paper's own such as main-figure-clean.pdf
     may be one its preamble looks for."""
-    if name in OWN_BUILD_DIRS or name == "latex-live-doc":
+    if name in OWN_BUILD_DIRS or name == "latex-workbench-doc":
         return True
     doc = job[:-5] if job.endswith("-live") else job[:-6] if job.endswith("-clean") else None
     if doc is None:
@@ -823,35 +808,18 @@ def stop_tex(proc, info):
         remove_containers(f"latex-workbench.run={setting('LATEX_WORKBENCH_RUN', env=info['env'])}")
 
 
-# The prefixes of a container's labels: latex-workbench.*, and latex-live.*, which tex-exec gave containers before 0.5.0
-# and still gives them beside the new ones, for the previews from before then that remove them by those.
-LABEL_PREFIXES = ("latex-workbench.", "latex-live.")
-
-
-def label_families(labels):
-    """labels ("name=value"), and the same with each latex-workbench.* name as latex-live.* (or the other way): the
-    containers to remove carry all of the one or all of the other."""
-    def other(label):
-        for this, that in (LABEL_PREFIXES, LABEL_PREFIXES[::-1]):
-            if label.startswith(this):
-                return that + label[len(this):]
-        return label
-    swapped = tuple(map(other, labels))
-    return [tuple(labels)] + ([swapped] if swapped != tuple(labels) else [])
-
-
 def remove_containers(*labels):
-    """Remove the containers that carry every one of labels ("name=value"), in any state (one created and not started
-    too), a latex-workbench.* label matching a latex-live.* one of the same name too (label_families); nothing without
-    podman. tools.stop_containers and latex_report.py's stop use it too."""
+    """Remove the containers that carry every one of labels ("name=value", tex-exec's latex-workbench.* ones), in any
+    state (one created and not started too); nothing without podman. tools.stop_containers and latex_report.py's stop
+    use it too."""
     if not shutil.which("podman"):
         return
-    families = [[arg for label in family for arg in ("--filter", f"label={label}")] for family in label_families(labels)]
+    filters = [arg for label in labels for arg in ("--filter", f"label={label}")]
     end = time.monotonic() + 5
     try:
         for attempt in range(25):
-            ids = sorted({i for filters in families for i in subprocess.run(["podman", "ps", "-aq", *filters], capture_output=True,
-                                                                             text=True, timeout=30).stdout.split()})
+            ids = sorted(set(subprocess.run(["podman", "ps", "-aq", *filters], capture_output=True, text=True,
+                                            timeout=30).stdout.split()))
             if not ids:
                 return
             if attempt:

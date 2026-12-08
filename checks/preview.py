@@ -24,7 +24,7 @@ import zlib
 from latex_workbench.navigation import source_words  # (check.py puts the checkout on the path)
 
 from .access import BRIDGE, EXTRA, access_checks, local_access_checks
-from .base import ENV, HERE, PACKAGE, PORT, TOKEN, _quiet, fail, hub, in_thread, ok, wait_for
+from .base import ENV, PACKAGE, PORT, TOKEN, _quiet, fail, hub, in_thread, ok, wait_for
 from .browser import CITE_FILES, browser_checks, declared_note_checks
 from .clean_standby import clean_standby_run
 from .early import early_run
@@ -123,7 +123,7 @@ def live_checks(tmp):
         ok("the hub needs the token (or its cookie)")
         shared = shared_checks(sh, sharing, own, token) if sh else []  # (beside the rest, which doesn't touch their instances)
         wrong = http.client.HTTPConnection("127.0.0.1", own, timeout=10)  # (as from a hub that looked up a stale port)
-        wrong.request("GET", "/docs", headers={"Cookie": f"latex_live={token}", "X-Latex-Live-Paper": "other-000000"})
+        wrong.request("GET", "/docs", headers={"Cookie": f"latex_workbench={token}", "X-Latex-Workbench-Paper": "other-000000"})
         if wrong.getresponse().status != 421:
             fail("a preview answered a request the hub meant for another paper")
         wrong.close()
@@ -132,21 +132,21 @@ def live_checks(tmp):
             fail("HEAD is answered (it would skip the token)")
         big = http.client.HTTPConnection("127.0.0.1", hub["port"], timeout=10)
         big.putrequest("POST", f"{hub['base']}main/note")
-        for key, value in (("Cookie", f"latex_live={token}"), ("Content-Type", "application/json"), ("Content-Length", "1000000000")):
+        for key, value in (("Cookie", f"latex_workbench={token}"), ("Content-Type", "application/json"), ("Content-Length", "1000000000")):
             big.putheader(key, value)
         big.endheaders()
         if big.getresponse().status != 413:
             fail("the hub accepts a huge POST body")
         big.close()
         direct = http.client.HTTPConnection("127.0.0.1", own, timeout=10)
-        direct.request("HEAD", "/status/main.pdf", headers={"Cookie": f"latex_live={token}"})
+        direct.request("HEAD", "/status/main.pdf", headers={"Cookie": f"latex_workbench={token}"})
         if direct.getresponse().status != 405:
             fail("a preview answers HEAD on its own port")
         direct.close()
         for length in ("-1", "abc", "1000000000"):
             direct = http.client.HTTPConnection("127.0.0.1", own, timeout=10)
             direct.putrequest("POST", "/note")
-            for key, value in (("Cookie", f"latex_live={token}"), ("Content-Type", "application/json"), ("Content-Length", length)):
+            for key, value in (("Cookie", f"latex_workbench={token}"), ("Content-Type", "application/json"), ("Content-Length", length)):
                 direct.putheader(key, value)
             direct.endheaders()
             if direct.getresponse().status not in (400, 413):
@@ -333,7 +333,7 @@ def live_checks(tmp):
         wait_for("main again", lambda: _quiet(lambda: get("/docs", token)["doc"] == "main"), timeout=20)
         ok("after a switch (two documents running), the old document's viewers still reach their preview")
 
-        second = subprocess.run([sys.executable, os.path.join(HERE, "live.py"), "main.tex", "--no-open", "--port", str(PORT)],
+        second = subprocess.run([sys.executable, os.path.join(PACKAGE, "live.py"), "main.tex", "--no-open", "--port", str(PORT)],
                                 cwd=paper, capture_output=True, text=True, timeout=60, env=ENV)
         if "already running" not in second.stdout or f":{PORT}{hub['base']}main/" not in second.stdout or second.returncode:
             fail(f"a second instance did not report the first, with its hub URL:\n{second.stdout}{second.stderr}")
@@ -354,7 +354,7 @@ def live_checks(tmp):
 
         main_proc = procs[2]
         os.kill(main_proc.pid, signal.SIGSTOP)  # (holds the lock, answers nothing)
-        third = subprocess.Popen([sys.executable, os.path.join(HERE, "live.py"), "main.tex", "--no-open", "--port", str(PORT)],
+        third = subprocess.Popen([sys.executable, os.path.join(PACKAGE, "live.py"), "main.tex", "--no-open", "--port", str(PORT)],
                                  cwd=paper, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
                                  env=ENV)
         procs.append(third)
@@ -545,7 +545,7 @@ def owner_checks(token, own, editor_log, paper):
     for name, kind_re in (("viewer/main.js", JS_TYPE_RE), ("viewer/viewer.css", re.compile(r"text/css\b"))):
         status, headers, data = request(f"{hub['base']}main/{name}", token)
         kind, cache = (next((value for key, value in headers.items() if key.lower() == h), "") for h in ("content-type", "cache-control"))
-        if status != 200 or data != read_bytes(os.path.join(HERE, name)) or not kind_re.match(kind) or "no-cache" not in cache:
+        if status != 200 or data != read_bytes(os.path.join(PACKAGE, name)) or not kind_re.match(kind) or "no-cache" not in cache:
             fail(f"/{name} through the hub: {status} {kind} ({cache or 'no Cache-Control'})")
     if (status := request(f"{hub['base']}main/favicon.ico", token)[0]) not in (200, 204):  # (browsers ask on every page)
         fail(f"/favicon.ico through the hub: {status}, not answered")
@@ -581,7 +581,7 @@ def owner_checks(token, own, editor_log, paper):
         moved = post("/file/rename", token, body={"from": "figures/hub-plot.png", "to": "figures/hub-moved.png"})
         listing = hub_get("/files", token)
         conn = http.client.HTTPConnection("127.0.0.1", hub["port"], timeout=30)  # (the preview's CSP and the hub's: both count)
-        conn.request("GET", f"{hub['base']}main/asset?path=figures/hub-moved.png", headers={"Cookie": f"latex_live={token}"})
+        conn.request("GET", f"{hub['base']}main/asset?path=figures/hub-moved.png", headers={"Cookie": f"latex_workbench={token}"})
         r = conn.getresponse()
         status, csp, data = r.status, " | ".join(r.msg.get_all("Content-Security-Policy") or []), r.read()
         conn.close()
@@ -601,7 +601,7 @@ def owner_checks(token, own, editor_log, paper):
         for folder in ("sections", "figures"):  # (made for these files; only if empty)
             with contextlib.suppress(OSError):
                 os.rmdir(os.path.join(paper, folder))
-    if (status := post_length(hub["port"], f"{hub['base']}main/file/upload", 14_000_001, [("Cookie", f"latex_live={token}")])) != 413:
+    if (status := post_length(hub["port"], f"{hub['base']}main/file/upload", 14_000_001, [("Cookie", f"latex_workbench={token}")])) != 413:
         fail(f"a 14 000 001-byte POST /file/upload through the hub: {status}, not 413")
     ok("through the hub, the Files tab makes a source, uploads a figure (above the actions' size limit, up to 14 MB),"
        " renames, sends and removes it")
@@ -646,12 +646,12 @@ def owner_checks(token, own, editor_log, paper):
     if status != 409 or not _quiet(lambda: json.loads(data)["stale"]):
         fail(f"a 1 MiB save through the hub: {status} {data[:200]!r} (want 409 stale: within the 8 MB limit for files)")
     for path, length in (("file", 9 << 20), ("note", 100_001)):
-        if (status := post_length(hub["port"], f"{hub['base']}main/{path}", length, [("Cookie", f"latex_live={token}")])) != 413:
+        if (status := post_length(hub["port"], f"{hub['base']}main/{path}", length, [("Cookie", f"latex_workbench={token}")])) != 413:
             fail(f"a {length}-byte POST /{path} through the hub: {status}, not 413")
     for length, wanted in ((100_001, (413,)), ("-1", (400, 411, 413)), ("many", (400, 411))):
-        if (status := post_length(own, "/note", length, [("Cookie", f"latex_live={token}")])) not in wanted:
+        if (status := post_length(own, "/note", length, [("Cookie", f"latex_workbench={token}")])) not in wanted:
             fail(f"a POST /note announcing {length!r} bytes on the preview's own port: {status or 'no answer within 10 s'}")
-    for path, headers in (("status/main.pdf?t=%C3%A9", {}), ("status/main.pdf", {"Cookie": "latex_live=\u00e9"})):
+    for path, headers in (("status/main.pdf?t=%C3%A9", {}), ("status/main.pdf", {"Cookie": "latex_workbench=\u00e9"})):
         try:
             status = request(f"{hub['base']}main/{path}", headers=headers)[0]
         except (OSError, http.client.HTTPException) as e:

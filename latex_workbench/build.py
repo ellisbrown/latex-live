@@ -48,7 +48,7 @@ def set_doc(server, doc):
     server.bases, server.base_checked, server.base_stamps = {"head": {}, "push": {}}, {"head": 0, "push": 0}, {}
     if server.diff.get("state") != "running":
         server.diff = {}
-    with open(os.path.join(server.paper_root, config.BUILD, "latex-live-doc"), "w") as f:  # (its name before 0.5.0: latex.pick_doc)
+    with open(os.path.join(server.paper_root, config.BUILD, "latex-workbench-doc"), "w") as f:  # (latex.pick_doc)
         f.write(doc)
 
 

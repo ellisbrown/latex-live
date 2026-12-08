@@ -43,11 +43,10 @@ import time
 
 
 def setting(name, default="", env=None):
-    """A setting (LATEX_WORKBENCH_*) from env (default: this process's environment): by its name if set, else by its
-    name before 0.5.0 (LATEX_LIVE_*: from a preview started before then, whose latexmk runs this file after an
-    update), else default. (config.setting, which this script doesn't import.)"""
+    """A setting (LATEX_WORKBENCH_*) from env (default: this process's environment), else default. (config.setting,
+    which this script doesn't import.)"""
     env = os.environ if env is None else env
-    return env[name] if name in env else env.get("LATEX_LIVE_" + name[len("LATEX_WORKBENCH_"):], default)
+    return env.get(name, default)
 
 
 BUILD = setting("LATEX_WORKBENCH_BUILD", "build")  # live.py --build-dir
@@ -280,8 +279,8 @@ NOTE_DEF_RE = re.compile(r"\\(?:(?:re)?newcommand|providecommand|DeclareRobustCo
                          r"|\\(?:New|Renew|Provide|Declare)DocumentCommand\s*(?:\{\s*\\([a-zA-Z]+)\s*\}|\\([a-zA-Z]+))\s*\{\s*\+?m\s*\}\s*(?=\{)"
                          r"|\\g?def\s*\\([a-zA-Z]+)\s*#1(?=\{)")
 # The note macros a paper declares, beyond those that go through \todotxt: a comment line of its own in any of its .tex
-# files, "% latex-workbench: notes \ab \cd \TODO" (to a further %), or "% latex-live: notes ..." as before 0.5.0.
-DECLARED_RE = re.compile(r"^[ \t]*%[ \t]*latex-(?:workbench|live):[ \t]*notes(?![a-zA-Z])([^%\n]*)", re.M)
+# files, "% latex-workbench: notes \ab \cd \TODO" (to a further %).
+DECLARED_RE = re.compile(r"^[ \t]*%[ \t]*latex-workbench:[ \t]*notes(?![a-zA-Z])([^%\n]*)", re.M)
 MAX_DECLARED = 64  # (the most note macros a paper declares that count)
 
 
@@ -776,7 +775,7 @@ def use_standby(env=None):
 
 def standby_module():
     """standby.py beside this file, loaded by its path: this file also runs as a script, outside the package (latexmk's
-    hooks; also an older preview's, by the checkout's latex_report.py, a link to this file)."""
+    hooks)."""
     if "latex_workbench_standby" not in sys.modules:
         spec = importlib.util.spec_from_file_location("latex_workbench_standby", os.path.join(HERE, "standby.py"))
         module = importlib.util.module_from_spec(spec)

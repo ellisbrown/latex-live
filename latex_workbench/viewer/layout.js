@@ -180,8 +180,7 @@ function fitGutters() {
 // channel of their own: a pop-out follows the main window's source, and the main window opens the source lines
 // double-clicked in a pop-out (links.js). A window answers a message that asks for something (askWindows) once it
 // takes it on; whoever asked then knows that some window did.
-// (named as before 0.5.0, so that a window opened after an update still talks with one opened before)
-const channel = !isDiff && typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(`latex-live:${hubBase}${docFile}`) : null;
+const channel = !isDiff && typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(`latex-workbench:${hubBase}${docFile}`) : null;
 const handlers = new Map(), asked = new Map();
 const windowId = Math.random().toString(36).slice(2);
 let asks = 0;

@@ -99,13 +99,13 @@ def identity_checks(sh):
     """Who is asking: the Host allowlist, the identity header and its edge cases, tokens and cookies, GET me
     for each kind of user, and users added (or a broken users file) without a restart."""
     owner, tk = sh["token"], sh["users"]["tk"]["token"]
-    cookie, proxy = [("Cookie", f"latex_live={owner}")], [("Host", PROXY_HOST)]
+    cookie, proxy = [("Cookie", f"latex_workbench={owner}")], [("Host", PROXY_HOST)]
     for host in ("evil.example", f"evil.example:{SHARED_PORT}", "paper.invalid.evil.example:8443", "localhost:5000",
                  f"127.0.0.1:{SHARED_PORT + 1}"):
         expect(send("GET", "/me", [("Host", host)] + cookie), 403, f"the owner's cookie with Host {host} (DNS rebinding)")
     for host in (f"localhost:{SHARED_PORT}", "localhost", f"127.0.0.1:{SHARED_PORT}", f"[::1]:{SHARED_PORT}"):
         expect(send("GET", "/me", [("Host", host)] + cookie), 200, f"the owner's cookie with Host {host}")
-    expect(send("GET", "/me", [("Host", "paper.invalid:8443"), ("Cookie", f"latex_live={tk}")]), 200,
+    expect(send("GET", "/me", [("Host", "paper.invalid:8443"), ("Cookie", f"latex_workbench={tk}")]), 200,
            "a personal link's cookie with the public Host")
     ok("the shared instance answers loopback names on its own port, and the public and the proxy's Host names, only")
 
@@ -139,17 +139,17 @@ def identity_checks(sh):
         first = send("GET", f"/me?t={token}")
         check_me(expect_dict(first, 200, f"{what} as ?t="), f"{what} as ?t=", role, **fields)
         set_cookie = header(first, "Set-Cookie") or ""
-        session = re.match(r"latex_live=(s1\.[^;]+)", set_cookie)
+        session = re.match(r"latex_workbench=(s1\.[^;]+)", set_cookie)
         if (not session or token in set_cookie or "httponly" not in set_cookie.lower()
                 or "samesite=strict" not in set_cookie.lower() or re.search(r";\s*secure\b", set_cookie, re.I)):
-            fail(f"{what} as ?t= sets the cookie {redact(set_cookie)!r}: want latex_live, a session (not the token), HttpOnly,"
+            fail(f"{what} as ?t= sets the cookie {redact(set_cookie)!r}: want latex_workbench, a session (not the token), HttpOnly,"
                  " SameSite=Strict, not Secure (http)")
         check_me(expect_dict(with_token(session.group(1), "/me"), 200, f"{what}'s session cookie"), f"{what}'s session cookie",
                  role, **fields)
         check_me(expect_dict(with_token(token, "/me"), 200, f"{what} as a cookie"), f"{what} as a cookie", role, **fields)
     for path, headers, what in (("/me?t=%C3%A9", [], "?t= with a non-ASCII character"),
-                                ("/me", [("Cookie", "latex_live=\u00e9")], "a cookie with a non-ASCII character"),
-                                ("/me", [("Cookie", "latex_live=" + "x" * 22)], "a wrong token")):
+                                ("/me", [("Cookie", "latex_workbench=\u00e9")], "a cookie with a non-ASCII character"),
+                                ("/me", [("Cookie", "latex_workbench=" + "x" * 22)], "a wrong token")):
         r = send("GET", path, headers, quiet=True)
         if r is None:
             fail(f"{what} drops the connection (hmac.compare_digest raised?)")
@@ -359,8 +359,8 @@ def role_checks(sh):
        " compare, only the owner does the rest, but for switching documents and the agent hook (even with a plugin set), which"
        " no one does; the old GET actions are gone; no CORS")
 
-    proxy, owners = [("Host", PROXY_HOST), ("X-Test-User", "ed")], [("Cookie", f"latex_live={owner}")]
-    public = [("Host", "paper.invalid:8443"), ("Cookie", f"latex_live={sh['users']['tk']['token']}")]
+    proxy, owners = [("Host", PROXY_HOST), ("X-Test-User", "ed")], [("Cookie", f"latex_workbench={owner}")]
+    public = [("Host", "paper.invalid:8443"), ("Cookie", f"latex_workbench={sh['users']['tk']['token']}")]
     for headers, allowed, what in (
             (proxy + [("Origin", PUBLIC)], True, "the public origin, through the proxy"),
             (proxy, False, "no Origin, through the proxy"),
