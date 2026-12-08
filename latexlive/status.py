@@ -38,13 +38,13 @@ def with_refs(info, refs):
     return {**info, "refs": None, "refsPending": True} if refs is PENDING else {**info, "refs": refs}
 
 
-def status(server, pdf_name, push=False):
+def status(server, pdf_name):
     """Everything the viewer polls for: PDF version, build state, forward-search target, page limit
     and layout (and the notes-free build's PDF, to measure it too), which document the server
-    builds (viewers of another one switch to it), and the change baselines (push: a viewer shows
-    changes since the last push, so that baseline gets built). In shared mode a GET builds nothing
-    (the viewer asks for a baseline with POST /baseline), and the build's state, status and what it
-    published come from shared_build, not from build/, where the paper's TeX writes."""
+    builds (viewers of another one switch to it), and the change baselines. A GET builds nothing:
+    the baselines are only reported, and the viewer asks for one that is waiting with POST /baseline.
+    In shared mode the build's state, status and what it published come from shared_build, not from
+    build/, where the paper's TeX writes."""
     root = server.paper_root
     pdf = pdf_path(root, pdf_name)
     version = str(mtime(pdf)) if os.path.isfile(pdf) else None
@@ -73,8 +73,8 @@ def status(server, pdf_name, push=False):
     clean_pdf = pdf_path(root, pdf_name[:-4] + "-clean.pdf")
     if os.path.isfile(clean_pdf):
         info["clean"] = with_refs({"version": str(mtime(clean_pdf))}, refs_start(root, pdf_name, clean=True, wait=False))
-    info["head"] = base_status(server, pdf_name, "head", build=not config.SHARED)
-    info["push"] = base_status(server, pdf_name, "push", build=push and not config.SHARED)
+    info["head"] = base_status(server, pdf_name, "head", build=False)
+    info["push"] = base_status(server, pdf_name, "push", build=False)
     info["texImage"] = image_problem(server)
     info["latexLive"] = {"version": config.VERSION, "updated": code_updated()}
     if config.TIMING:  # (the viewer logs how long each new PDF took to reach the screen: this clock tells it when it was published)

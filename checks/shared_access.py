@@ -29,9 +29,9 @@ ROLE_CASES_ELSEWHERE = {("POST", "/export"): "shared_downloads", ("POST", "/revi
 # the paper without its notes), and commenting only with a note macro the paper defines (check_me); signing out, for
 # those who came with a token, not through the proxy.
 ROLE_CAN = {"viewer": ("download",), "commenter": ("comment", "download"),
-            "editor": ("comment", "edit", "rebuild", "compare", "download", "checks", "logs", "history", "restore"),
-            "owner": ("comment", "edit", "rebuild", "compare", "openHost", "download", "arxiv", "checks", "logs", "history",
-                      "restore")}
+            "editor": ("comment", "edit", "rebuild", "compare", "baseline", "download", "checks", "logs", "history", "restore"),
+            "owner": ("comment", "edit", "rebuild", "compare", "baseline", "openHost", "download", "arxiv", "checks", "logs",
+                      "history", "restore")}
 
 
 def check_me(me, what, role, defined=True, via="token", **fields):

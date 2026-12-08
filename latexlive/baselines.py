@@ -214,8 +214,8 @@ def input_loop(folder, doc):
 def base_status(server, pdf_name, kind, build=True):
     """A baseline the viewer diffs against to mark changes: PDFs of the document as committed at
     HEAD ("head") or at the last push ("push", pushed_commit), rebuilt whenever that commit moves
-    (build_base); with build=False, only the commit is reported (the push baseline is built only
-    once a viewer shows it). When the last push is HEAD, the push baseline reuses HEAD's PDFs
+    (build_base); with build=False (GET /status), only the commit is reported: a baseline is built
+    only once a viewer asks for it (POST /baseline: baseline_request). When the last push is HEAD, the push baseline reuses HEAD's PDFs
     (share_head_base). The commit is checked every few seconds. The versions appear once a
     build has finished; None outside git (or with nothing pushed), and for a document the server
     is not building. git runs only when a ref may have moved (ref_stamp), or a minute has passed."""
@@ -224,7 +224,9 @@ def base_status(server, pdf_name, kind, build=True):
         return None
     lock = server.base_locks[kind]
     due = time.monotonic() - server.base_checked[kind] > 3
-    if (due or build and server.bases[kind].get("state") == "waiting") and lock.acquire(blocking=False):
+    # (a GET's look never waits for another request's; a POST's waits for the git command that one runs: POLL_TIMEOUT)
+    if (due or build and server.bases[kind].get("state") == "waiting") and (lock.acquire(timeout=2 * POLL_TIMEOUT) if build
+                                                                             else lock.acquire(blocking=False)):
         try:
             b = server.bases[kind]
             stamp, known = (ref_stamp(server), server.base_stamps.get(kind)) if due else (None, None)
@@ -245,8 +247,8 @@ def base_status(server, pdf_name, kind, build=True):
             sha = b.get("sha")
             if b.get("state") == "waiting" and build and os.path.isfile(job_file(root, pdf_name, ".aux")):
                 head = server.bases["head"]
-                # (in shared mode HEAD's baseline is built only when a viewer asks for it: then it isn't waited for)
-                head_coming = not config.SHARED or head.get("built") == sha or head.get("state") in ("running", "failed")
+                # (HEAD's baseline is built only when a viewer asks for it: until then it isn't waited for)
+                head_coming = head.get("built") == sha or head.get("state") in ("running", "failed")
                 if kind == "push" and (head.get("sha"), head.get("pdf")) == (sha, pdf_name) and head_coming:
                     if head.get("built") == sha:  # (else wait for the HEAD build)
                         share_head_base(server, pdf_name)
@@ -364,8 +366,8 @@ def build_base(server, kind, sha, pdf_name):
 
 
 def baseline_request(server, kind):
-    """POST /baseline {kind: "head" or "push"} in shared mode: build that baseline for the change
-    highlights, once per commit (base_status), where status, a GET, only reports it."""
+    """POST /baseline {kind: "head" or "push"}: build that baseline for the change highlights, once per
+    commit (base_status), where status, a GET, only reports it."""
     if kind not in ("head", "push"):
         return 400, {"error": "kind is head or push"}
     return 200, base_status(server, server.default_pdf, kind) or {}

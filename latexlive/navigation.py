@@ -10,7 +10,7 @@ import time
 import unicodedata
 
 from . import config
-from .files import shown_synctex, shown_synctexes, within
+from .files import plain_rel, shown_synctex, shown_synctexes, within
 from .notes import margin_notes, notes, shown_notes
 from .roles import at_least
 from .sources import editable_files
@@ -330,7 +330,21 @@ def synctex_edit(server, req):
     if isinstance(found[0], int):
         return found
     src, line = found
-    return open_in_vscode(src, line, paper_root, word_column(src, line, clicked_word(req)) or 0)
+    path, root = paper_file(paper_root, src)
+    if path is None:  # (SyncTeX's file comes from the build, which the paper's TeX wrote: it may name any path)
+        return 404, f"{os.path.basename(src)} is not one of the paper's files"
+    return open_in_vscode(path, line, root, word_column(path, line, clicked_word(req)) or 0)
+
+
+def paper_file(paper_root, src):
+    """(src's path with links resolved, the paper root's) if src, a path as SyncTeX names it (absolute, or relative to
+    the paper root), is a file in the paper (files.within and files.plain_rel: no dot file, nothing in build/), else
+    (None, the paper root's)."""
+    root = os.path.realpath(paper_root)
+    path = os.path.realpath(os.path.join(root, src))
+    if not within(path, root) or plain_rel(os.path.relpath(path, root)) is None or not os.path.isfile(path):
+        return None, root
+    return path, root
 
 
 INVERSE_STEP = 0.5  # (points: inverse search's clicks are looked up at this grain, and each once per build)

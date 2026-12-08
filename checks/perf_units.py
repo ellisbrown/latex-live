@@ -213,9 +213,24 @@ def inverse_cache_checks():
                 or (cw_long["occurrence"], cw_long["count"]) != (-1, 0)):
             fail(f"inverse search's cache: {len(calls)} lookups ({calls}), misses {miss}, then {found}, a bad name {bad},"
                  f" the owner's form {status} {text}, bad POSTs {bad_edit}, shared {shared_edit}, clicked_word {cw_float} {cw_bad} {cw_long}")
+        # POST /synctex opens only a file in the paper, whatever path the build's SyncTeX file names.
+        outside = os.path.join(tmp, "outside.tex")
+        put(outside, "text\n")
+        put(os.path.join(root, ".hidden.tex"), "text\n")
+        os.symlink(outside, os.path.join(root, "link.tex"))
+        answers.extend([(outside, 1), (os.path.join(root, "..", "outside.tex"), 1), (os.path.join(root, ".hidden.tex"), 1),
+                        (os.path.join(root, "link.tex"), 1), (os.path.join(root, "gone.tex"), 1), ("main.tex", 2)])
+        opened = []
+        with patched(navigation, open_in_vscode=lambda src, line, *rest: (opened.append((src, line)), (200, "opened"))[1]):
+            escapes = [navigation.synctex_edit(server, {"file": "main.pdf", "page": page, "x": 10, "y": 10})[0]
+                       for page in (11, 12, 13, 14, 15)]
+            inside = navigation.synctex_edit(server, {"file": "main.pdf", "page": 16, "x": 10, "y": 10})
+        if escapes != [404] * 5 or inside[0] != 200 or opened != [(os.path.realpath(os.path.join(root, "main.tex")), 2)]:
+            fail(f"POST /synctex on paths outside the paper: {escapes}, inside it {inside}, opened {opened}")
     ok("inverse search looks a spot up once per build (half-point grain), again a few seconds after it found nothing,"
        " and refuses a bad PDF name without a lookup; POST /synctex refuses a page, spot or word count that is no number"
-       " (also one of thousands of digits)")
+       " (also one of thousands of digits), and opens only a file in the paper (not one outside it, through .. or a link,"
+       " nor a dot file), whatever path SyncTeX names")
 
 
 def make_synctex(pages=3):
