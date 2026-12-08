@@ -18,9 +18,14 @@ import sys
 import time
 
 
+def _can_waitid():
+    """Whether os.waitid with WNOWAIT is available to check child exit without reaping."""
+    return hasattr(os, "waitid") and hasattr(os, "WNOWAIT")
+
+
 def _child_exited_unreaped(pid):
     """Whether child pid has exited, without reaping it (so its pid and process group cannot be reused)."""
-    if hasattr(os, "waitid") and hasattr(os, "WNOWAIT"):
+    if _can_waitid():
         try:
             return os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
         except OSError:
@@ -28,18 +33,16 @@ def _child_exited_unreaped(pid):
     return False
 
 
-def stop_group(child, kq, r_fd, wake_r, exited, reaped, grace=8):
+def stop_group(child, kq, r_fd, wake_r, exited, grace=8):
     """Stop child and every process in its process group without reaping child before the final SIGKILL,
     so the kernel cannot reuse child.pid (or its process group id) before killpg runs."""
-    if reaped:  # (no-kqueue/no-waitid fallback already reaped child: its pid may have been reused)
-        return
     pgid = child.pid
-    with contextlib.suppress(OSError):
-        os.killpg(pgid, signal.SIGTERM)
-    with contextlib.suppress(OSError):  # (resume any stopped member so it handles SIGTERM)
-        os.killpg(pgid, signal.SIGCONT)
     temp_kq = None
     try:
+        with contextlib.suppress(OSError):
+            os.killpg(pgid, signal.SIGTERM)
+        with contextlib.suppress(OSError):  # (resume any stopped member so it handles SIGTERM)
+            os.killpg(pgid, signal.SIGCONT)
         if not exited:
             end = time.monotonic() + grace
             if kq is None and hasattr(select, "kqueue") and hasattr(select, "KQ_FILTER_PROC") and hasattr(select, "KQ_NOTE_EXIT"):
@@ -47,10 +50,11 @@ def stop_group(child, kq, r_fd, wake_r, exited, reaped, grace=8):
                     temp_kq = select.kqueue()
             use_kq = kq if kq is not None else temp_kq
             if use_kq is not None:
-                for fd in (r_fd, wake_r):
-                    if fd is not None and fd >= 0:
-                        with contextlib.suppress(OSError):
-                            use_kq.control([select.kevent(fd, filter=select.KQ_FILTER_READ, flags=select.KQ_EV_DELETE)], 0, 0)
+                if kq is not None:  # (only the caller's kqueue has r_fd/wake_r registered)
+                    for fd in (r_fd, wake_r):
+                        if fd is not None and fd >= 0:
+                            with contextlib.suppress(OSError):
+                                use_kq.control([select.kevent(fd, filter=select.KQ_FILTER_READ, flags=select.KQ_EV_DELETE)], 0, 0)
                 try:  # (re-arm in case KQ_NOTE_EXIT was already consumed; ESRCH means already exited)
                     use_kq.control([select.kevent(pgid, filter=select.KQ_FILTER_PROC, flags=select.KQ_EV_ADD, fflags=select.KQ_NOTE_EXIT)], 0, 0)
                 except OSError as e:
@@ -64,7 +68,7 @@ def stop_group(child, kq, r_fd, wake_r, exited, reaped, grace=8):
                     if any(ev.filter == select.KQ_FILTER_PROC for ev in fired):
                         exited = True
                         break
-            elif hasattr(os, "waitid") and hasattr(os, "WNOWAIT"):
+            elif _can_waitid():
                 while time.monotonic() < end:
                     if _child_exited_unreaped(pgid):
                         exited = True
@@ -77,11 +81,11 @@ def stop_group(child, kq, r_fd, wake_r, exited, reaped, grace=8):
         if temp_kq is not None:
             with contextlib.suppress(OSError):
                 temp_kq.close()
-    # child is still unreaped here, so pgid cannot have been reused.
-    with contextlib.suppress(OSError):
-        os.killpg(pgid, signal.SIGKILL)
-    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
-        child.wait(2)
+        # child is never reaped before this point, so pgid cannot have been reused.
+        with contextlib.suppress(OSError):
+            os.killpg(pgid, signal.SIGKILL)
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            child.wait(2)
 
 
 def main():
@@ -90,9 +94,9 @@ def main():
     wake_r, wake_w = os.pipe()
     os.set_blocking(wake_r, False)
     os.set_blocking(wake_w, False)
-    state = {"stopping": False, "teardown": False, "exited": False, "reaped": False}
+    state = {"stopping": False, "teardown": False, "exited": False}
 
-    # Non-raising handler + wakeup pipe: signals wake kqueue/select immediately without interrupting Popen or poll().
+    # Non-raising handler + wakeup pipe: signals wake kqueue/select immediately without interrupting Popen or waits.
     def on_sig(*_):
         state["stopping"] = True
 
@@ -138,16 +142,17 @@ def main():
                             state["teardown"] = True
                         if state["exited"] or state["teardown"]:
                             break
-                    else:
+                    elif _can_waitid():
                         if _child_exited_unreaped(child.pid):
                             state["exited"] = True
                             break
                         if select.select([r_fd, wake_r], [], [], 0.25)[0]:
                             state["teardown"] = True
                             break
-                        if not (hasattr(os, "waitid") and hasattr(os, "WNOWAIT")) and child.poll() is not None:
-                            state["exited"] = state["reaped"] = True
-                            break
+                    else:
+                        # Neither kqueue nor waitid(WNOWAIT) can watch child without reaping it: tear down rather than poll().
+                        state["teardown"] = True
+                        break
                 if state["stopping"]:
                     state["teardown"] = True
     except BaseException:
@@ -160,8 +165,8 @@ def main():
             signal.set_wakeup_fd(-1)
         if child is not None:
             if state["teardown"] or not state["exited"]:
-                stop_group(child, kq, r_fd, wake_r, state["exited"], state["reaped"])
-            elif not state["reaped"]:
+                stop_group(child, kq, r_fd, wake_r, state["exited"])
+            else:
                 # Leader exited on its own while still unreaped: clean up any stray group member, then reap.
                 with contextlib.suppress(OSError):
                     os.killpg(child.pid, signal.SIGKILL)
