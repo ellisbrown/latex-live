@@ -273,24 +273,30 @@ removes the command; the state folder stays. To propose a change, see
 latex-workbench was called latex-live before 0.5.0, and 0.5.0 reads nothing
 under the old names. To move a setup from before:
 
-1. Install the command (step 2), e.g. `uv tool install latex-workbench`, or
-   from a checkout with `-e`. A checkout of latex-live
-   (`~/.local/share/latex-live`, say) can stay as one of latex-workbench: point
-   it at the new address (`git remote set-url origin
-   https://github.com/ellisbrown/latex-workbench`) and pull, or clone again.
-   Its `live.py` and `forward.py` at the top are gone.
-2. Move the state folder: `mv ~/.config/latex-live ~/.config/latex-workbench`
-   (the token, so your bookmarked links keep working, and the `port` file).
-3. Rename the settings: `LATEX_LIVE_*` is `LATEX_WORKBENCH_*` (e.g.
-   `LATEX_WORKBENCH_ANON_TERMS`). A preview says which old ones it ignores.
-4. Rewrite the VS Code tasks: `latex-workbench init --force` in the paper's
-   folder (it keeps the old file as `tasks.json.bak`, and the preview task's
-   settings: rename them as in 3).
-5. In papers, `% latex-live: notes ...` is `% latex-workbench: notes ...`.
-6. Stop every preview of the old version, then start the new ones. The two
-   don't share a hub, and the browser signs in again (open the link with `?t=`
-   once); what it remembered (theme, layout, open files, unsaved edits) starts
-   afresh.
+1. Stop every preview of the old version. (They don't share a hub with the new
+   ones, and updating a checkout removes files they still read.)
+2. Install the command (step 2): `uv tool install latex-workbench` (`--force`
+   over an install from latex-live's git address), or from a checkout with
+   `-e`. A checkout of latex-live (`~/.local/share/latex-live`, say) can stay as
+   one of latex-workbench: point it at the new address (`git remote set-url
+   origin https://github.com/ellisbrown/latex-workbench`) and pull, or clone
+   again. Its `live.py` and `forward.py` at the top are gone.
+3. Move the state folder: `mv ~/.config/latex-live ~/.config/latex-workbench`
+   (the token, so your bookmarked links keep working, and the `port` file). If
+   `~/.config/latex-workbench` is there already, move just those two into it,
+   replacing its own:
+   `mv ~/.config/latex-live/token ~/.config/latex-live/port ~/.config/latex-workbench/`.
+4. Rename the settings: `LATEX_LIVE_*` is `LATEX_WORKBENCH_*` (e.g.
+   `LATEX_WORKBENCH_ANON_TERMS`). A preview refuses to start while an old one is
+   set, and names it.
+5. Rewrite the VS Code tasks: `latex-workbench init --force` in the paper's
+   folder. It keeps the old file as `tasks.json.bak`, and the preview task's
+   settings, and says so: rename them as in 4 (and copy them from the backup if
+   it doesn't say it kept them).
+6. In papers, `% latex-live: notes ...` is `% latex-workbench: notes ...`.
+7. Start the new previews (restart their VS Code tasks). The browser signs in
+   again (open the link with `?t=` once); what it remembered (theme, layout,
+   open files, unsaved edits) starts afresh.
 
 ## Ports and the token
 
@@ -415,7 +421,7 @@ are in [shared-mode.md](shared-mode.md#settings). An on/off setting takes `1`
 or `0`; another value is taken as its default, with a warning (a shared
 instance refuses to start with one in `LATEX_WORKBENCH_COMMIT` or
 `LATEX_WORKBENCH_LOOKUPS`). Their names before 0.5.0, `LATEX_LIVE_*`, are not
-read (a preview says which it ignores).
+read: a preview refuses to start while one is set, and names it.
 
 - `LATEX_WORKBENCH_ANON_TERMS`: a regular expression of affiliations and other
   terms that identify the authors, for the anonymity check, e.g.

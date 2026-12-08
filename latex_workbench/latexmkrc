@@ -21,6 +21,7 @@ require File::Basename;
 my $rc = @rc_files_read ? Cwd::abs_path($rc_files_read[-1]) : undef;
 $rc = $rc && File::Basename::dirname($rc);
 my $here = $rc && -e "$rc/latex_report.py" ? $rc : $setting->('HOME') // '';
+die "latex-workbench: can't find its folder (latex_report.py): set LATEX_WORKBENCH_HOME\n" unless -e "$here/latex_report.py";
 
 my $exec = $setting->('EXEC') // '';
 my $build = $setting->('BUILD') || 'build';  # live.py --build-dir

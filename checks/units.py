@@ -738,8 +738,8 @@ def runner_checks():
 
 def old_names_checks():
     """latex-workbench's settings are read by their names only (LATEX_WORKBENCH_*), never by those before 0.5.0
-    (LATEX_LIVE_*): in config, latex_report.py and standby.py, and as on/off settings; a preview says it ignores those it
-    finds. The state folder is LATEX_WORKBENCH_STATE, else ~/.config/latex-workbench: never ~/.config/latex-live (the
+    (LATEX_LIVE_*): in config, latex_report.py and standby.py, and as on/off settings; a preview refuses to start while
+    one is set, naming it (rather than run without it). The state folder is LATEX_WORKBENCH_STATE, else ~/.config/latex-workbench: never ~/.config/latex-live (the
     one before 0.5.0), even when only that one is there, nor LATEX_LIVE_STATE."""
     from latex_workbench import config, standby
     from latex_workbench import latex_report
@@ -772,12 +772,16 @@ def old_names_checks():
             fail(f"a preview where only latex-live's state folder is there used {out.stdout.strip()!r} {out.stderr[-300:]}, or"
                  " took its token, or changed it")
     clean = {k: v for k, v in os.environ.items() if not k.startswith(("LATEX_WORKBENCH_", "LATEX_LIVE_"))}
-    warned = subprocess.run([sys.executable, os.path.join(PACKAGE, "live.py"), "--version"], cwd=HERE, capture_output=True, text=True,
-                            env={**clean, "LATEX_LIVE_ANON_TERMS": "x", "LATEX_LIVE_HOST": "y"}, timeout=60)
-    if warned.returncode or "ignoring LATEX_LIVE_ANON_TERMS, LATEX_LIVE_HOST" not in warned.stderr or "LATEX_WORKBENCH_*" not in warned.stderr:
-        fail(f"a preview given LATEX_LIVE_* settings doesn't say it ignores them: {warned.returncode} {warned.stderr!r}")
-    ok("settings are read by their names only (LATEX_WORKBENCH_*), never as LATEX_LIVE_* (their names before 0.5.0), which a"
-       " preview says it ignores; the state folder is LATEX_WORKBENCH_STATE, else ~/.config/latex-workbench, never"
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp:
+        refused = subprocess.run([sys.executable, os.path.join(PACKAGE, "live.py"), "--no-open", "--no-build"], cwd=tmp,
+                                 capture_output=True, text=True, timeout=60,
+                                 env={**clean, "XDG_CONFIG_HOME": tmp, "LATEX_LIVE_USERS": "/x/users.json", "LATEX_LIVE_HOST": "y"})
+        if refused.returncode == 0 or "LATEX_LIVE_HOST, LATEX_LIVE_USERS" not in refused.stderr \
+                or "LATEX_WORKBENCH_HOST" not in refused.stderr or os.listdir(tmp):
+            fail(f"a preview given LATEX_LIVE_* settings doesn't refuse to start, naming them: {refused.returncode}"
+                 f" {refused.stderr[-300:]!r} (and leaving {os.listdir(tmp)})")
+    ok("settings are read by their names only (LATEX_WORKBENCH_*), never as LATEX_LIVE_* (their names before 0.5.0), with"
+       " which a preview refuses to start, naming them; the state folder is LATEX_WORKBENCH_STATE, else ~/.config/latex-workbench, never"
        " ~/.config/latex-live (nor its token), even when only that one is there")
 
 
@@ -796,11 +800,10 @@ def settings_checks():
     with patched(os, environ={**os.environ, "LATEX_WORKBENCH_CHECK_FLAG": "on"}), contextlib.redirect_stderr(io.StringIO()):
         if config.flag("LATEX_WORKBENCH_CHECK_FLAG", True, invalid=False) is not False:
             fail("an invalid value of a setting that is off when invalid (LATEX_WORKBENCH_LOOKUPS) is on")
-    for name in ("LATEX_WORKBENCH_EXEC",):
-        with patched(os, environ={**os.environ, name: "/elsewhere/tex-exec image /paper"}):
-            env = main.build_env()
-            if name in env or name in os.environ or env.get("LATEX_WORKBENCH_HOME") != config.HERE:
-                fail(f"the build's environment keeps an inherited {name}: {env.get(name)}")
+    with patched(os, environ={**os.environ, "LATEX_WORKBENCH_EXEC": "/elsewhere/tex-exec image /paper"}):
+        env = main.build_env()
+        if "LATEX_WORKBENCH_EXEC" in env or "LATEX_WORKBENCH_EXEC" in os.environ or env.get("LATEX_WORKBENCH_HOME") != config.HERE:
+            fail(f"the build's environment keeps an inherited LATEX_WORKBENCH_EXEC: {env.get('LATEX_WORKBENCH_EXEC')}")
     old_names_checks()
     from latex_workbench import standby
     if "check.py" not in standby.command_line(os.getpid()) and "checks" not in standby.command_line(os.getpid()):

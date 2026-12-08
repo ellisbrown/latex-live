@@ -277,7 +277,8 @@ previews use on `localhost`.
 
 A systemd user service keeps it running, restarting it whenever it exits. (One
 set up before 0.5.0, with `LATEX_LIVE_*` settings and a latex-live checkout's
-`live.py`, needs the new names: see [From latex-live](setup.md#from-latex-live-before-050).) Put
+`live.py`, needs the new names, and refuses to start until it has them: see
+[From latex-live](setup.md#from-latex-live-before-050).) Put
 this in `~/.config/systemd/user/latex-workbench-shared.service`, with your paths
 and the settings of step 3 (`%h` is your home folder; systemd doesn't expand
 `~`):

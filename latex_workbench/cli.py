@@ -8,6 +8,7 @@ launcher in front of it."""
 
 import os
 import sys
+import sysconfig
 
 from . import config
 
@@ -35,11 +36,15 @@ def main(argv=None, prog="latex-workbench", here=False):
 
 def launcher():
     """How VS Code's tasks start latex-workbench as it runs now: (the preview's command line, forward search's), each a
-    list. Installed, the latex-workbench command beside the one that runs; else (python -m, or live.py run by its
-    path, from a checkout) this folder's live.py, which runs from anywhere."""
+    list. Installed, the latex-workbench command that runs, or python -m for a package in this Python's site-packages
+    (whose path changes with its version); else (live.py run by its path, or python -m, from a checkout) this folder's
+    live.py, which runs from anywhere."""
     script = os.path.abspath(sys.argv[0]) if sys.argv and sys.argv[0] else ""
     if os.path.basename(script) == "latex-workbench":
         return [script], [script, "forward"]
     python = sys.executable or "python3"
+    paths = sysconfig.get_paths()
+    if any(os.path.realpath(os.path.dirname(config.HERE)) == os.path.realpath(paths[key]) for key in ("purelib", "platlib")):
+        return [python, "-m", "latex_workbench"], [python, "-m", "latex_workbench", "forward"]
     live = os.path.join(config.HERE, "live.py")
     return [python, live], [python, live, "forward"]
