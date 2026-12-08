@@ -186,49 +186,68 @@ def parent_watch_checks():
         finally:
             if srv_paused.latexmk is not None:
                 build.stop_latexmk(srv_paused)
-        # 5. Leader exits on SIGTERM while a descendant ignores SIGTERM: SIGKILL still stops the descendant
-        #    (both via parent_watch.py and via stop_group with kq=None, as if a signal arrived before kq armed).
+        # 5. Leader exits on SIGTERM while a descendant ignores SIGTERM (confirmed via its own ready file):
+        #    SIGKILL still stops the descendant through parent_watch.py, stop_group(kq=None), and the no-kqueue/no-waitid fallback.
         from latex_workbench import parent_watch
-        desc_ignore = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)"
-        for label, use_stop_group in (("parent_watch", False), ("stop_group(kq=None)", True)):
-            pf = os.path.join(tmp, f"pids-ign-{int(use_stop_group)}")
+        for idx, (label, mode) in enumerate((("parent_watch", "watch"), ("stop_group(kq=None)", "stop"),
+                                             ("stop_group(no-kq/no-waitid)", "fallback"))):
+            pf, ready = os.path.join(tmp, f"pids-ign-{idx}"), os.path.join(tmp, f"ready-ign-{idx}")
+            desc_ignore = (
+                "import signal, time\n"
+                "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+                f"open({ready!r}, 'w').write('ready')\n"
+                "time.sleep(60)\n"
+            )
             leader_code = (
                 "import os, subprocess, sys, time\n"
                 f"g = subprocess.Popen([sys.executable, '-c', {desc_ignore!r}])\n"
                 f"open({pf!r}, 'w').write(f'{{os.getpid()}} {{g.pid}}')\n"
                 "time.sleep(60)\n"
             )
-            if use_stop_group:
-                ch = subprocess.Popen([sys.executable, "-c", leader_code], start_new_session=True)
-                try:
-                    gpids = wait_for(f"{label} pids", lambda: [int(p) for p in read_text(pf).split()]
-                                     if os.path.isfile(pf) and len(read_text(pf).split()) == 2 else None, timeout=10, step=0.05)
-                    parent_watch.stop_group(ch, None, -1, -1, False, False, grace=2)
-                    wait_for(f"{label} SIGTERM-ignoring descendant to stop",
-                             lambda: all(not alive(p) for p in gpids), timeout=10, step=0.05)
-                finally:
-                    with contextlib.suppress(OSError):
-                        os.killpg(ch.pid, signal.SIGKILL)
-                    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
-                        ch.wait(2)
-            else:
+            if mode == "watch":
                 r_fd, w_fd = os.pipe()
+                w = None
                 try:
                     w = subprocess.Popen([sys.executable, "-I", script, str(r_fd), sys.executable, "-c", leader_code],
                                          pass_fds=(r_fd,), start_new_session=True)
                     os.close(r_fd)
                     r_fd = None
-                    gpids = wait_for(f"{label} pids", lambda: [int(p) for p in read_text(pf).split()]
-                                     if os.path.isfile(pf) and len(read_text(pf).split()) == 2 else None, timeout=10, step=0.05)
+                    gpids = wait_for(f"{label} pids and ready", lambda: [int(p) for p in read_text(pf).split()]
+                                     if os.path.isfile(ready) and os.path.isfile(pf) and len(read_text(pf).split()) == 2 else None,
+                                     timeout=10, step=0.05)
                     os.close(w_fd)
                     w_fd = None
                     w.wait(10)
                     wait_for(f"{label} SIGTERM-ignoring descendant to stop",
                              lambda: all(not alive(p) for p in gpids), timeout=10, step=0.05)
                 finally:
+                    if w is not None and w.poll() is None:
+                        w.kill()
+                        w.wait(5)
                     for fd in (r_fd, w_fd):
                         if fd is not None:
                             os.close(fd)
+            else:
+                ch = subprocess.Popen([sys.executable, "-c", leader_code], start_new_session=True)
+                try:
+                    gpids = wait_for(f"{label} pids and ready", lambda: [int(p) for p in read_text(pf).split()]
+                                     if os.path.isfile(ready) and os.path.isfile(pf) and len(read_text(pf).split()) == 2 else None,
+                                     timeout=10, step=0.05)
+                    if mode == "fallback":
+                        # Exercise the no-kqueue, no-waitid fallback on both Linux and macOS.
+                        no_kq_select = type("NoKq", (), {"__getattr__": lambda self, name: (_ for _ in ()).throw(AttributeError(name))})()
+                        with patched(parent_watch, _can_waitid=lambda: False, select=no_kq_select):
+                            parent_watch.stop_group(ch, None, -1, -1, False, grace=0.2)
+                    else:
+                        parent_watch.stop_group(ch, None, -1, -1, False, grace=2)
+                    wait_for(f"{label} SIGTERM-ignoring descendant to stop",
+                             lambda: all(not alive(p) for p in gpids), timeout=10, step=0.05)
+                finally:
+                    if ch.returncode is None:
+                        with contextlib.suppress(OSError):
+                            os.killpg(ch.pid, signal.SIGKILL)
+                        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+                            ch.wait(2)
         # 6. Missing latexmk fails up front on both platforms.
         server = fake_server(tmp)
         server.no_build, server.env = False, {}
