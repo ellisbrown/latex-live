@@ -84,6 +84,7 @@ def start_latexmk(server, force=False):
                 [sys.executable or "python3", "-I", os.path.join(config.HERE, "latexlive", "parent_watch.py"), str(r_fd), *cmd],
                 env=env,
                 pass_fds=(r_fd,),
+                start_new_session=True,
             )
         except Exception:
             os.close(w_fd)
