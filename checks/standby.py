@@ -79,6 +79,16 @@ def latexmk_pids(paper):
     return pids_in(paper, lambda cmd: "latexmk" in cmd and "latexmkrc" in cmd and "parent_watch.py" not in cmd)
 
 
+def process_stopped(pid):
+    """Whether process pid is in the stopped state (T, after SIGSTOP)."""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rsplit(")", 1)[1].split()[0] == "T"
+    except OSError:
+        out = subprocess.run(["ps", "-o", "state=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+        return out.startswith("T")
+
+
 def parent_watch_pids(paper):
     """The pids of latex-live's parent_watch supervisors working in paper."""
     return pids_in(paper, lambda cmd: "parent_watch.py" in cmd)
@@ -247,14 +257,29 @@ def standby_run(tmp):
                                                           == procs[-1].pid) and idle())
         save("body.tex", body + "% Restarted.\n", ready=False)  # (its latexmk found nothing to do: a pass starts a standby)
         wait_for("a standby of the restarted instance", waiting, timeout=60)
-        # When running under parent_watch (macOS), pause the supervisor (as Ctrl+Z does) before stopping live.py.
-        for wp in parent_watch_pids(paper):
-            os.kill(wp, signal.SIGSTOP)
+        # Pause live.py and any parent_watch supervisor (state T), then replace with --replace and verify old latexmk exits.
+        paused_live = procs[-1]
+        old_lmk = set(latexmk_pids(paper))
+        old_watchers = set(parent_watch_pids(paper))
+        for p in [paused_live.pid, *old_watchers]:
+            os.kill(p, signal.SIGSTOP)
+        wait_for("live.py and any supervisor to enter state T",
+                 lambda: all(process_stopped(p) for p in [paused_live.pid, *old_watchers]), timeout=10, step=0.05)
+        procs.append(start(paper, "main", *extra, "--replace", env=env, port=STANDBY_PORT))
+        try:
+            paused_live.wait(30)
+        except subprocess.TimeoutExpired:
+            fail("--replace did not stop the paused instance")
+        wait_for("the replacement after pausing", lambda: _quiet(lambda: read_json_file(os.path.join(build, "main-live.lock"))["pid"]
+                                                                 == procs[-1].pid) and idle())
+        if (old_lmk & set(latexmk_pids(paper))) or (old_watchers & set(parent_watch_pids(paper))):
+            fail(f"replacing a paused instance left old latexmk or supervisor running: {old_lmk & set(latexmk_pids(paper))}"
+                 f" {old_watchers & set(parent_watch_pids(paper))}")
         stop(procs[-1])
         left = standby_left(paper) + latexmk_pids(paper) + parent_watch_pids(paper)
         if left:
             fail(f"stopping live.py left latexmk, supervisor, standby keepers, containers or folders behind: {left}")
-        ok("latexmk and standby keepers stop after kill -9 on live.py, and standby artifacts are cleaned up after stop")
+        ok("latexmk and standby keepers stop after kill -9 or replacing a paused live.py, and standby artifacts are cleaned up after stop")
 
         if os.path.isdir("/proc"):
             midpass_stop_check(paper, procs, extra, env, idle, body)

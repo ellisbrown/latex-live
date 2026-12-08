@@ -9,6 +9,7 @@ supervisor stops the entire process group of the child it started.
 This file imports nothing from latexlive, so build.py runs it under Python's isolated mode (-I)."""
 
 import contextlib
+import errno
 import os
 import select
 import signal
@@ -31,9 +32,11 @@ def _child_exited_unreaped(pid):
     return False
 
 
-def stop_group(child, kq, r_fd, exited, grace=8):
+def stop_group(child, kq, r_fd, exited, reaped, grace=8):
     """Stop child and every process in its process group without reaping child before the final SIGKILL,
     so the kernel cannot reuse child.pid (or its process group id) before killpg runs."""
+    if reaped:  # (no-kqueue/no-waitid fallback already reaped child: its pid may have been reused)
+        return
     pgid = child.pid
     with contextlib.suppress(OSError):
         os.killpg(pgid, signal.SIGTERM)
@@ -44,7 +47,12 @@ def stop_group(child, kq, r_fd, exited, grace=8):
         if kq is not None:
             with contextlib.suppress(OSError):
                 kq.control([select.kevent(r_fd, filter=select.KQ_FILTER_READ, flags=select.KQ_EV_DELETE)], 0, 0)
-            while (remaining := end - time.monotonic()) > 0:
+            try:  # (re-arm in case a signal interrupted right after KQ_NOTE_EXIT fired; ESRCH means already exited)
+                kq.control([select.kevent(pgid, filter=select.KQ_FILTER_PROC, flags=select.KQ_EV_ADD, fflags=select.KQ_NOTE_EXIT)], 0, 0)
+            except OSError as e:
+                if e.errno == errno.ESRCH:
+                    exited = True
+            while not exited and (remaining := end - time.monotonic()) > 0:
                 try:
                     fired = kq.control(None, 2, remaining)
                 except OSError:
@@ -61,18 +69,19 @@ def stop_group(child, kq, r_fd, exited, grace=8):
         else:
             with contextlib.suppress(subprocess.TimeoutExpired):
                 child.wait(grace)
-                exited = True
-    # child is still unreaped here (unless fallback wait ran), so pgid cannot have been reused.
-    with contextlib.suppress(OSError):
-        os.killpg(pgid, signal.SIGKILL)
-    with contextlib.suppress(OSError):
-        child.wait(2)
+                exited = reaped = True
+    # child is still unreaped here (unless fallback wait reaped it), so pgid cannot have been reused.
+    if not reaped:
+        with contextlib.suppress(OSError):
+            os.killpg(pgid, signal.SIGKILL)
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            child.wait(2)
 
 
 def main():
     r_fd, cmd = int(sys.argv[1]), sys.argv[2:]
     child = kq = None
-    state = {"stopping": False, "waiting": False, "teardown": False, "exited": False}
+    state = {"stopping": False, "waiting": False, "teardown": False, "exited": False, "reaped": False}
 
     def on_sig(*_):
         state["stopping"] = True
@@ -123,7 +132,7 @@ def main():
                         state["teardown"] = True
                         break
                     if not (hasattr(os, "waitid") and hasattr(os, "WNOWAIT")) and child.poll() is not None:
-                        state["exited"] = True
+                        state["exited"] = state["reaped"] = True
                         break
             finally:
                 state["waiting"] = False
@@ -139,19 +148,22 @@ def main():
             signal.signal(sig, signal.SIG_IGN)
         if child is not None:
             if state["teardown"] or not state["exited"]:
-                stop_group(child, kq, r_fd, state["exited"])
-            else:
+                stop_group(child, kq, r_fd, state["exited"], state["reaped"])
+            elif not state["reaped"]:
                 # Leader exited on its own while still unreaped: clean up any stray group member, then reap.
                 with contextlib.suppress(OSError):
                     os.killpg(child.pid, signal.SIGKILL)
-                with contextlib.suppress(OSError):
+                with contextlib.suppress(OSError, subprocess.TimeoutExpired):
                     child.wait(2)
         if kq is not None:
             with contextlib.suppress(OSError):
                 kq.close()
         with contextlib.suppress(OSError):
             os.close(r_fd)
-    return 0 if child is None or child.returncode is None else child.returncode
+    code = None if child is None else child.returncode
+    if code is None:
+        return 0
+    return 128 - code if code < 0 else code
 
 
 if __name__ == "__main__":

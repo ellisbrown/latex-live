@@ -152,7 +152,15 @@ def parent_watch_checks():
             for fd in (r_fd, w_fd):
                 if fd is not None:
                     os.close(fd)
-        # 4. A paused supervisor (SIGSTOP, as after Ctrl+Z) is resumed by stop_latexmk and tears down its group.
+        # 4. A paused supervisor (SIGSTOP, confirmed in state T) is resumed by stop_latexmk and tears down its group.
+        def is_stopped(pid):
+            try:
+                with open(f"/proc/{pid}/stat") as f:
+                    return f.read().rsplit(")", 1)[1].split()[0] == "T"
+            except OSError:
+                out = subprocess.run(["ps", "-o", "state=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+                return out.startswith("T")
+
         r_fd, w_fd = os.pipe()
         pidfile3 = os.path.join(tmp, "pids3")
         child_code3 = (
@@ -162,7 +170,7 @@ def parent_watch_checks():
             "time.sleep(60)\n"
         )
         watcher3 = subprocess.Popen([sys.executable, "-I", script, str(r_fd), sys.executable, "-c", child_code3],
-                                    pass_fds=(r_fd,))
+                                    pass_fds=(r_fd,), start_new_session=True)
         os.close(r_fd)
         srv_paused = fake_server(tmp)
         srv_paused.latexmk, srv_paused.latexmk_pipe = watcher3, w_fd
@@ -171,6 +179,7 @@ def parent_watch_checks():
                              lambda: [int(p) for p in read_text(pidfile3).split()] if os.path.isfile(pidfile3) and len(read_text(pidfile3).split()) == 2 else None,
                              timeout=10, step=0.05)
             os.kill(watcher3.pid, signal.SIGSTOP)
+            wait_for("the supervisor to enter state T", lambda: is_stopped(watcher3.pid), timeout=10, step=0.05)
             build.stop_latexmk(srv_paused)
             wait_for("the paused supervisor's group to stop",
                      lambda: all(not alive(p) for p in pids3), timeout=10, step=0.05)
