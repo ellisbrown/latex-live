@@ -261,6 +261,8 @@ def standby_run(tmp):
         paused_live = procs[-1]
         old_lmk = set(latexmk_pids(paper))
         old_watchers = set(parent_watch_pids(paper))
+        if sys.platform == "darwin" and not old_watchers:
+            fail("no parent_watch supervisor found on macOS")
         for p in [paused_live.pid, *old_watchers]:
             os.kill(p, signal.SIGSTOP)
         wait_for("live.py and any supervisor to enter state T",
