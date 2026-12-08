@@ -1,7 +1,8 @@
 # Publishes a release on PyPI as latex-workbench: the sdist and the wheel built from its tag, uploaded with PyPI's
 # trusted publishing (OIDC: no token is stored anywhere; PyPI trusts this workflow, publish.yml, in the pypi
 # environment of ellisbrown/latex-workbench). Runs when a release is published, and by hand on a tag (Run workflow,
-# or gh run rerun) once a failed upload's cause is fixed. CONTRIBUTING.md has the release steps and the one-time setup.
+# or gh run rerun) once a failed upload's cause is fixed. Actions are pinned by commit (the upload job can mint the
+# OIDC token). CONTRIBUTING.md has the release steps and the one-time setup.
 name: publish
 
 on:
@@ -17,8 +18,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          enable-cache: false  # (nothing cached feeds a release)
       - name: The tag is v<VERSION>
         shell: bash
         run: |
@@ -32,10 +37,10 @@ jobs:
       - name: Check them
         shell: bash
         run: |
-          uvx twine check --strict dist/*
+          uvx twine==7.0.0 check --strict dist/*
           version=$(cat latex_workbench/VERSION)
           ls dist/latex_workbench-"$version".tar.gz dist/latex_workbench-"$version"-py3-none-any.whl
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: dist
           path: dist/
@@ -51,8 +56,10 @@ jobs:
     permissions:
       id-token: write  # (the OIDC token that PyPI exchanges for a short-lived upload token: this job only)
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+        with:
+          skip-existing: true  # (a rerun after a partial upload uploads only what PyPI lacks)

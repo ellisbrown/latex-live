@@ -186,10 +186,6 @@ def print_hub_urls(doc, fallback_port, wait=0, use_hub=True, local=None):
 
 def main(argv=None, prog=None):
     """A preview, from the command line argv (default: this process's); prog: the command's name in --help."""
-    stale = sorted(key for key in os.environ if key.startswith("LATEX_LIVE_"))  # (not read: say so, rather than quietly)
-    if stale:
-        print(f"=== latex-workbench: ignoring {', '.join(stale)}: the settings are named LATEX_WORKBENCH_* since 0.5.0",
-              file=sys.stderr, flush=True)
     prog = prog or os.path.basename(sys.argv[0])
     ap = argparse.ArgumentParser(prog=prog, description=DESCRIPTION, epilog=f"Also: `{prog} forward FILE LINE` shows a source line"
                                  f" in the viewer of its paper; `{prog} init [FOLDER]` writes the VS Code tasks that start the"
@@ -217,6 +213,12 @@ def main(argv=None, prog=None):
     ap.add_argument("--replace", action="store_true", help="stop another instance building the same document and run here"
                     " (one that no longer answers is replaced anyway)")
     args = ap.parse_args(argv)
+    old = "LATEX_LIVE_"  # (the settings' prefix before 0.5.0, not read: refuse, rather than run without them, e.g. a shared
+    # instance without its users file, as the owner's preview, or the anonymity check without its terms)
+    stale = sorted(key for key in os.environ if key.startswith(old))
+    if stale:
+        sys.exit(f"latex-workbench: {', '.join(stale)}: the settings are named LATEX_WORKBENCH_* since 0.5.0 (e.g."
+                 f" LATEX_WORKBENCH_{stale[0][len(old):]}); rename them and start again")
     local, err = config.resolve_local(args.local, args.token)
     if err:
         sys.exit(f"latex-workbench: {err}")

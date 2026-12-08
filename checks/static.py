@@ -51,9 +51,9 @@ COMPILE = ("import sys\n"
 
 
 # latex-workbench's name before 0.5.0 (latex-live, latex_live, LATEX_LIVE_*, latexLive, X-Latex-Live-*, ...), which
-# nothing in latex_workbench/ reads or writes any more (old_name_problems): only main warns about LATEX_LIVE_* settings.
-OLD_NAME_RE = re.compile(r"(?i)latex[-_ ]?live")
-OLD_NAME_ALLOWED = {"latex_workbench/main.py": 1}  # (the lines that may name it, by file)
+# nothing in latex_workbench/ reads or writes any more (old_name_problems): only main refuses to start with LATEX_LIVE_* settings.
+OLD_NAME_RE = re.compile(r"(?i)latex[-_ ]?live|workbench\|live|live\|workbench")  # (and either name, in a regular expression)
+OLD_NAME_ALLOWED = {"latex_workbench/main.py": ['old = "LATEX_LIVE_"']}  # (what the lines that may name it hold, by file)
 
 
 def old_name_problems(code=None):
@@ -68,8 +68,9 @@ def old_name_problems(code=None):
                 code[os.path.relpath(path, HERE)] = read_text(path) or ""
     problems = []
     for path, text in sorted(code.items()):
-        lines = [line.strip()[:120] for line in text.splitlines() if OLD_NAME_RE.search(line)]
-        if len(lines) > OLD_NAME_ALLOWED.get(path, 0):
+        lines = [line.strip()[:120] for line in text.splitlines() if OLD_NAME_RE.search(line)
+                 and not any(allowed in line for allowed in OLD_NAME_ALLOWED.get(path, ()))]
+        if lines:
             problems.append(f"{path} names latex-live (its name before 0.5.0): {lines[:5]}")
     return problems
 
@@ -84,10 +85,11 @@ def layout_checks():
         fail(f"latex_workbench/ has modules named as the standard library's: {clash}")
     problems = old_name_problems()
     if problems or not old_name_problems({"x.js": "new BroadcastChannel(`latex-live:${doc}`)"}) \
-            or not old_name_problems({"latex_workbench/main.py": "LATEX_LIVE_A\nLATEX_LIVE_B"}):
+            or not old_name_problems({"x.py": 're.compile(r"^latex-(?:workbench|live) layout: (.+)$")'}) \
+            or not old_name_problems({"latex_workbench/main.py": 'os.environ.get("LATEX_LIVE_HOST")'}):
         fail("latex_workbench/ still uses its name before 0.5.0 (or the guard misses it):\n" + "\n".join(problems))
     ok("no module of latex_workbench/ is named as one of the standard library, and nothing in it reads or writes"
-       " latex-workbench's name before 0.5.0 (latex-live, LATEX_LIVE_*, ...), but main's warning about LATEX_LIVE_* settings")
+       " latex-workbench's name before 0.5.0 (latex-live, LATEX_LIVE_*, ...), but main's refusal of LATEX_LIVE_* settings")
 
 
 def static_checks():

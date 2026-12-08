@@ -94,7 +94,8 @@ def installed_package(venv):
 
 
 def tool_checks(tmp):
-    """uv tool and pipx install the checkout (a local path) into folders of their own."""
+    """uv tool and pipx install the checkout (a local path) into folders of their own; and uv tool install -e, whose
+    command runs the checkout's own latex_workbench/ (how people follow main)."""
     done = []
     if shutil.which("uv"):
         env = {**ENV, "UV_TOOL_DIR": os.path.join(tmp, "uv-tools"), "UV_TOOL_BIN_DIR": os.path.join(tmp, "uv-bin")}
@@ -103,7 +104,15 @@ def tool_checks(tmp):
             fail(f"uv tool install of the checkout:\n{r.stdout}{r.stderr}")
         tools = os.path.join(tmp, "uv-tools", "latex-workbench")
         command_checks(env["UV_TOOL_BIN_DIR"], "uv tool install", installed_package(tools))
-        done.append("uv tool")
+        env = {**ENV, "UV_TOOL_DIR": os.path.join(tmp, "uv-tools-e"), "UV_TOOL_BIN_DIR": os.path.join(tmp, "uv-bin-e")}
+        r = run(["uv", "tool", "install", "-q", "-e", HERE], env=env)
+        if r.returncode:
+            fail(f"uv tool install -e of the checkout:\n{r.stdout}{r.stderr}")
+        editable = installed_package(os.path.join(tmp, "uv-tools-e", "latex-workbench"))
+        if os.path.realpath(editable or "/nonexistent") != os.path.realpath(PACKAGE):
+            fail(f"uv tool install -e of the checkout runs {editable!r}, not the checkout's {PACKAGE}")
+        command_checks(env["UV_TOOL_BIN_DIR"], "uv tool install -e", editable)
+        done.append("uv tool, also -e")
     else:
         print("skip: no uv, so uv tool install is not checked", flush=True)
     pipx = [shutil.which("pipx")] if shutil.which("pipx") else ["uv", "tool", "run", "pipx"] if shutil.which("uv") else None
@@ -315,16 +324,21 @@ def command_line_units():
             checkout = cli.launcher()
     with patched(sys, argv=["/v/bin/latex-workbench", "init"], executable="/v/bin/python"):
         installed = cli.launcher()
-    with patched(sys, argv=["/v/lib/latex_workbench/__main__.py", "init"], executable="/v/bin/python"):
-        with patched(config, HERE="/v/lib/python3.12/site-packages/latex_workbench"):
+    site = "/v/lib/python3.12/site-packages"
+    with patched(sys, argv=[f"{site}/latex_workbench/__main__.py", "init"], executable="/v/bin/python"), \
+            patched(cli.sysconfig, get_paths=lambda: {"purelib": site, "platlib": site}):
+        with patched(config, HERE=f"{site}/latex_workbench"):
             module = cli.launcher()
-    live = "/v/lib/python3.12/site-packages/latex_workbench/live.py"
+        with patched(config, HERE="/c/latex_workbench"):
+            module_checkout = cli.launcher()  # (python -m with a checkout on the path)
     if checkout != (["/usr/bin/python3", "/c/latex_workbench/live.py"], ["/usr/bin/python3", "/c/latex_workbench/live.py", "forward"]) \
             or installed != (["/v/bin/latex-workbench"], ["/v/bin/latex-workbench", "forward"]) \
-            or module != (["/v/bin/python", live], ["/v/bin/python", live, "forward"]):
-        fail(f"what latex-workbench init has the tasks run: {checkout}, {installed}, {module}")
+            or module != (["/v/bin/python", "-m", "latex_workbench"], ["/v/bin/python", "-m", "latex_workbench", "forward"]) \
+            or module_checkout != (["/v/bin/python", "/c/latex_workbench/live.py"], ["/v/bin/python", "/c/latex_workbench/live.py", "forward"]):
+        fail(f"what latex-workbench init has the tasks run: {checkout}, {installed}, {module}, {module_checkout}")
     ok("a preview's process is python running the package's live.py or the command (not latex-live, its name before"
-       " 0.5.0), not its forward or init; and init has the tasks run the installed command, else the package's live.py")
+       " 0.5.0), not its forward or init; and init has the tasks run the installed command, python -m for a package in"
+       " site-packages, else the package's live.py")
 
 
 def install_checks(tmp):

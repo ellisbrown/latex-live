@@ -51,7 +51,9 @@ describes what it does and indexes the user docs in [docs/](docs/):
   trusts this workflow, in the `pypi` environment, of this repository). A
   version can't be uploaded twice, so bump `VERSION` before the release, never
   after. If the upload failed, rerun it from the Actions tab (Run workflow, on
-  the tag) or with `gh run rerun <run id>`.
+  the tag) or with `gh run rerun <run id>`: it skips a file PyPI already has
+  (after a partial upload) and uploads the rest. A file PyPI has can't be
+  replaced: to fix one, release a new patch version.
 - Trusted publishing is set up once, on PyPI: for the first upload, under
   [Publishing](https://pypi.org/manage/account/publishing/), a pending
   publisher with PyPI project name `latex-workbench`, owner `ellisbrown`,
@@ -246,8 +248,8 @@ in the user docs or in this list.
 latex-workbench was latex-live before 0.5.0, and 0.5.0 dropped every way of
 working under that name (users move their setup: [From
 latex-live](docs/setup.md#from-latex-live-before-050)). Nothing in
-`latex_workbench/` reads or writes it, but `main`'s warning about leftover
-`LATEX_LIVE_*` settings; `static` checks that (`old_name_problems`), and the
+`latex_workbench/` reads or writes it, but `main`, which refuses to start while
+a `LATEX_LIVE_*` setting is set; `static` checks that (`old_name_problems`), and the
 `units` and `install` checks that the old settings, state folder and command
 are not used.
 
