@@ -130,7 +130,7 @@ def rebuild_stop_checks(sh):
     ok("a failed bibtex runs again on the next run, though nothing it reads changed")
 
     with open(sh["log"], errors="replace") as f:
-        runs = len(re.findall(r"=== latex-live: (?:published|BUILD FAILED)", f.read()))
+        runs = len(re.findall(r"=== latex-workbench: (?:published|BUILD FAILED)", f.read()))
     began = time.monotonic()
     while time.monotonic() - began < 3:  # (saves in a row: one build, once they stop)
         os.utime(main)
@@ -138,7 +138,7 @@ def rebuild_stop_checks(sh):
     wait_for("the shared copy's build to settle", lambda: settled(sh) and (shared_status(sh).get("build") or {}).get("ok"),
              timeout=120)
     with open(sh["log"], errors="replace") as f:
-        made = len(re.findall(r"=== latex-live: (?:published|BUILD FAILED)", f.read())) - runs
+        made = len(re.findall(r"=== latex-workbench: (?:published|BUILD FAILED)", f.read())) - runs
     if not 1 <= made <= 2:
         fail(f"12 changes to main.tex within 3 s made {made} builds, not one (or two)")
     ok(f"changes in a row make one build once they stop ({made})")
@@ -169,7 +169,7 @@ def rebuild_stop_checks(sh):
         "\\immediate\\closeout\\diskf \\ifnum\\diskn<500 \\repeat\n")
     try:
         expect(with_token(owner, "/rebuild", "POST", {}, port=port), 202, "the owner rebuilding with disk.tex")
-        full = wait_for("a build stopped for filling build/", lambda: "LATEX_LIVE_BUILD_LIMIT" in json.dumps(
+        full = wait_for("a build stopped for filling build/", lambda: "LATEX_WORKBENCH_BUILD_LIMIT" in json.dumps(
             (shared_status(sh).get("build") or {}).get("errors")) and shared_status(sh)["build"], timeout=120, step=0.5)
         wait_for("build/ emptied and the run's container gone", lambda: not glob.glob(os.path.join(root, "build", "junk*.txt"))
                  and not instance_containers(pid, "main"), timeout=10, step=0.5)
@@ -178,7 +178,7 @@ def rebuild_stop_checks(sh):
     expect(with_token(owner, "/rebuild", "POST", {}, port=port), 202, "the owner rebuilding without disk.tex")
     wait_for("the shared copy's build to settle", lambda: settled(sh) and (shared_status(sh).get("build") or {}).get("ok"),
              timeout=120)
-    ok(f"a build that fills build/ past LATEX_LIVE_BUILD_LIMIT is stopped, build/ emptied, and it says so"
+    ok(f"a build that fills build/ past LATEX_WORKBENCH_BUILD_LIMIT is stopped, build/ emptied, and it says so"
        f" ({str(full.get('errors'))[:70]}); the next one builds")
 
     lock = os.path.join(root, "build", "main-live.lock")
@@ -196,19 +196,19 @@ def rebuild_stop_checks(sh):
     ok("a large file in build/ named like a lock file is removed with the rest when build/ is emptied; the instance's lock stays")
 
     marker = secrets.token_hex(8)
-    put(os.path.join(root, ".git", "latex-live-check-marker"), marker)
+    put(os.path.join(root, ".git", "latex-workbench-check-marker"), marker)
     with open(os.path.join(root, ".git", "config"), "a") as f:  # (where a remote's credentials would be)
-        f.write(f"[latexlivecheck]\n\tmarker = {marker}\n")
+        f.write(f"[latexworkbenchcheck]\n\tmarker = {marker}\n")
     nested = (os.path.join("sub", ".nested.bib"), os.path.join("sub", ".private", "refs.bib"))
     for name in nested:
         put(os.path.join(root, name), f"@misc{{{marker}}}\n")
     image = texlive_image()[0]
     try:
         seen = subprocess.run([os.path.join(HERE, "tex-exec"), image, root, "sh", "-c",
-                               f"cat .git/config .git/latex-live-check-marker .private.bib {' '.join(nested)}; ls -a .git sub/.private"],
+                               f"cat .git/config .git/latex-workbench-check-marker .private.bib {' '.join(nested)}; ls -a .git sub/.private"],
                               cwd=root, capture_output=True, text=True, timeout=120,
-                              env={**ENV, "LATEX_LIVE_SANDBOX": "1", "LATEX_LIVE_REQUIRE_IMAGE": "1",
-                                   "LATEX_LIVE_INSTANCE": f"{pid}-dotcheck"})
+                              env={**ENV, "LATEX_WORKBENCH_SANDBOX": "1", "LATEX_WORKBENCH_REQUIRE_IMAGE": "1",
+                                   "LATEX_WORKBENCH_INSTANCE": f"{pid}-dotcheck"})
     finally:
         os.remove(os.path.join(root, nested[0]))
         shutil.rmtree(os.path.join(root, "sub", ".private"))
@@ -222,13 +222,13 @@ def rebuild_stop_checks(sh):
              " openin_any, would too")
     ok("a shared-mode container sees no .git or other dot entry of the paper, at any depth (empty in their place)")
 
-    from latexlive import config, tools
+    from latex_workbench import config, tools
     with patched(config, SHARED=True, INSTANCE=f"{pid}-timeoutcheck"):
         free = tools.SPAWNS._value
         code, _ = tools.run_tool([os.path.join(HERE, "tex-exec"), image, root, "sleep", "120"], root, timeout=8, kind="synctex",
-                                env={**ENV, "LATEX_LIVE_SANDBOX": "1", "LATEX_LIVE_REQUIRE_IMAGE": "1",
-                                     "LATEX_LIVE_INSTANCE": config.INSTANCE})
-        left = subprocess.run(["podman", "ps", "-q", "--filter", f"label=latex-live.instance={config.INSTANCE}"], capture_output=True,
+                                env={**ENV, "LATEX_WORKBENCH_SANDBOX": "1", "LATEX_WORKBENCH_REQUIRE_IMAGE": "1",
+                                     "LATEX_WORKBENCH_INSTANCE": config.INSTANCE})
+        left = subprocess.run(["podman", "ps", "-q", "--filter", f"label=latex-workbench.instance={config.INSTANCE}"], capture_output=True,
                               text=True, timeout=60).stdout.split()
     if code == 0 or left or tools.SPAWNS._value != free:  # (None: stopped by run_tool; else by podman's own, equal, deadline)
         fail(f"a tool that ran out of time: exit {code}, {len(left)} container(s) left, {tools.SPAWNS._value} of {free} slots free")

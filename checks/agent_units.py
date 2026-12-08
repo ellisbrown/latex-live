@@ -1,11 +1,11 @@
-"""The unit checks of the agent hook (latexlive.agent), without an instance, with stand-in plugins: a plugin's
+"""The unit checks of the agent hook (latex_workbench.agent), without an instance, with stand-in plugins: a plugin's
 answer is taken only as one JSON object with a replacement (or its error passed on), within the bounds; a plugin
 that runs too long, or prints too much, is stopped with everything it started, and so is what one that answered
 left running; a big request to a plugin that reads none, and a lot of stderr, stall nothing; the command is never
-run through a shell, and a malformed one fails cleanly; the plugin gets a minimal environment (no LATEX_LIVE_
+run through a shell, and a malformed one fails cleanly; the plugin gets a minimal environment (no LATEX_WORKBENCH_
 settings or other secrets) in an empty folder; the hook is off without a plugin and in shared mode, refuses text
-marked LATEX_LIVE_PROTECTED both ways (without running the plugin for a request), and runs one revision at a time;
-python3 -m latexlive.agent --test tries a plugin, the example's too."""
+marked LATEX_WORKBENCH_PROTECTED both ways (without running the plugin for a request), and runs one revision at a time;
+python3 -m latex_workbench.agent --test tries a plugin, the example's too."""
 
 import gc
 import json
@@ -47,10 +47,10 @@ REQUEST = {"selection": "two  words", "paragraph": "Before. two  words. After.",
 
 
 def agent_checks():
-    from latexlive import agent, config
+    from latex_workbench import agent, config
     settings = {"SHARED": False, "AGENT_ENV": [], "PROTECTED_RE": re.compile(r"\\eb\{as written\}"),
                 "AGENT_CMD": config.AGENT_CMD}  # (as it is: request_checks sets it)
-    with tempfile.TemporaryDirectory(prefix="latex-live-agent-check-") as tmp, patched(config, **settings):
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-agent-check-") as tmp, patched(config, **settings):
         for name, code in PLUGINS.items():
             put(os.path.join(tmp, f"{name}.py"), code)
         cmd = lambda name, *args: " ".join(shlex.quote(a) for a in (sys.executable, os.path.join(tmp, f"{name}.py"), *args))
@@ -85,7 +85,7 @@ def answer_checks(agent, cmd):
                           ("echo $HOME; touch pwned", "did not print one JSON object")):
         error, result = agent.run_plugin(command, REQUEST, timeout=20)
         if result is not None or want not in (error or ""):
-            fail(f"LATEX_LIVE_AGENT_CMD={command!r}: {error!r} {result}, not an error with {want!r}")
+            fail(f"LATEX_WORKBENCH_AGENT_CMD={command!r}: {error!r} {result}, not an error with {want!r}")
     ok("an agent plugin's answer: one JSON object with a replacement (text, at most 64,000 characters, no NUL; empty"
        " too) or its error, passed on; else what was wrong, its exit status and stderr's last line; a malformed or missing"
        " command fails cleanly, and none runs through a shell")
@@ -147,14 +147,14 @@ def stop_checks(agent, cmd, tmp):
 
 
 def env_checks(agent, config, cmd):
-    """The plugin's environment: the minimal one and LATEX_LIVE_AGENT_ENV's names, never a LATEX_LIVE_ setting; its
-    folder: an empty one of its own."""
-    planted = {"SECRET_TOKEN": "s3cret", "LATEX_LIVE_STATE": "/elsewhere", "LATEX_LIVE_USERS": "/elsewhere/users.json",
-               "AGENT_CHECK_EXTRA": "yes"}
+    """The plugin's environment: the minimal one and LATEX_WORKBENCH_AGENT_ENV's names, never a LATEX_WORKBENCH_ setting
+    (nor one by its name before 0.5.0, LATEX_LIVE_*); its folder: an empty one of its own."""
+    planted = {"SECRET_TOKEN": "s3cret", "LATEX_WORKBENCH_STATE": "/elsewhere", "LATEX_WORKBENCH_USERS": "/elsewhere/users.json",
+               "LATEX_LIVE_USERS": "/elsewhere/old-users.json", "AGENT_CHECK_EXTRA": "yes"}
     before = {name: os.environ.get(name) for name in planted}
     os.environ.update(planted)
     try:
-        with patched(config, AGENT_ENV=["AGENT_CHECK_EXTRA", "LATEX_LIVE_USERS"]):
+        with patched(config, AGENT_ENV=["AGENT_CHECK_EXTRA", "LATEX_WORKBENCH_USERS", "LATEX_LIVE_USERS"]):
             error, result = agent.run_plugin(cmd("env"), REQUEST, timeout=20)
     finally:
         for name, value in before.items():
@@ -167,10 +167,10 @@ def env_checks(agent, config, cmd):
     extra -= {"LC_CTYPE", "__CF_USER_TEXT_ENCODING"}  # (that Python or macOS add in the child itself)
     if error or extra or "AGENT_CHECK_EXTRA" not in seen["env"] or "PATH" not in seen["env"]:
         fail(f"an agent plugin's environment: {error!r} {seen.get('env')} (more than the minimal one: {sorted(extra)})")
-    if seen["files"] or os.path.realpath(seen["cwd"]) == os.path.realpath(os.getcwd()) or "latex-live-agent-" not in seen["cwd"]:
+    if seen["files"] or os.path.realpath(seen["cwd"]) == os.path.realpath(os.getcwd()) or "latex-workbench-agent-" not in seen["cwd"]:
         fail(f"an agent plugin's folder: {seen['cwd']} holding {seen['files']}, not an empty one of its own")
-    ok("an agent plugin gets PATH, HOME and the locale, and the variables LATEX_LIVE_AGENT_ENV names, never another"
-       " secret or a LATEX_LIVE_ setting, and runs in an empty folder of its own")
+    ok("an agent plugin gets PATH, HOME and the locale, and the variables LATEX_WORKBENCH_AGENT_ENV names, never another"
+       " secret or a setting of latex-workbench's (LATEX_WORKBENCH_*, LATEX_LIVE_*), and runs in an empty folder of its own")
 
 
 def request_checks(agent, config, cmd, tmp):
@@ -179,10 +179,10 @@ def request_checks(agent, config, cmd, tmp):
     ran = os.path.join(tmp, "ran")
     config.AGENT_CMD = ""
     if agent.revise_request(REQUEST)[0] != 404 or agent.enabled():
-        fail("POST /agent/revise without LATEX_LIVE_AGENT_CMD is not 404")
+        fail("POST /agent/revise without LATEX_WORKBENCH_AGENT_CMD is not 404")
     config.AGENT_CMD, config.SHARED = cmd("marks", tmp), True
     if agent.revise_request(REQUEST)[0] != 404 or agent.enabled() or os.path.exists(ran):
-        fail("POST /agent/revise in shared mode, with LATEX_LIVE_AGENT_CMD set, is not 404 (or ran the plugin)")
+        fail("POST /agent/revise in shared mode, with LATEX_WORKBENCH_AGENT_CMD set, is not 404 (or ran the plugin)")
     config.SHARED = False
     marked = "Kept as written.\\eb{as written}"
     bad = [{**REQUEST, "line": True}, {**REQUEST, "line": 0}, {**REQUEST, "file": ""}, {**REQUEST, "selection": "  "},
@@ -216,24 +216,26 @@ def request_checks(agent, config, cmd, tmp):
     thread.join()
     if second[0] != 429 or first != [(200, {"replacement": "slow", "rationale": ""})] or agent.revise_request(REQUEST)[0] != 200:
         fail(f"two revisions at once: {first} and {second}, not the first and 429 (and then the next)")
-    ok("POST /agent/revise is off (404) without LATEX_LIVE_AGENT_CMD and in shared mode; checks its request; refuses text"
-       " marked LATEX_LIVE_PROTECTED in the selection, the paragraph or the note (without running the plugin) and in the"
+    ok("POST /agent/revise is off (404) without LATEX_WORKBENCH_AGENT_CMD and in shared mode; checks its request; refuses text"
+       " marked LATEX_WORKBENCH_PROTECTED in the selection, the paragraph or the note (without running the plugin) and in the"
        " answer; passes a failure on (502); runs one revision at a time (429)")
 
 
 def test_checks():
-    """python3 -m latexlive.agent --test CMD: the example plugin passes, also given by a path relative to the current
-    folder (made absolute, with a note that LATEX_LIVE_AGENT_CMD needs absolute paths); a broken one doesn't."""
+    """python3 -m latex_workbench.agent --test CMD: the example plugin passes, also given by a path relative to the current
+    folder (made absolute, with a note that LATEX_WORKBENCH_AGENT_CMD needs absolute paths); a broken one doesn't."""
     tidy = agent_example()
-    run = lambda command: subprocess.run([sys.executable, "-m", "latexlive.agent", "--test", command], cwd=HERE, env=ENV,
-                                         capture_output=True, text=True, timeout=60)
-    good, broken = run(tidy), run("/nonexistent/plugin")
+    run = lambda command, module="latex_workbench.agent": subprocess.run([sys.executable, "-m", module, "--test", command], cwd=HERE,
+                                                                         env=ENV, capture_output=True, text=True, timeout=60)
+    good, broken, before = run(tidy), run("/nonexistent/plugin"), run(tidy, "latexlive.agent")  # (as the docs gave it before 0.5.0)
     relative = run(f"{shlex.quote(sys.executable)} {os.path.join('examples', 'agent-tidy.py')}")
     if good.returncode or "valid" not in good.stdout or "We use a novel method" not in good.stdout or "note:" in good.stdout:
-        fail(f"python3 -m latexlive.agent --test on the example plugin:\n{good.stdout}{good.stderr}")
+        fail(f"python3 -m latex_workbench.agent --test on the example plugin:\n{good.stdout}{good.stderr}")
     if relative.returncode or "We use a novel method" not in relative.stdout or "absolute paths" not in relative.stdout:
-        fail(f"python3 -m latexlive.agent --test on the example plugin by a relative path:\n{relative.stdout}{relative.stderr}")
+        fail(f"python3 -m latex_workbench.agent --test on the example plugin by a relative path:\n{relative.stdout}{relative.stderr}")
+    if before.returncode or before.stdout != good.stdout:
+        fail(f"python3 -m latexlive.agent --test (as before 0.5.0) on the example plugin:\n{before.stdout}{before.stderr}")
     if broken.returncode != 1 or "not valid" not in broken.stderr:
-        fail(f"python3 -m latexlive.agent --test on a missing plugin: {broken.returncode}\n{broken.stdout}{broken.stderr}")
-    ok("python3 -m latexlive.agent --test passes the example plugin (examples/agent-tidy.py; by a relative path too, saying"
-       " that LATEX_LIVE_AGENT_CMD needs an absolute one) and fails a missing one")
+        fail(f"python3 -m latex_workbench.agent --test on a missing plugin: {broken.returncode}\n{broken.stdout}{broken.stderr}")
+    ok("python3 -m latex_workbench.agent --test passes the example plugin (examples/agent-tidy.py; by a relative path too, saying"
+       " that LATEX_WORKBENCH_AGENT_CMD needs an absolute one; as latexlive.agent too, its name before 0.5.0) and fails a missing one")

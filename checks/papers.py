@@ -28,8 +28,8 @@ words after it.\footnote{A footnote \eb{a note in a footnote}.} \ifnum0=1 \eb{a 
 \eb{left as is}
 % In the review copy's probe pass only: a package that TeX writes into that pass's folder, which the
 % copy's last pass uses and must not load from there.
-\makeatletter\ifdefined\latexlive@record\newwrite\planted\immediate\openout\planted=lmodern.sty
-\immediate\write\planted{\noexpand\typeout{latex-live-check: a package that TeX wrote ran}}\immediate\closeout\planted\fi\makeatother
+\makeatletter\ifdefined\latexworkbench@record\newwrite\planted\immediate\openout\planted=lmodern.sty
+\immediate\write\planted{\noexpand\typeout{latex-workbench-check: a package that TeX wrote ran}}\immediate\closeout\planted\fi\makeatother
 \end{document}
 """
 
@@ -39,7 +39,7 @@ PEOPLE = r"""\newcommand{\ed}[1]{\todotxt{[ED: #1]}}
 \newcommand{\cm}[1]{\todotxt{\textcolor{teal}{[CM: #1]}}}
 """
 # The start of body.tex, for the notes in shared mode (note_checks), near the top of page 1: a paragraph
-# with a note of the owner's, and one that the owner's protected-text marker ends (LATEX_LIVE_PROTECTED).
+# with a note of the owner's, and one that the owner's protected-text marker ends (LATEX_WORKBENCH_PROTECTED).
 NOTE_PARAGRAPHS = r"""
 Quokka narwhal axolotl pangolin tapir gecko. \eb{An owner note to resolve.}
 
@@ -77,5 +77,5 @@ def composed(build):
         log = f.read()
     if not os.path.isfile(os.path.join(build, "review", "main", "lmodern.sty")):
         fail("the probe pass wrote no lmodern.sty into its folder (the scratch paper has it write one)")
-    if "latex-live-check: a package that TeX wrote ran" in log:
+    if "latex-workbench-check: a package that TeX wrote ran" in log:
         fail("the review copy's last pass loaded lmodern.sty from the folder the paper's TeX writes into")

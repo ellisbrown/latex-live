@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- latex-live's viewer: the PDF, reloaded in place whenever live.py reports a new version, under a top bar, beside the
+<!-- latex-workbench's viewer: the PDF, reloaded in place whenever live.py reports a new version, under a top bar, beside the
      sidebar and, for editors and the owner, the source pane (CodeMirror, from codemirror/). Double-click jumps to the
      source line (SyncTeX), and forward.py jumps here from one. The sidebar's tabs: Outline, Pages, Notes, Checks,
      Figures, Refs, Files and History. Also: the build's status and errors, with its log under the source pane; notes
@@ -11,7 +11,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>latex-live</title>
+<title>latex-workbench</title>
 <!-- (a tab icon of its own, so the browser doesn't ask the server for /favicon.ico) -->
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3' y='1' width='10' height='14' rx='1' fill='%23fcfcf7' stroke='%23323639'/%3E%3Cpath d='M5 5h6M5 8h6M5 11h4' stroke='%232f6fb0'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="pdfjs/web/pdf_viewer.css">
@@ -81,7 +81,7 @@
   <span id="presence" class="presence" role="group" hidden></span>
   <span id="me" hidden></span>
   <span id="texImage" hidden>&#9888; TeX image missing</span>
-  <span id="updated" hidden title="latex-live changed on disk (e.g. after a git pull); this preview still runs the version it started with. Restart the preview task (and then reload) to use the new one.">&#10227; restart to update</span>
+  <span id="updated" hidden title="latex-workbench changed on disk (e.g. after a git pull); this preview still runs the version it started with. Restart the preview task (and then reload) to use the new one.">&#10227; restart to update</span>
   <button id="rebuild" class="icon-btn" title="Rebuild the PDF from scratch (e.g. after another build replaced it)" aria-label="Rebuild the PDF" hidden></button>
   <span id="pages"></span>
   <span id="status">loading&hellip;</span>
@@ -99,7 +99,7 @@
     <button id="keysBtn" title="Keyboard shortcuts (?)">Keyboard shortcuts</button>
     <button id="welcomeBtn" title="What this is, and how to comment, edit, and find your way">Welcome guide</button>
     <button id="signOut" title="Forget this browser's sign-in: every preview at this address then needs its link (with ?t=) again" hidden>Sign out</button>
-    <a id="versionInfo" href="https://github.com/ellisbrown/latex-live" target="_blank" rel="noopener" title="latex-live on GitHub"></a>
+    <a id="versionInfo" href="https://github.com/ellisbrown/latex-live" target="_blank" rel="noopener" title="latex-workbench on GitHub"></a>
   </div>
   <div id="moreItems" class="overflow-items"></div>
 </div>

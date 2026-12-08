@@ -1,5 +1,5 @@
 """Who may reach the owner's own previews, and how (access_checks): the Host allowlist (loopback names on the
-instance's and the hub's ports, LATEX_LIVE_HOST's name, LATEX_LIVE_ALLOWED_HOSTS'), the Origin rules for POSTs,
+instance's and the hub's ports, LATEX_WORKBENCH_HOST's name, LATEX_WORKBENCH_ALLOWED_HOSTS'), the Origin rules for POSTs,
 checked before the body is read, the security headers, and the sessions: the cookie a link's token is exchanged
 for, renewed, refused once forged or expired, and forgotten on sign-out; the token file made private at the start."""
 
@@ -18,8 +18,8 @@ from .base import ENV, HERE, LOCAL_PORT, PORT, fail, hub, ok, wait_for
 from .helpers import post_length, put, read_json_file, start, stop
 
 
-BRIDGE = "bridge.invalid"  # the instances' LATEX_LIVE_HOST (live_checks): a name the network gives this machine
-EXTRA = "extra.invalid:8443"  # their LATEX_LIVE_ALLOWED_HOSTS: a reverse proxy's name, on its own port
+BRIDGE = "bridge.invalid"  # the instances' LATEX_WORKBENCH_HOST (live_checks): a name the network gives this machine
+EXTRA = "extra.invalid:8443"  # their LATEX_WORKBENCH_ALLOWED_HOSTS: a reverse proxy's name, on its own port
 FRAME = "frame-ancestors 'self' vscode-webview: vscode-file:"  # (VS Code's Simple Browser frames the owner's own)
 
 
@@ -59,6 +59,7 @@ def raw(port, method, path, headers, body=None):
 def session(token, issued, subject="o"):
     """A session cookie as live.py signs one (auth.new_session), issued at a given time."""
     payload = f"s1.{int(issued)}.checknonce.{subject}"
+    # (named as before 0.5.0, as auth.session_mac signs: sessions work with previews of both versions)
     mac = hmac.new(token.encode(), b"latex-live session\0" + payload.encode(), hashlib.sha256).digest()[:24]
     return f"{payload}.{base64.urlsafe_b64encode(mac).rstrip(b'=').decode()}"
 
@@ -74,8 +75,8 @@ def access_checks(token, own, state, log):
     base, probe = hub["base"], {"path": "body.tex", "base": "0" * 20, "text": "x\n"}  # (a save on a version never seen: 409)
     cookie = ("Cookie", f"latex_live={token}")
 
-    # Host: loopback names on the instance's and the hub's ports (or none), LATEX_LIVE_HOST's name on those ports,
-    # LATEX_LIVE_ALLOWED_HOSTS' name on the port it names; nothing else, on either.
+    # Host: loopback names on the instance's and the hub's ports (or none), LATEX_WORKBENCH_HOST's name on those ports,
+    # LATEX_WORKBENCH_ALLOWED_HOSTS' name on the port it names; nothing else, on either.
     for port, path in ((PORT, f"{base}main/me"), (own, "/me")):
         for host, want in ((f"localhost:{port}", 200), (f"127.0.0.1:{port}", 200), (f"[::1]:{port}", 200), ("localhost", 200),
                            (f"localhost:{own if port == PORT else PORT}", 200 if port == own else 403),
@@ -86,10 +87,10 @@ def access_checks(token, own, state, log):
             if status != want:
                 fail(f"GET {path} on port {port} with Host {host}: {status}, not {want}")
     status, _, data = raw(PORT, "GET", f"{base}main/me", [("Host", f"other.invalid:{PORT}"), cookie])
-    if b"LATEX_LIVE_ALLOWED_HOSTS" not in data:
+    if b"LATEX_WORKBENCH_ALLOWED_HOSTS" not in data:
         fail(f"a Host that is not allowed is refused without saying how to allow it: {data[:200]!r}")
     ok("the hub and the previews answer to localhost, 127.0.0.1 and [::1] on their own and the hub's ports, to"
-       " LATEX_LIVE_HOST's name there and to LATEX_LIVE_ALLOWED_HOSTS' on its port, and to no other name or port")
+       " LATEX_WORKBENCH_HOST's name there and to LATEX_WORKBENCH_ALLOWED_HOSTS' on its port, and to no other name or port")
 
     # Origin, before the body is read: the viewer's own page only, under a name of the same kind as the Host.
     for port, path in ((PORT, f"{base}main/file"), (own, "/file")):
@@ -204,7 +205,7 @@ def access_checks(token, own, state, log):
 def local_access_checks(tmp):
     """Local mode (--local, localhost only, no token): serves without a token while still keeping the token file;
     refuses non-loopback Host, cross-site Sec-Fetch-Site, and POSTs with a foreign Origin; sends CORP: same-origin
-    and nosniff with no CORS; refuses to start in shared mode or with LATEX_LIVE_HOST; and keeps the hub uniform
+    and nosniff with no CORS; refuses to start in shared mode or with LATEX_WORKBENCH_HOST; and keeps the hub uniform
     (a token-mode instance refuses a local hub, and a local-mode instance refuses a token hub)."""
     paper, state = os.path.join(tmp, "local-mode", "paper"), os.path.join(tmp, "local-mode", "state")
     other_paper = os.path.join(tmp, "local-mode", "other")
@@ -212,19 +213,19 @@ def local_access_checks(tmp):
     put(os.path.join(other_paper, "appendix.tex"), "\\documentclass{article}\n\\begin{document}\nAppendix.\n\\end{document}\n")
     users_file = os.path.join(tmp, "local-mode", "users.json")
     put(users_file, json.dumps({"users": {"ed": {"role": "editor", "name": "Ed"}}}))
-    base_env = {**ENV, "LATEX_LIVE_STATE": state}
-    base_env.pop("LATEX_LIVE_LOCAL", None)
+    base_env = {**ENV, "LATEX_WORKBENCH_STATE": state}
+    base_env.pop("LATEX_WORKBENCH_LOCAL", None)
 
-    # Local mode never starts with LATEX_LIVE_USERS (shared mode) or LATEX_LIVE_HOST.
+    # Local mode never starts with LATEX_WORKBENCH_USERS (shared mode) or LATEX_WORKBENCH_HOST.
     for extra_env, extra_args, label in (
-            ({"LATEX_LIVE_USERS": users_file}, ["--local", "--port", str(LOCAL_PORT)], "--local with LATEX_LIVE_USERS"),
-            ({"LATEX_LIVE_USERS": users_file, "LATEX_LIVE_LOCAL": "1"}, ["--port", str(LOCAL_PORT)], "LATEX_LIVE_LOCAL=1 with LATEX_LIVE_USERS"),
-            ({"LATEX_LIVE_HOST": BRIDGE}, ["--local", "--port", str(LOCAL_PORT)], "--local with LATEX_LIVE_HOST")):
+            ({"LATEX_WORKBENCH_USERS": users_file}, ["--local", "--port", str(LOCAL_PORT)], "--local with LATEX_WORKBENCH_USERS"),
+            ({"LATEX_WORKBENCH_USERS": users_file, "LATEX_WORKBENCH_LOCAL": "1"}, ["--port", str(LOCAL_PORT)], "LATEX_WORKBENCH_LOCAL=1 with LATEX_WORKBENCH_USERS"),
+            ({"LATEX_WORKBENCH_HOST": BRIDGE}, ["--local", "--port", str(LOCAL_PORT)], "--local with LATEX_WORKBENCH_HOST")):
         r = subprocess.run([sys.executable, os.path.join(HERE, "live.py"), "main.tex", "--no-open", "--no-build", *extra_args],
                            cwd=paper, env={**base_env, **extra_env}, capture_output=True, text=True, timeout=30)
         if r.returncode == 0 or "local mode" not in (r.stdout + r.stderr).lower():
             fail(f"{label} did not refuse to start: rc={r.returncode} {r.stdout}{r.stderr}")
-    ok("local mode refuses to start with LATEX_LIVE_USERS (shared mode) or LATEX_LIVE_HOST")
+    ok("local mode refuses to start with LATEX_WORKBENCH_USERS (shared mode) or LATEX_WORKBENCH_HOST")
 
     procs = []
     try:

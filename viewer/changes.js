@@ -8,6 +8,7 @@ import { pageText } from "./pagetext.js";
 import { reveal } from "./navigation.js";
 import { drawAllMarks, marks } from "./marks.js";
 import { registerCommands } from "./palette.js";
+import { store, stored } from "./storage.js";
 
 // What changed since the previous build: a word-level diff of the two PDFs' text (robust to
 // reflow), highlighted in green, with deletions as red bars. Replaced on every rebuild.
@@ -60,10 +61,10 @@ function showChanges(oldWords, newWords, figures, against) {
 // The last push by default, which covers several local commits; the last commit when nothing
 // was pushed anywhere (baseKind).
 const BASES = ["push", "head", "build"];
-let changeBase = BASES.find((b) => b === localStorage.getItem("latex-live:changesAgainst")) || "push";
+let changeBase = BASES.find((b) => b === stored("changesAgainst")) || "push";
 export const baseKind = () => (changeBase === "push" && !pushInfo && headInfo ? "head" : changeBase);
 // Change highlights are off unless turned on with the toolbar's Delta button (remembered).
-export let changesOn = localStorage.getItem("latex-live:changesOn") === "1";
+export let changesOn = stored("changesOn") === "1";
 $("changesBtn").classList.toggle("on", changesOn);
 let headInfo = null;       // status().head
 let pushInfo = null;       // status().push: null without a remote-tracking branch to compare with (or from an older server)
@@ -143,7 +144,7 @@ function showBase(commit) {
 }
 export function toggleChanges() {
   changesOn = !changesOn;
-  localStorage.setItem("latex-live:changesOn", changesOn ? "1" : "");
+  store("changesOn", changesOn ? "1" : "");
   $("changesBtn").classList.toggle("on", changesOn);
   // (with no commit to compare with, as for a viewer or commenter of a shared preview, nothing shows until a rebuild)
   if (changesOn && !isDiff && !headInfo && !prevBuildWords) setStatus("Change highlights on: they show what the next rebuild changes");
@@ -156,7 +157,7 @@ registerCommands(() => (isDiff ? [] : [
 $("changeBase").onclick = () => { // push (when there is a pushed commit), head, build
   do changeBase = BASES[(BASES.indexOf(baseKind()) + 1) % BASES.length];
   while (changeBase === "push" && !pushInfo);
-  localStorage.setItem("latex-live:changesAgainst", changeBase);
+  store("changesAgainst", changeBase);
   updateChanges();
 };
 function textChanges(result, newWords, add) {

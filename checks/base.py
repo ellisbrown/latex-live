@@ -1,6 +1,6 @@
 """Where the checks run and how they report: the checkout (HERE), the block of ports they take (below the ports
 that outgoing connections take), the environment of the instances they start (ENV: a state folder of their own,
-none of the user's LATEX_LIVE_* settings), and the output (ok, fail, wait_for, redacting tokens) of checks that run in
+none of the user's LATEX_WORKBENCH_* or LATEX_LIVE_* settings), and the output (ok, fail, wait_for, redacting tokens) of checks that run in
 threads beside each other (in_thread), the first failure stopping them all."""
 
 import os
@@ -11,10 +11,16 @@ import threading
 import time
 import traceback
 
-from latexlive.web import DualStackServer, ephemeral, ephemeral_ports, port_below_ephemeral  # (check.py puts the checkout on the path)
+from latex_workbench.web import DualStackServer, ephemeral, ephemeral_ports, port_below_ephemeral  # (check.py puts the checkout on the path)
 
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # (the checkout, which holds checks/)
+
+
+def check_setting(name):
+    """A setting of the checks' own (LATEX_WORKBENCH_CHECK_*), else by its name before 0.5.0 (LATEX_LIVE_CHECK_*)."""
+    return os.environ[name] if name in os.environ else os.environ.get(name.replace("LATEX_WORKBENCH_", "LATEX_LIVE_", 1))
+
 
 PORTS = 30  # (the block of ports the checks take, from PORT on)
 
@@ -38,7 +44,7 @@ def free_ports(count):
             return base
         base = busy + 1  # (no block that holds the busy port will do)
     sys.exit(f"check: no {count} free consecutive ports from {first} to {last} (outside {first_ephemeral}-{last_ephemeral},"
-             " where outgoing connections take theirs); set LATEX_LIVE_CHECK_PORT to the first of a free block")
+             " where outgoing connections take theirs); set LATEX_WORKBENCH_CHECK_PORT to the first of a free block")
 
 
 def port_free(port):
@@ -58,9 +64,9 @@ def port_free(port):
     return True
 
 
-PORT = int(os.environ.get("LATEX_LIVE_CHECK_PORT") or free_ports(PORTS))  # the hub's; the previews' own ports follow
-if os.environ.get("LATEX_LIVE_CHECK_PORT") and any(ephemeral(port) for port in range(PORT, PORT + PORTS)):
-    print(f"note: LATEX_LIVE_CHECK_PORT={PORT}: ports {PORT}-{PORT + PORTS - 1} include ones that outgoing connections take,"
+PORT = int(check_setting("LATEX_WORKBENCH_CHECK_PORT") or free_ports(PORTS))  # the hub's; the previews' own ports follow
+if check_setting("LATEX_WORKBENCH_CHECK_PORT") and any(ephemeral(port) for port in range(PORT, PORT + PORTS)):
+    print(f"note: LATEX_WORKBENCH_CHECK_PORT={PORT}: ports {PORT}-{PORT + PORTS - 1} include ones that outgoing connections take,"
           " so an instance may find its port held by one", flush=True)
 SHARED_PORT = PORT + 11  # the shared-mode instance's (shared_setup), past the previews' ports
 DECOY_PORT = PORT + 12  # a stand-in for a program that a lock file written in build/ points to (lock_spoof_checks)
@@ -78,11 +84,11 @@ LOGS = []  # the instances' output, shown on failure
 OUT_LOCK, START_LOCK, STOPPING = threading.Lock(), threading.Lock(), threading.Event()
 # For the instances: their own token and instance list (live_checks), a protected marker, token mode (so macOS's
 # local-mode default doesn't disable the token checks; local_access_checks tests local mode itself), and none of
-# the user's own settings but the TeX image (LATEX_LIVE_IMAGE: the TeX the checks build with).
-ENV = {k: v for k, v in os.environ.items()
-       if (not k.startswith("LATEX_LIVE_") or k == "LATEX_LIVE_IMAGE") and k != "VSCODE_IPC_HOOK_CLI"}
-ENV["LATEX_LIVE_PROTECTED"] = r"\\eb\{left as is\}"
-ENV["LATEX_LIVE_LOCAL"] = "0"
+# the user's own settings, under either name, but the TeX image (LATEX_WORKBENCH_IMAGE: the TeX the checks build with).
+ENV = {k: v for k, v in os.environ.items() if k != "VSCODE_IPC_HOOK_CLI"
+       and (not k.startswith(("LATEX_WORKBENCH_", "LATEX_LIVE_")) or k in ("LATEX_WORKBENCH_IMAGE", "LATEX_LIVE_IMAGE"))}
+ENV["LATEX_WORKBENCH_PROTECTED"] = r"\\eb\{left as is\}"
+ENV["LATEX_WORKBENCH_LOCAL"] = "0"
 
 
 def redact(text):

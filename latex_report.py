@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Post-build hook for latex-live (see latexmkrc next to this file).
+"""Post-build hook for latex-workbench (see latexmkrc next to this file).
 
 Usage: latex_report.py <root> ok|fail   (run from the paper root)
        latex_report.py --pass <root>   (after each successful pdflatex run; see publish)
@@ -9,7 +9,7 @@ In shared mode live.py builds without latexmk and uses run_report, seed_notes_fr
 notes_free_pass from here instead.
 
 <root> is the latexmk job name (build/<root>.*). On success, atomically
-publishes build/<root>.pdf to ./$LATEX_LIVE_DOC.pdf (default ./<root>.pdf) so
+publishes build/<root>.pdf to ./$LATEX_WORKBENCH_DOC.pdf (default ./<root>.pdf) so
 the viewer reloads once, on a complete file. Then prints errors and undefined
 refs/citations, and overfull hboxes (as info) as
 `/abs/path.tex:LINE: error|warning|info: msg` lines, which a tasks.json problem
@@ -22,7 +22,7 @@ When the sources have inline notes (macros that go through \todotxt, or that
 they declare: notes_off), a successful run also starts a background pass without them
 (build/<doc>-clean.pdf), for the viewer's notes-free view and its page count as
 it would be for submission, from a warm standby of its own when it can
-(latexlive/standby.py run_tex). That pass records its result in
+(latex_workbench/standby.py run_tex). That pass records its result in
 build/clean/<doc>-clean.status.json, for the viewer's banner.
 """
 
@@ -40,7 +40,17 @@ import sys
 import threading
 import time
 
-BUILD = os.environ.get("LATEX_LIVE_BUILD", "build")  # live.py --build-dir
+
+
+def setting(name, default="", env=None):
+    """A setting (LATEX_WORKBENCH_*) from env (default: this process's environment): by its name if set, else by its
+    name before 0.5.0 (LATEX_LIVE_*: from a preview started before then, whose latexmk runs this file after an
+    update), else default. (config.setting, which this script doesn't import.)"""
+    env = os.environ if env is None else env
+    return env[name] if name in env else env.get("LATEX_LIVE_" + name[len("LATEX_WORKBENCH_"):], default)
+
+
+BUILD = setting("LATEX_WORKBENCH_BUILD", "build")  # live.py --build-dir
 HERE = os.path.dirname(os.path.realpath(__file__))
 ERROR_RE = re.compile(r"^(\S+?\.(?:tex|sty|cls|bbl)):(\d+): (.*)$")
 UNDEF_RE = re.compile(r"(Reference|Citation) [`'](.+?)' on page \S+ undefined")
@@ -54,13 +64,13 @@ READ_LIMIT = 16_000_000  # (the most of an .aux read: config.READ_LIMIT, which t
 
 
 def note_time(root, event, detail="", when=None):
-    """With LATEX_LIVE_TIMING=1, note when a phase of job root's build happened, in build/<root>.timing, which
-    live.py reads (latexlive/timing.py); not in shared mode, which notes them itself (and reads nothing back
-    from build/). A notes-free pass's events name the pass ($LATEX_LIVE_CLEAN_PASS, unless detail is given), so
+    """With LATEX_WORKBENCH_TIMING=1, note when a phase of job root's build happened, in build/<root>.timing, which
+    live.py reads (latex_workbench/timing.py); not in shared mode, which notes them itself (and reads nothing back
+    from build/). A notes-free pass's events name the pass ($LATEX_WORKBENCH_CLEAN_PASS, unless detail is given), so
     that live.py can leave a superseded pass's out of the next run's line (timing.NAMING)."""
     if event.startswith("clean-") and not detail:
-        detail = os.environ.get("LATEX_LIVE_CLEAN_PASS", "")
-    if os.environ.get("LATEX_LIVE_TIMING") == "1" and not os.environ.get("LATEX_LIVE_USERS"):
+        detail = setting("LATEX_WORKBENCH_CLEAN_PASS")
+    if setting("LATEX_WORKBENCH_TIMING") == "1" and not setting("LATEX_WORKBENCH_USERS"):
         try:
             with open(os.path.join(BUILD, f"{root}.timing"), "a") as f:
                 f.write(f"{time.time() if when is None else when:.6f} {event}{' ' + detail if detail else ''}\n")
@@ -265,13 +275,13 @@ NOTES_OFF = (r"\PassOptionsToPackage{disable}{todonotes}"
 
 # A one-argument macro's definition, up to its body's brace (the group that names the macro is the form's): \newcommand
 # and its kin or \DeclareRobustCommand with [1], a document command of one m argument, or \def with #1 right before the
-# body. A note macro is one of these (latexlive/notes.py note_definitions).
+# body. A note macro is one of these (latex_workbench/notes.py note_definitions).
 NOTE_DEF_RE = re.compile(r"\\(?:(?:re)?newcommand|providecommand|DeclareRobustCommand)\*?\s*(?:\{\s*\\([a-zA-Z]+)\s*\}|\\([a-zA-Z]+))\s*\[1\]\s*(?=\{)"
                          r"|\\(?:New|Renew|Provide|Declare)DocumentCommand\s*(?:\{\s*\\([a-zA-Z]+)\s*\}|\\([a-zA-Z]+))\s*\{\s*\+?m\s*\}\s*(?=\{)"
                          r"|\\g?def\s*\\([a-zA-Z]+)\s*#1(?=\{)")
 # The note macros a paper declares, beyond those that go through \todotxt: a comment line of its own in any of its .tex
-# files, "% latex-live: notes \ab \cd \TODO" (to a further %).
-DECLARED_RE = re.compile(r"^[ \t]*%[ \t]*latex-live:[ \t]*notes(?![a-zA-Z])([^%\n]*)", re.M)
+# files, "% latex-workbench: notes \ab \cd \TODO" (to a further %), or "% latex-live: notes ..." as before 0.5.0.
+DECLARED_RE = re.compile(r"^[ \t]*%[ \t]*latex-(?:workbench|live):[ \t]*notes(?![a-zA-Z])([^%\n]*)", re.M)
 MAX_DECLARED = 64  # (the most note macros a paper declares that count)
 
 
@@ -318,9 +328,9 @@ def notes_off(texts):
     if not names:
         return NOTES_OFF
     blank = "".join(rf"\ifdefined\{name}\long\def\{name}##1{{}}\fi" for name in names)
-    return (NOTES_OFF + rf"\makeatletter\def\latexlive@notesoff{{{blank}}}\makeatother"
-            r"\ifdefined\AddToHook\AddToHook{begindocument/end}{\csname latexlive@notesoff\endcsname}"
-            r"\else\AtBeginDocument{\csname latexlive@notesoff\endcsname}\fi")
+    return (NOTES_OFF + rf"\makeatletter\def\latexworkbench@notesoff{{{blank}}}\makeatother"
+            r"\ifdefined\AddToHook\AddToHook{begindocument/end}{\csname latexworkbench@notesoff\endcsname}"
+            r"\else\AtBeginDocument{\csname latexworkbench@notesoff\endcsname}\fi")
 
 
 # Files a run writes for the next one to read. A run killed while writing one leaves it cut off,
@@ -369,7 +379,7 @@ def start_notes_free_build(root, doc):
     name = f"{os.getpid()}-{time.time_ns()}"  # (the pass's events name it: note_time)
     note_time(root, "clean-start", name)
     proc = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--notes-free", root, doc], start_new_session=True,
-                            env={**os.environ, "LATEX_LIVE_CLEAN_PASS": name},
+                            env={**os.environ, "LATEX_WORKBENCH_CLEAN_PASS": name},
                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     with open(os.path.join(out, "pid"), "w") as f:
         f.write(str(proc.pid))
@@ -501,7 +511,7 @@ def stop_early(early):
             if not group_alive(pid):
                 break
     if early.get("label") and not early.get("texDone"):  # (its TeX run's container, which may outlive its podman client)
-        standby_module().remove_containers(f"latex-live.early={early['label']}")
+        standby_module().remove_containers(f"latex-workbench.early={early['label']}")
     if isinstance(pid, int) and os.path.isdir(os.path.join(BUILD, "standby")):
         standby_module().stop_taken(BUILD, pid)  # (the warm standby it ran from, and its container: notes_free_pass)
     out, stash = os.path.join(BUILD, "clean"), os.path.join(EARLY, "stash")
@@ -546,7 +556,7 @@ def stop_notes_free(doc):
             break
     kept = early and early.get("state") == "kept" and early.get("pid") == pid
     if kept and early.get("label") and not early.get("texDone"):  # (a kept early pass's TeX run: its container, as stop_early)
-        standby_module().remove_containers(f"latex-live.early={early['label']}")
+        standby_module().remove_containers(f"latex-workbench.early={early['label']}")
     if os.path.isdir(os.path.join(BUILD, "standby")):
         standby_module().stop_taken(BUILD, pid)
 
@@ -589,7 +599,7 @@ def run_early(root, doc, seed, began, owner):
     if latexmk has gone."""
     if os.getpgrp() != os.getpid():  # (its own process group, its TeX run's too, which stop_early signals by its pid)
         os.setsid()
-    os.environ["LATEX_LIVE_CLEAN_PASS"] = seed  # (its events name it: note_time)
+    os.environ["LATEX_WORKBENCH_CLEAN_PASS"] = seed  # (its events name it: note_time)
     seed_dir = os.path.join(EARLY, seed)
     out = os.path.join(BUILD, "clean")
     with early_lock():
@@ -658,7 +668,7 @@ def run_early(root, doc, seed, began, owner):
         os.utime(dest)
         return True
 
-    notes_free_pass(root, doc, env={**os.environ, "LATEX_LIVE_EARLY_LABEL": label}, publish=publish, decide=kept, files=files)
+    notes_free_pass(root, doc, env={**os.environ, "LATEX_WORKBENCH_EARLY_LABEL": label}, publish=publish, decide=kept, files=files)
 
 
 def process_alive(pid):
@@ -756,27 +766,28 @@ def tex_format(log):
 
 
 def use_standby(env=None):
-    """Whether the notes-free pass runs from a warm standby of its own when it can (latexlive/standby.py run_tex): in
-    live.py's build when its standbys are on (LATEX_LIVE_STANDBY_OWNER) and the notes-free pass's too
-    (LATEX_LIVE_CLEAN_STANDBY=1, which live.py sets unless that setting is 0); never in shared mode."""
+    """Whether the notes-free pass runs from a warm standby of its own when it can (latex_workbench/standby.py run_tex): in
+    live.py's build when its standbys are on (LATEX_WORKBENCH_STANDBY_OWNER) and the notes-free pass's too
+    (LATEX_WORKBENCH_CLEAN_STANDBY=1, which live.py sets unless that setting is 0); never in shared mode."""
     env = os.environ if env is None else env
-    return bool(env.get("LATEX_LIVE_STANDBY_OWNER")) and env.get("LATEX_LIVE_CLEAN_STANDBY") == "1" and not env.get("LATEX_LIVE_USERS")
+    return (bool(setting("LATEX_WORKBENCH_STANDBY_OWNER", env=env)) and setting("LATEX_WORKBENCH_CLEAN_STANDBY", env=env) == "1"
+            and not setting("LATEX_WORKBENCH_USERS", env=env))
 
 
 def standby_module():
-    """latexlive/standby.py, loaded by its path (latexlive/ on Python's path would hide modules of the standard library)."""
-    if "latexlive_standby" not in sys.modules:
-        spec = importlib.util.spec_from_file_location("latexlive_standby", os.path.join(HERE, "latexlive", "standby.py"))
+    """latex_workbench/standby.py, loaded by its path (latex_workbench/ on Python's path would hide modules of the standard library)."""
+    if "latex_workbench_standby" not in sys.modules:
+        spec = importlib.util.spec_from_file_location("latex_workbench_standby", os.path.join(HERE, "latex_workbench", "standby.py"))
         module = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = module
         spec.loader.exec_module(module)
-    return sys.modules["latexlive_standby"]
+    return sys.modules["latex_workbench_standby"]
 
 
 def notes_free_pass(root, doc, env=None, out=None, publish=None, decide=None, files=None, runner=None):
     """The notes-free pass (start_notes_free_build): publish build/<doc>-clean.pdf, and record the
     result, with the first errors on failure, in build/clean/<doc>-clean.status.json; also returns it.
-    env: the TeX runs' environment (default: this process's), LATEX_LIVE_EXEC included; each run stops
+    env: the TeX runs' environment (default: this process's), LATEX_WORKBENCH_EXEC included; each run stops
     after 10 minutes (then the status has "timeout"). out: the folder it builds in (default
     build/clean/); publish(pdf): instead of moving the PDF to build/, what publishes it, returning
     whether it did (live.py's shared mode: only for the newest pass). decide(): called once the TeX runs
@@ -794,21 +805,21 @@ def notes_free_pass(root, doc, env=None, out=None, publish=None, decide=None, fi
     standby = out is None and use_standby(env)
     out = out or os.path.join(BUILD, "clean")
     job = f"{doc}-clean"
-    env = dict(os.environ if env is None else env, LATEX_LIVE_TIMEOUT="600")
+    env = dict(os.environ if env is None else env, LATEX_WORKBENCH_TIMEOUT="600")
     # (With standbys: -recorder, which they need, and the root's name with .tex, which LaTeX adds anyway; given a name
     # without it, LaTeX compares the sizes of the files it finds with and without it, which a standby's copy of the
     # preamble fails.)
     tex = ["pdflatex", "-interaction=batchmode", "-halt-on-error", "-file-line-error", "-synctex=1",
            *(["-recorder"] if standby else []), f"-output-directory={out}", f"-jobname={job}",
            notes_off(read_sources(input_tex_files(root, doc) if files is None else files)) + f"\\input{{{doc}{'.tex' if standby else ''}}}"]
-    argv = [*shlex.split(env.get("LATEX_LIVE_EXEC", "")), *tex]
+    argv = [*shlex.split(setting("LATEX_WORKBENCH_EXEC", env=env)), *tex]
 
     def run():
-        if standby:  # (from a warm standby of its own when it can: latexlive/standby.py run_tex)
+        if standby:  # (from a warm standby of its own when it can: latex_workbench/standby.py run_tex)
             module = standby_module()
             try:
                 code = module.run_tex(tex, env, timeout=600, timing=(os.path.join(BUILD, f"{root}.timing"), "clean-",
-                                                                     env.get("LATEX_LIVE_CLEAN_PASS", "")))
+                                                                     setting("LATEX_WORKBENCH_CLEAN_PASS", env=env)))
             except module.TimedOut:
                 return None
             if code is not None:
@@ -899,8 +910,8 @@ def publish(root, dest):
 
 
 def publish_dest(root):
-    doc = os.environ.get("LATEX_LIVE_DOC") or root
-    return doc, os.environ.get("LATEX_LIVE_PUBLISH") or f"{doc}.pdf"  # live.py --build-dir: inside that directory
+    doc = setting("LATEX_WORKBENCH_DOC") or root
+    return doc, setting("LATEX_WORKBENCH_PUBLISH") or f"{doc}.pdf"  # live.py --build-dir: inside that directory
 
 
 def main():
@@ -922,7 +933,7 @@ def main():
         return
     root, status = sys.argv[1], sys.argv[2]
     note_time(root, "end-report", status)
-    if os.environ.get("LATEX_LIVE_TIMING") == "1" and (newest := newest_source(root)):
+    if setting("LATEX_WORKBENCH_TIMING") == "1" and (newest := newest_source(root)):
         note_time(root, "saved", newest[1], when=newest[0])
     doc, dest = publish_dest(root)
     stamp = time.strftime("%H:%M:%S")
@@ -943,7 +954,7 @@ def main():
     note_time(root, "status")
 
     if ok:
-        print(f"=== latex-live: published {dest} at {stamp}")
+        print(f"=== latex-workbench: published {dest} at {stamp}")
         if has_notes(files):
             if not keep_early(root, doc):
                 start_notes_free_build(root, doc)
@@ -952,7 +963,7 @@ def main():
     else:
         if not report["errors"][0]["file"]:  # no file:line errors parsed; show the tail of the log instead
             print("\n".join(log.splitlines()[-25:]))
-        print(f"=== latex-live: BUILD FAILED at {stamp}; kept previous {dest} (full log: {BUILD}/{root}.log)")
+        print(f"=== latex-workbench: BUILD FAILED at {stamp}; kept previous {dest} (full log: {BUILD}/{root}.log)")
         # The .aux this run read may be unreadable: cut off by an interrupted run, or written by
         # another TeX installation, whose packages store their data differently (e.g. the host's
         # TeX, while the TeX Live image was missing).
@@ -960,7 +971,7 @@ def main():
         if damaged_aux(log, root) or other:
             rebuild_from_scratch(root)
             why = f"was written by another TeX installation ({previous['tex']})" if other else "was cut off (by an interrupted run?)"
-            print(f"=== latex-live: {BUILD}/{root}.aux {why}; rebuilding from scratch")
+            print(f"=== latex-workbench: {BUILD}/{root}.aux {why}; rebuilding from scratch")
         keep_early(root, doc, drop=True)
     if "--run-end" in sys.argv[3:]:
         note_time(root, "run-end")

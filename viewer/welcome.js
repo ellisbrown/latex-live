@@ -4,18 +4,19 @@ import { $, firstVisit, isDiff } from "./page.js";
 import { authors, editorAllowed, isCollaborator, me, notSetUp, ownerName } from "./role.js";
 import { showKeys, showMore } from "./toolbar.js";
 import { showDownloads } from "./downloads.js";
+import { store, stored } from "./storage.js";
 
 // The welcome guide: what this is, and how to comment, edit and find your way, for the role at hand.
-// Whether it shows by itself is kept in latex-live:welcome: unset, "later" (it showed by itself and
+// Whether it shows by itself is kept in latex-workbench:welcome: unset, "later" (it showed by itself and
 // hasn't been put away), or "hidden" (closed with "Don't show this again" checked). It shows by
 // itself while "later", and while unset to collaborators in shared mode and to someone new to
-// latex-live, though not to an owner who has used it before; ? and the ⋯ menu bring it back.
+// latex-workbench, though not to an owner who has used it before; ? and the ⋯ menu bring it back.
 let welcomeFocus = null; // (what had the focus before the guide opened: it gets it back)
 export function showWelcome(open, auto = false) {
   const w = $("welcome");
   if (!open) {
     if (w.hidden) return;
-    localStorage.setItem("latex-live:welcome", w.querySelector("input").checked ? "hidden" : "later");
+    store("welcome", w.querySelector("input").checked ? "hidden" : "later");
     w.hidden = true;
     welcomeFocus?.focus?.();
     welcomeFocus = null;
@@ -37,7 +38,7 @@ export function showWelcome(open, auto = false) {
   w.querySelector(".changes").textContent = me.can.edit ? "Your edits and notes are" : "Your notes are";
   w.querySelector(".owner").textContent = ownerName();
   w.querySelector("input").checked = true;
-  if (auto) localStorage.setItem("latex-live:welcome", "later");
+  if (auto) store("welcome", "later");
   showMore(false);
   showKeys(false);
   showDownloads(false);
@@ -46,7 +47,7 @@ export function showWelcome(open, auto = false) {
   w.querySelector(".ok").focus();
 }
 export function welcomeDue() {
-  const state = localStorage.getItem("latex-live:welcome");
+  const state = stored("welcome");
   return !isDiff && me.shared && (state === "later" || (state === null && (isCollaborator() || firstVisit)));
 }
 $("welcome").querySelector(".close").onclick = () => showWelcome(false);

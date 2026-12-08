@@ -6,6 +6,7 @@ import { area, columnMid, textLines } from "./pagetext.js";
 import { reveal } from "./navigation.js";
 import { cutOn, drawAllMarks, marks, setCutOn } from "./marks.js";
 import { displayedResult } from "./pages.js";
+import { store } from "./storage.js";
 
 // Where to cut: paragraphs whose last line holds only a word or two, and large empty bands in the
 // text column (around figures and tables, or a page that ends early), in the main text of the PDF
@@ -130,7 +131,7 @@ function goToCut(step) {
   $("cutCount").textContent = `${cutIndex + 1} / ${cutList.length}: ${s.label}`;
   reveal(s.page, s.rect);
 }
-$("cut").onclick = () => { setCutOn(!cutOn); localStorage.setItem("latex-live:cut", cutOn ? "1" : ""); updateCut(); };
+$("cut").onclick = () => { setCutOn(!cutOn); store("cut", cutOn ? "1" : ""); updateCut(); };
 $("nextCut").onclick = () => goToCut(1);
 $("prevCut").onclick = () => goToCut(-1);
 $("cut").hidden = isDiff;

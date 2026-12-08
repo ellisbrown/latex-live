@@ -1,22 +1,22 @@
 #!/bin/sh
 # tex-exec IMAGE PAPER_ROOT TOOL [ARGS...]: run a TeX tool in the TeX Live image, at the same paths
-# as on the host (live.py sets LATEX_LIVE_EXEC to this). The image is checked on every call (~30 ms):
+# as on the host (live.py sets LATEX_WORKBENCH_EXEC to this). The image is checked on every call (~30 ms):
 # while it is missing, the host's TeX runs instead, and the image is used again once it is pulled.
 #
 # Rootless podman maps container root to the caller, so outputs stay owned by us. latexmk passes
 # BIBINPUTS/BSTINPUTS/TEXINPUTS through the environment when it runs bibtex from build/; forward
 # them (unset ones are skipped), plus max_print_line (unwrapped log lines, for latex_report.py).
 #
-# In shared mode, where coauthors write the sources, live.py sets LATEX_LIVE_REQUIRE_IMAGE=1: never
-# the host's TeX, so a missing image fails the run; and LATEX_LIVE_SANDBOX=1: the paper folder is
-# mounted read-only and only its build folder ($LATEX_LIVE_BUILD) writable; the container runs as the
+# In shared mode, where coauthors write the sources, live.py sets LATEX_WORKBENCH_REQUIRE_IMAGE=1: never
+# the host's TeX, so a missing image fails the run; and LATEX_WORKBENCH_SANDBOX=1: the paper folder is
+# mounted read-only and only its build folder ($LATEX_WORKBENCH_BUILD) writable; the container runs as the
 # caller's own uid rather than root (--userns=keep-id: what it writes stays ours, and container root is no
 # longer us but a subordinate uid), on a read-only root file system with a 512 MB /tmp, where TeX's
 # caches go (TEXMFVAR: fonts that mktexpk makes) and biber unpacks itself; it keeps podman's default
 # seccomp filter (nothing here turns it off), and gets no capabilities, no new privileges, at most 512
-# processes, 4 GB of memory and no swap beyond it, 2 CPUs, files of at most 1 GB and the caller's deadline ($LATEX_LIVE_TIMEOUT seconds, at most 10 minutes: podman stops it
+# processes, 4 GB of memory and no swap beyond it, 2 CPUs, files of at most 1 GB and the caller's deadline ($LATEX_WORKBENCH_TIMEOUT seconds, at most 10 minutes: podman stops it
 # then, even when the caller has stopped waiting); it is labelled with the instance
-# ($LATEX_LIVE_INSTANCE), the run ($LATEX_LIVE_RUN, e.g. main-12) and its kind (main), so that live.py
+# ($LATEX_WORKBENCH_INSTANCE), the run ($LATEX_WORKBENCH_RUN, e.g. main-12) and its kind (main), so that live.py
 # can stop it; and TeX gets no shell escape, and no files outside its working directory and the TeX
 # tree (openin_any=p). The paper's dot entries, at any depth (.git, whose config may hold a remote's
 # credentials, .env, chapters/.private/, ...), are hidden (podman's mask: they read as empty, and one
@@ -28,41 +28,53 @@
 # That skips the image's entrypoint, which switches users and so needs a capability. label=disable (no SELinux
 # label for the container) stays: on an SELinux host, the bind mounts of the paper would be unreadable otherwise.
 #
-# A warm standby (latexlive/standby.py: of the live build, or of its notes-free pass) sets LATEX_LIVE_STANDBY_LABEL: its container gets
-# that label, its run's (LATEX_LIVE_RUN) and a deadline (LATEX_LIVE_TIMEOUT seconds, at most 2 hours), so that
+# A warm standby (latex_workbench/standby.py: of the live build, or of its notes-free pass) sets LATEX_WORKBENCH_STANDBY_LABEL: its container gets
+# that label, its run's (LATEX_WORKBENCH_RUN) and a deadline (LATEX_WORKBENCH_TIMEOUT seconds, at most 2 hours), so that
 # it stops even if nothing stops it, and it never runs on the host's TeX, which a normal pass would not use
 # once the image is back.
 #
-# An early notes-free pass (latex_report.py run_early) sets LATEX_LIVE_EARLY_LABEL: its container gets that label, so
+# An early notes-free pass (latex_report.py run_early) sets LATEX_WORKBENCH_EARLY_LABEL: its container gets that label, so
 # that stopping the pass stops its TeX run too (stopping the podman client alone may leave it running).
+#
+# Each setting is read by its name, else by its name before 0.5.0 (LATEX_LIVE_*: a preview started before then runs
+# this file after an update). Each label is given under both names, latex-workbench.* and latex-live.* (before 0.5.0),
+# so that both such previews and newer ones find the containers to stop.
+sandbox=${LATEX_WORKBENCH_SANDBOX-$LATEX_LIVE_SANDBOX}
+require_image=${LATEX_WORKBENCH_REQUIRE_IMAGE-$LATEX_LIVE_REQUIRE_IMAGE}
+build_dir=${LATEX_WORKBENCH_BUILD-$LATEX_LIVE_BUILD}
+run_label=${LATEX_WORKBENCH_RUN-$LATEX_LIVE_RUN}
+timeout_setting=${LATEX_WORKBENCH_TIMEOUT-$LATEX_LIVE_TIMEOUT}
+instance=${LATEX_WORKBENCH_INSTANCE-$LATEX_LIVE_INSTANCE}
+early_label=${LATEX_WORKBENCH_EARLY_LABEL-$LATEX_LIVE_EARLY_LABEL}
+standby_label=${LATEX_WORKBENCH_STANDBY_LABEL-$LATEX_LIVE_STANDBY_LABEL}
 image=$1 root=$2
 shift 2
 if podman image exists "$image"; then
-    if [ "$LATEX_LIVE_SANDBOX" = 1 ]; then
-        build="$root/${LATEX_LIVE_BUILD:-build}"
+    if [ "$sandbox" = 1 ]; then
+        build="$root/${build_dir:-build}"
         set -- "$image" "$@"
         nl='
 '
-        run=${LATEX_LIVE_RUN:-other} kind=${LATEX_LIVE_RUN:-other}
+        run=${run_label:-other} kind=${run_label:-other}
         kind=${kind%%-*}
-        timeout=${LATEX_LIVE_TIMEOUT:-600}
+        timeout=${timeout_setting:-600}
         case $timeout in ''|*[!0-9]*) timeout=600 ;; esac
         if [ "$timeout" -gt 600 ] || [ "$timeout" -lt 1 ]; then timeout=600; fi
         dots=$(find "$root" -path "$build" -prune -o ! -path "$root" -name '.*' -prune ! -type l -print) || dots=-
         if [ -n "$(find "$root" -path "$build" -prune -o -name "*$nl*" -print | head -c 1)" ]; then dots=-; fi
         case $dots in
             -|*:*|*,*)
-                echo "=== latex-live: the paper has a dot entry that can't be hidden (or find failed); not running $2" >&2
+                echo "=== latex-workbench: the paper has a dot entry that can't be hidden (or find failed); not running $2" >&2
                 exit 1 ;;
         esac
         if [ "$(printf '%s\n' "$dots" | wc -l)" -gt 1000 ]; then
-            echo "=== latex-live: the paper has more than 1000 dot entries to hide; not running $2" >&2
+            echo "=== latex-workbench: the paper has more than 1000 dot entries to hide; not running $2" >&2
             exit 1
         fi
         set -f
         saved=$IFS IFS=$nl mask=
         for entry in $dots; do
-            case $entry in "$root"/*) ;; *) echo "=== latex-live: a dot entry can't be hidden; not running $2" >&2; exit 1 ;; esac
+            case $entry in "$root"/*) ;; *) echo "=== latex-workbench: a dot entry can't be hidden; not running $2" >&2; exit 1 ;; esac
             mask=${mask:+$mask:}$entry
         done
         IFS=$saved
@@ -73,29 +85,31 @@ if podman image exists "$image"; then
             -e TEXMFCONFIG=/tmp/texmf-config -e TEXMFCACHE=/tmp/texmf-var \
             --cap-drop=all --security-opt=no-new-privileges --pids-limit=512 --memory=4g --memory-swap=4g --cpus=2 \
             --ulimit fsize=1073741824:1073741824 --timeout="$timeout" --entrypoint= \
-            --label "latex-live.instance=$LATEX_LIVE_INSTANCE" --label "latex-live.run=$run" \
+            --label "latex-workbench.instance=$instance" --label "latex-workbench.run=$run" \
+            --label "latex-workbench.kind=$kind" --label "latex-live.instance=$instance" --label "latex-live.run=$run" \
             --label "latex-live.kind=$kind" \
             -v "$root:$root:ro" -v "$build:$build" -e openin_any=p -e openout_any=p -e shell_escape=f "$@"
     else
         set -- -v "$root:$root" "$image" "$@"
-        if [ -n "$LATEX_LIVE_EARLY_LABEL" ]; then
-            set -- --label "latex-live.early=$LATEX_LIVE_EARLY_LABEL" "$@"
+        if [ -n "$early_label" ]; then
+            set -- --label "latex-workbench.early=$early_label" --label "latex-live.early=$early_label" "$@"
         fi
-        if [ -n "$LATEX_LIVE_STANDBY_LABEL" ]; then
-            timeout=${LATEX_LIVE_TIMEOUT:-3600}
+        if [ -n "$standby_label" ]; then
+            timeout=${timeout_setting:-3600}
             case $timeout in ''|*[!0-9]*) timeout=3600 ;; esac
             if [ "$timeout" -gt 7200 ] || [ "$timeout" -lt 1 ]; then timeout=3600; fi
-            set -- --timeout="$timeout" --label "latex-live.standby=$LATEX_LIVE_STANDBY_LABEL" \
-                --label "latex-live.run=${LATEX_LIVE_RUN:-standby}" "$@"
+            set -- --timeout="$timeout" --label "latex-workbench.standby=$standby_label" \
+                --label "latex-workbench.run=${run_label:-standby}" --label "latex-live.standby=$standby_label" \
+                --label "latex-live.run=${run_label:-standby}" "$@"
         fi
     fi
     exec podman run --rm --init --pull=never --network=none --security-opt label=disable \
         -w "$(pwd -P)" -e BIBINPUTS -e BSTINPUTS -e TEXINPUTS -e max_print_line "$@"
 fi
-if [ "$LATEX_LIVE_REQUIRE_IMAGE" = 1 ] || [ -n "$LATEX_LIVE_STANDBY_LABEL" ]; then
-    who="shared mode"; if [ -n "$LATEX_LIVE_STANDBY_LABEL" ]; then who="a warm standby"; fi
-    echo "=== latex-live: $image is not pulled (to fix: podman pull $image); $who never runs the host's $1" >&2
+if [ "$require_image" = 1 ] || [ -n "$standby_label" ]; then
+    who="shared mode"; if [ -n "$standby_label" ]; then who="a warm standby"; fi
+    echo "=== latex-workbench: $image is not pulled (to fix: podman pull $image); $who never runs the host's $1" >&2
     exit 1
 fi
-echo "=== latex-live: $image is not pulled (to fix: podman pull $image); using the host's $1" >&2
+echo "=== latex-workbench: $image is not pulled (to fix: podman pull $image); using the host's $1" >&2
 exec "$@"

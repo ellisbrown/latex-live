@@ -1,6 +1,6 @@
-# Setting up latex-live
+# Setting up latex-workbench
 
-This guide installs latex-live for your own previews, on Linux or macOS,
+This guide installs latex-workbench for your own previews, on Linux or macOS,
 either on the machine you work on or on a remote one you edit through VS Code
 Remote-SSH (a lab server or workstation, say). It is written for a person or a
 coding agent. An agent can do steps 1–4 and 6 on its own; step 5 (VS Code)
@@ -13,7 +13,7 @@ follow [shared-mode.md](shared-mode.md).
   users file (it holds personal links' tokens). They grant access to the
   viewer. When a command's output may contain a token, redact it first, e.g.
   `sed -E 's/t=[A-Za-z0-9_-]{8,}/t=REDACTED/g'`.
-- **Don't modify the paper's sources.** latex-live writes into `build/` plus
+- **Don't modify the paper's sources.** latex-workbench writes into `build/` plus
   the published `<doc>.pdf`, and into the sources only when the person adds,
   edits, or deletes a note from the viewer, or saves in the browser editor.
   Only the `.vscode/tasks.json` added in step 4 goes in the paper checkout, and
@@ -40,26 +40,27 @@ git --version
   `brew install --cask mactex-no-gui` (TeX Live with latexmk and synctex; open a
   new terminal afterwards, or run `eval "$(/usr/libexec/path_helper)"`, so
   `/Library/TeX/texbin` is on `PATH`), and `brew install poppler`. Skip podman:
-  without it, latex-live uses the host's TeX (warm standbys too). Previews work
+  without it, latex-workbench uses the host's TeX (warm standbys too). Previews work
   on macOS; shared mode needs rootless podman (and Linux for
-  `LATEX_LIVE_IDENTITY_HEADER`).
+  `LATEX_WORKBENCH_IDENTITY_HEADER`).
 
 ## 2. Get the code and the TeX image
 
 ```bash
-git clone https://github.com/ellisbrown/latex-live ~/.local/share/latex-live
+git clone https://github.com/ellisbrown/latex-live ~/.local/share/latex-workbench
 podman pull docker.io/minidocks/texlive:2024-full    # Linux, once: a 4.6 GB download, about 8 GB on disk
 ```
 
-The path `~/.local/share/latex-live` matches the task file in step 4. Any
-other path works if the task file points to it.
+The path `~/.local/share/latex-workbench` matches the task file in step 4. Any
+other path works if the task file points to it, such as `~/.local/share/latex-live`
+for a checkout from before 0.5.0 (see [From latex-live](#from-latex-live-before-050)).
 
 pdflatex, bibtex and latexdiff run in that TeX Live 2024 image, which is close
 to Overleaf, and so does synctex unless the host has one; latexmk runs on the
-host. latex-live checks for the
+host. latex-workbench checks for the
 image on each call. While it is missing, builds use the TeX installed on the
 host, if there is one, and the viewer shows ⚠ TeX image missing. Once the image
-is pulled again, latex-live uses it with no restart. `--host-tex` uses the
+is pulled again, latex-workbench uses it with no restart. `--host-tex` uses the
 host's TeX on purpose; its version may differ from Overleaf's.
 
 ## 3. First run from a terminal
@@ -67,7 +68,7 @@ host's TeX on purpose; its version may differ from Overleaf's.
 From the paper's root folder (the one with the main `.tex` file):
 
 ```bash
-python3 ~/.local/share/latex-live/live.py --no-open
+python3 ~/.local/share/latex-workbench/live.py --no-open
 ```
 
 It builds the root `.tex` file (one with a `\documentclass`) whose sources
@@ -78,18 +79,19 @@ opens the PDF in a VS Code editor tab.
 
 Expected output, in order:
 
-1. `=== latex-live: viewer: http://localhost:44100/p/...` in local mode (with a
+1. `=== latex-workbench: viewer: http://localhost:44100/p/...` in local mode (with a
    single-user warning line, and no `?t=`), or in token mode
-   `=== latex-live: viewer (on a remote machine, forward port 44100 first): http://localhost:44100/p/...?t=...`
-   (a second, direct URL follows with `LATEX_LIVE_HOST`). The first run
-   creates the token, `~/.config/latex-live/token` (mode 0600), which every
-   checkout shares (kept in local mode too, so switching to token mode needs no
-   setup). If others can read an existing token file, latex-live makes
+   `=== latex-workbench: viewer (on a remote machine, forward port 44100 first): http://localhost:44100/p/...?t=...`
+   (a second, direct URL follows with `LATEX_WORKBENCH_HOST`). The first run
+   creates the token, `~/.config/latex-workbench/token` (mode 0600; in
+   `~/.config/latex-live/` instead, the state folder of a setup from before
+   0.5.0, if that is there), which every checkout shares (kept in local mode too, so switching to token mode needs no
+   setup). If others can read an existing token file, latex-workbench makes
    it private (`chmod 600`) and says so: delete it and restart your previews for
    a new token if anyone may have read it.
-2. `=== latex-live <version>: building <doc>.tex`, naming the other root files.
-3. `=== latex-live: TeX Live 2024 (podman)` (with `LATEX_LIVE_IMAGE`, the image's
-   name), or without podman `=== latex-live: TeX from the host (no podman)`.
+2. `=== latex-workbench <version>: building <doc>.tex`, naming the other root files.
+3. `=== latex-workbench: TeX Live 2024 (podman)` (with `LATEX_WORKBENCH_IMAGE`, the image's
+   name), or without podman `=== latex-workbench: TeX from the host (no podman)`.
 4. latexmk output, ending with `=== Watching for updated files`. The first build
    takes about a minute.
 
@@ -97,7 +99,7 @@ Check it without printing the token:
 
 ```bash
 PORT=$(python3 -c 'import json; print(json.load(open("build/<doc>-live.lock"))["port"])')
-TOKEN=$(cat ~/.config/latex-live/token)
+TOKEN=$(cat ~/.config/latex-workbench/token 2>/dev/null || cat ~/.config/latex-live/token)   # (latex-live: from before 0.5.0)
 curl -s "http://127.0.0.1:$PORT/status/<doc>.pdf?t=$TOKEN" | python3 -m json.tool | grep '"ok"'   # "ok": true
 ```
 
@@ -120,7 +122,7 @@ Contents:
 
 ```jsonc
 {
-  // latex-live: starts when this folder opens, or with Cmd+Shift+B.
+  // latex-workbench: starts when this folder opens, or with Cmd+Shift+B.
   "version": "2.0.0",
   "tasks": [
     {
@@ -128,16 +130,16 @@ Contents:
       "type": "shell",
       // --replace: take over an instance already running for this document (say, one left in
       // a terminal from before VS Code reconnected), instead of reporting "already running".
-      "command": "python3 ${env:HOME}/.local/share/latex-live/live.py --no-open --replace",
+      "command": "python3 ${env:HOME}/.local/share/latex-workbench/live.py --no-open --replace",
       // Optional (regular expressions): affiliations the anonymity check should flag, and
       // codenames that must never reach the arXiv source.
-      "options": { "env": { "LATEX_LIVE_ANON_TERMS": "\\bExample University\\b", "LATEX_LIVE_PRIVATE_TERMS": "(?i)projectx" } },
+      "options": { "env": { "LATEX_WORKBENCH_ANON_TERMS": "\\bExample University\\b", "LATEX_WORKBENCH_PRIVATE_TERMS": "(?i)projectx" } },
       "isBackground": true,
       "group": { "kind": "build", "isDefault": true },
       "runOptions": { "runOn": "folderOpen" },
       "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
       "problemMatcher": {
-        "owner": "latex-live",
+        "owner": "latex-workbench",
         "source": "LaTeX",
         "fileLocation": "absolute",
         "pattern": { "regexp": "^(/.+?):(\\d+): (error|warning|info): (.*)$", "file": 1, "line": 2, "severity": 3, "message": 4 },
@@ -148,7 +150,7 @@ Contents:
       "label": "LaTeX: show line in PDF",
       "type": "process",
       "command": "python3",
-      "args": ["${env:HOME}/.local/share/latex-live/forward.py", "${file}", "${lineNumber}"],
+      "args": ["${env:HOME}/.local/share/latex-workbench/forward.py", "${file}", "${lineNumber}"],
       "presentation": { "reveal": "never", "echo": false, "focus": false, "panel": "shared", "showReuseMessage": false, "close": true },
       "problemMatcher": []
     }
@@ -177,13 +179,13 @@ The problem matcher sends LaTeX errors and warnings to the Problems panel. The
 
    ```json
    "remote.portsAttributes": {
-     "44100": { "label": "latex-live", "requireLocalPort": true, "onAutoForward": "silent" },
-     "44101-44110": { "label": "latex-live (behind 44100)", "onAutoForward": "ignore" }
+     "44100": { "label": "latex-workbench", "requireLocalPort": true, "onAutoForward": "silent" },
+     "44101-44110": { "label": "latex-workbench (behind 44100)", "onAutoForward": "ignore" }
    }
    ```
 
    The first line keeps the laptop's port the same as the remote machine's, so
-   saved URLs keep working, and latex-live answers `localhost` only on its own
+   saved URLs keep working, and latex-workbench answers `localhost` only on its own
    ports (see [Ports and the token](#ports-and-the-token)). The second stops
    VS Code from offering to forward each preview's own port, which you never
    need.
@@ -213,15 +215,42 @@ Check that:
 ## 6. Updating
 
 ```bash
-git -C ~/.local/share/latex-live pull
+git -C ~/.local/share/latex-workbench pull
 ```
 
 Then restart the task with Cmd+Shift+B; until then, the viewer shows "restart
 to update". Releases are tagged `v<VERSION>` (`live.py --version` prints the
 version, and the viewer's ⋯ menu shows it), with notes on the GitHub releases
 page. To stay on a release, check out its tag, e.g.
-`git -C ~/.local/share/latex-live checkout v0.4.1`. To propose a change, see
+`git -C ~/.local/share/latex-workbench checkout v0.4.1`. To propose a change, see
 [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## From latex-live (before 0.5.0)
+
+latex-workbench was called latex-live before 0.5.0. Updating needs no change to
+your setup: what you set up under the old names keeps working.
+
+- **The checkout and the VS Code tasks:** a checkout cloned as
+  `~/.local/share/latex-live` stays where it is, and tasks that run its
+  `live.py` and `forward.py` work as before.
+- **Settings:** each [environment variable](#environment-variables) also works
+  by its old name, `LATEX_LIVE_*` (e.g. `LATEX_LIVE_ANON_TERMS`); when both are
+  set, the `LATEX_WORKBENCH_*` one wins.
+- **The state folder:** while `~/.config/latex-workbench` doesn't exist (or
+  holds no `token` yet), `~/.config/latex-live` is used as it is (the token, the
+  `port` file, the running previews), so previews from before and after the
+  update share one hub, one token and one list. Leave it where it is, and put
+  what the docs say goes in the state folder (a `port` file, say) there.
+- **Papers:** a `% latex-live: notes ...` declaration still declares note
+  macros ([Notes](viewer.md#notes)).
+- **The viewer:** what your browser remembered (theme, layout, open files,
+  unsaved edits) carries over on the first load.
+- **The TeX image's container** (`latex-live-texlive` in [Keeping the
+  image](#keeping-the-image)) and a [shared instance](shared-mode.md)'s service
+  and settings keep working under their names.
+
+A preview that runs while you update keeps running, and its viewer shows
+"restart to update" until its task restarts.
 
 ## Ports and the token
 
@@ -231,11 +260,12 @@ page. To stay on a release, check out its tag, e.g.
   `/p/<folder>-<hash>/<doc>/` to the right preview; when it stops, another
   takes over within a second. `/` opens the only preview or lists them all,
   and `/papers` lists them too.
-- **Moving the ports.** The hub's port is `--port`, else `$LATEX_LIVE_PORT`,
+- **Moving the ports.** The hub's port is `--port`, else `$LATEX_WORKBENCH_PORT`,
   else the number in the `port` file of the state folder
-  (`~/.config/latex-live/port`), else 44100; the previews take the ten ports
+  (`~/.config/latex-workbench/port`, or `~/.config/latex-live/port` for a state folder
+  from before 0.5.0), else 44100; the previews take the ten ports
   after it. Use the file to move every preview at once, e.g.
-  `echo 28100 > ~/.config/latex-live/port`, then restart the preview tasks and
+  `echo 28100 > ~/.config/latex-workbench/port`, then restart the preview tasks and
   update the ports in step 5.
 - **Choosing the port.** Pick one that outgoing connections don't use. Linux
   gives them the ports in `/proc/sys/net/ipv4/ip_local_port_range` (often
@@ -257,10 +287,10 @@ page. To stay on a release, check out its tag, e.g.
   needs no token, and opens the viewer in your browser on first start (unless
   `--no-open` or `--replace` is passed). It turns on automatically on macOS
   outside SSH (`SSH_CONNECTION`, `SSH_CLIENT`, `SSH_TTY`), shared mode, and
-  `LATEX_LIVE_HOST` / `LATEX_LIVE_ALLOWED_HOSTS` (pass `--token` or
-  `LATEX_LIVE_LOCAL=0` to keep the token — notably in a local `tmux`/`screen`
+  `LATEX_WORKBENCH_HOST` / `LATEX_WORKBENCH_ALLOWED_HOSTS` (pass `--token` or
+  `LATEX_WORKBENCH_LOCAL=0` to keep the token — notably in a local `tmux`/`screen`
   pane later attached over SSH, which has no SSH variables; pass `--local` or
-  `LATEX_LIVE_LOCAL=1` to opt in on a Linux laptop). The hub keeps one mode at
+  `LATEX_WORKBENCH_LOCAL=1` to opt in on a Linux laptop). The hub keeps one mode at
   a time: a local hub serves only local previews and a token hub serves only
   token previews (an instance in the opposite mode uses its own port until the
   running hub stops, then joins or takes over the hub in its own mode).
@@ -279,19 +309,21 @@ page. To stay on a release, check out its tag, e.g.
     single-user machines only, never on a shared server or in shared mode.
 - **Host names.** A preview and the hub answer only to `localhost`,
   `127.0.0.1` and `[::1]` on their own ports (the hub's, and each preview's),
-  to the name in `LATEX_LIVE_HOST` on those ports, and to the names in
-  `LATEX_LIVE_ALLOWED_HOSTS`, so that a web page can't reach them under a name
+  to the name in `LATEX_WORKBENCH_HOST` on those ports, and to the names in
+  `LATEX_WORKBENCH_ALLOWED_HOSTS`, so that a web page can't reach them under a name
   of its own (DNS rebinding). Actions (notes, saves, downloads, switching and
   comparing) count only from the viewer's own page under one of those names,
   so another site can't make your browser act. Forward a port to the same port
   number on your laptop (as the settings in step 5 do); for another one, add
-  it, e.g. `LATEX_LIVE_ALLOWED_HOSTS=localhost:8100`. The pages run only
-  latex-live's own scripts, and no other site may frame them (VS Code's
+  it, e.g. `LATEX_WORKBENCH_ALLOWED_HOSTS=localhost:8100`. The pages run only
+  latex-workbench's own scripts, and no other site may frame them (VS Code's
   Simple Browser may).
-- **The state folder** is `~/.config/latex-live` (`$XDG_CONFIG_HOME/latex-live`
-  if that is set, or `$LATEX_LIVE_STATE`). It holds the token, the `port` file,
-  the hub's lock and the list of running instances, shared by every checkout of
-  latex-live.
+- **The state folder** is `~/.config/latex-workbench` (`$XDG_CONFIG_HOME/latex-workbench`
+  if that is set, or `$LATEX_WORKBENCH_STATE`), or `~/.config/latex-live` if
+  that exists and `~/.config/latex-workbench` doesn't, or holds no `token` (from
+  before 0.5.0). It
+  holds the token, the `port` file, the hub's lock and the list of running
+  instances, shared by every checkout of latex-workbench.
 
 ## Options
 
@@ -300,7 +332,7 @@ live.py [doc | PATH] [--port N] [--page-limit N] [--build-dir DIR] [--no-build] 
 ```
 
 - **`doc`:** a root `.tex` file, with or without the extension. Without one,
-  latex-live picks the root file whose sources were edited last; on a tie, the
+  latex-workbench picks the root file whose sources were edited last; on a tie, the
   last one it built. Given a path instead, e.g. the editor's current file, it
   runs in that file's paper and builds the file if it is a root one.
 - **`--page-limit N`:** the main-text page limit for the page badge. Without
@@ -317,9 +349,9 @@ live.py [doc | PATH] [--port N] [--page-limit N] [--build-dir DIR] [--no-build] 
 - **`--host-tex`:** use the host's TeX rather than the image.
 - **`--local` / `--token`:** turn local mode (connections from this machine
   only, no token, open browser; single-user machines only) on or off. Default:
-  on on macOS outside SSH, shared mode, and `LATEX_LIVE_HOST`/`LATEX_LIVE_ALLOWED_HOSTS`;
-  off on Linux. Never allowed in shared mode or with `LATEX_LIVE_HOST` /
-  `LATEX_LIVE_ALLOWED_HOSTS`.
+  on on macOS outside SSH, shared mode, and `LATEX_WORKBENCH_HOST`/`LATEX_WORKBENCH_ALLOWED_HOSTS`;
+  off on Linux. Never allowed in shared mode or with `LATEX_WORKBENCH_HOST` /
+  `LATEX_WORKBENCH_ALLOWED_HOSTS`.
 - **`--no-open`:** don't open the viewer in the browser (local mode; `--replace`
   skips reopening too) or the PDF in a VS Code editor tab (token mode).
 - **`--no-build`:** serve the viewer only; don't run latexmk.
@@ -331,41 +363,43 @@ live.py [doc | PATH] [--port N] [--page-limit N] [--build-dir DIR] [--no-build] 
 Set these in the VS Code task's `options.env` (step 4). Those for shared mode
 are in [shared-mode.md](shared-mode.md#settings). An on/off setting takes `1`
 or `0`; another value is taken as its default, with a warning (a shared
-instance refuses to start with one in `LATEX_LIVE_COMMIT` or
-`LATEX_LIVE_LOOKUPS`).
+instance refuses to start with one in `LATEX_WORKBENCH_COMMIT` or
+`LATEX_WORKBENCH_LOOKUPS`). Each also works by its name before 0.5.0,
+`LATEX_LIVE_*` (e.g. `LATEX_LIVE_ANON_TERMS`); when both are set, the
+`LATEX_WORKBENCH_*` one wins.
 
-- `LATEX_LIVE_ANON_TERMS`: a regular expression of affiliations and other
+- `LATEX_WORKBENCH_ANON_TERMS`: a regular expression of affiliations and other
   terms that identify the authors, for the anonymity check, e.g.
   `\bExample University\b`. Author names are found automatically (git
   `user.name` and the note-macro comments).
-- `LATEX_LIVE_PRIVATE_TERMS`: a regular expression of codenames and other
+- `LATEX_WORKBENCH_PRIVATE_TERMS`: a regular expression of codenames and other
   internal names that must never appear in the arXiv source, e.g.
   `(?i)projectx|cluster-a`, for the arXiv source check.
-- `LATEX_LIVE_PROTECTED`: a regular expression for a marker of text that must
+- `LATEX_WORKBENCH_PROTECTED`: a regular expression for a marker of text that must
   stay as written, e.g. `\\eb\{as written\}` at the end of a paragraph or
   inside a caption. Notes written from the viewer (replies too) go after the
   paragraph or caption it marks, and the note buttons can't edit, resolve, or
   delete the marker. The browser editor doesn't guard it: whoever may edit can
   change it there like any other text.
-- `LATEX_LIVE_AGENT_CMD`: an [agent plugin](agent-plugins.md) for the source
-  pane's "Polish with the agent", e.g. `/path/to/latex-live/examples/agent-claude.sh`.
-  Off by default, and never in shared mode. `LATEX_LIVE_AGENT_ENV` names the
+- `LATEX_WORKBENCH_AGENT_CMD`: an [agent plugin](agent-plugins.md) for the source
+  pane's "Polish with the agent", e.g. `/path/to/latex-workbench/examples/agent-claude.sh`.
+  Off by default, and never in shared mode. `LATEX_WORKBENCH_AGENT_ENV` names the
   variables it gets besides a minimal environment, separated by commas.
-- `LATEX_LIVE_EDITOR`: the editor command that double-click opens the source
+- `LATEX_WORKBENCH_EDITOR`: the editor command that double-click opens the source
   in while the browser editor is closed (`<editor> -g FILE:LINE[:COLUMN]`), e.g.
-  `cursor`. Without it, latex-live uses `code`, and only from a VS Code
+  `cursor`. Without it, latex-workbench uses `code`, and only from a VS Code
   terminal; elsewhere, double-click opens the browser editor instead. On a
   Mac, Cursor's local terminals don't set the variable VS Code terminals set,
   so set this to the `cursor` symlink to the app (`/usr/local/bin/cursor`);
   Cursor's bundled `code` script doesn't reach the open window.
-- `LATEX_LIVE_STANDBY=0`: turn off the warm standby. By default each preview
+- `LATEX_WORKBENCH_STANDBY=0`: turn off the warm standby. By default each preview
   keeps a pdflatex run waiting that has read the paper's preamble already, so
   a save waits only for the body: a quarter to a third less time for a
   typical paper. The PDF, the errors and SyncTeX are what a normal build gives. After
   a change to the preamble, or to a file it reads, the next pass runs
   normally while a new standby is checked against it, and the passes after
   that use the standby. A pass that can't use the standby runs normally, and
-  the task's output says why once (`=== latex-live: ... warm standby ...`).
+  the task's output says why once (`=== latex-workbench: ... warm standby ...`).
   When the paper has notes, the view without notes gets a warm standby of
   its own too, so it shows each change sooner (about a second for each of
   its TeX runs; two with line numbers), with the same PDF and SyncTeX as
@@ -373,39 +407,40 @@ instance refuses to start with one in `LATEX_LIVE_COMMIT` or
   client and its keeper): each preview keeps at most one waiting for its
   build and one for the view without notes, plus those in use while it
   builds. It runs only in the TeX Live image (or on the host's TeX, with
-  `--host-tex` or without podman), and not in shared mode. `LATEX_LIVE_STANDBY=0`
+  `--host-tex` or without podman), and not in shared mode. `LATEX_WORKBENCH_STANDBY=0`
   turns off both.
-- `LATEX_LIVE_CLEAN_STANDBY=0`: turn off only the standby of the view
-  without notes (see `LATEX_LIVE_STANDBY`), e.g. to save its memory.
-- `LATEX_LIVE_TIMING=1`: measure where the time goes between a save and the
+- `LATEX_WORKBENCH_CLEAN_STANDBY=0`: turn off only the standby of the view
+  without notes (see `LATEX_WORKBENCH_STANDBY`), e.g. to save its memory.
+- `LATEX_WORKBENCH_TIMING=1`: measure where the time goes between a save and the
   page in the viewer. After each build, the task's output gets a line
-  `=== latex-live timing: ...` with each phase of the build (latexmk starting
+  `=== latex-workbench timing: ...` with each phase of the build (latexmk starting
   the run, each pass, the warm standby, publishing the PDF, the end of the run,
   the pass without notes), in milliseconds after the save; and the viewer logs
   in the browser's console, for each new PDF, how long it took to notice it,
   fetch it, and draw its first page. Off by default.
-- `LATEX_LIVE_LOOKUPS=0`: turn off the Refs tab's online lookups. They are the
-  only requests latex-live sends out, and only on a click: looking up an arXiv
+- `LATEX_WORKBENCH_LOOKUPS=0`: turn off the Refs tab's online lookups. They are the
+  only requests latex-workbench sends out, and only on a click: looking up an arXiv
   ID (on export.arxiv.org) or a DOI (on api.crossref.org), and the Crossref
   part of *Check* (which sends the titles and DOIs of up to 30 cited entries
   to Crossref; *Check* still runs its local duplicate and uncited checks when
   off). On by default in your own previews, off in shared mode unless set to `1`
   ([shared mode](shared-mode.md#security-model)).
-- `LATEX_LIVE_HOST`: a host name under which a browser reaches this machine,
+- `LATEX_WORKBENCH_HOST`: a host name under which a browser reaches this machine,
   e.g. the name a tunnel exposes: the previews answer to it on their ports
   (see [Ports and the token](#ports-and-the-token)), and a direct viewer URL
   on it is printed too.
-- `LATEX_LIVE_ALLOWED_HOSTS`: more names the previews answer to, separated by
+- `LATEX_WORKBENCH_ALLOWED_HOSTS`: more names the previews answer to, separated by
   commas: a name alone on their ports, `name:port` on that port only, e.g.
   `paper.example.org:443` for a reverse proxy on this machine, or
   `localhost:8100` for a port forwarded to another number.
-- `LATEX_LIVE_LOCAL`: `1` to turn local mode on, `0` to turn it off (overrides
+- `LATEX_WORKBENCH_LOCAL`: `1` to turn local mode on, `0` to turn it off (overrides
   the OS default; `--local` and `--token` take precedence over it). Use in a VS
   Code task's `options.env` to pin either mode. Never allowed in shared mode or
-  with `LATEX_LIVE_HOST`/`LATEX_LIVE_ALLOWED_HOSTS`.
-- `LATEX_LIVE_PORT`: the hub's port (see [Ports and the token](#ports-and-the-token)).
-- `LATEX_LIVE_STATE`: the state folder (default `~/.config/latex-live`).
-- `LATEX_LIVE_IMAGE`: the TeX Live image that TeX runs in (default
+  with `LATEX_WORKBENCH_HOST`/`LATEX_WORKBENCH_ALLOWED_HOSTS`.
+- `LATEX_WORKBENCH_PORT`: the hub's port (see [Ports and the token](#ports-and-the-token)).
+- `LATEX_WORKBENCH_STATE`: the state folder (default `~/.config/latex-workbench`, or
+  `~/.config/latex-live` while only that one exists: see [Ports and the token](#ports-and-the-token)).
+- `LATEX_WORKBENCH_IMAGE`: the TeX Live image that TeX runs in (default
   `docker.io/minidocks/texlive:2024-full`), e.g. a smaller one that has what
   your papers use.
 
@@ -414,12 +449,12 @@ instance refuses to start with one in `LATEX_LIVE_COMMIT` or
 Some shared machines run a daily `podman system prune -a`, which removes every
 image no container is using. A container that only sleeps keeps the TeX Live
 image in use. With systemd and lingering on (`loginctl show-user $USER -p
-Linger`), put this in `~/.config/containers/systemd/latex-live-texlive.container`:
+Linger`), put this in `~/.config/containers/systemd/latex-workbench-texlive.container`:
 
 ```ini
 [Container]
 Image=docker.io/minidocks/texlive:2024-full
-ContainerName=latex-live-texlive
+ContainerName=latex-workbench-texlive
 Exec=sleep infinity
 Network=none
 RunInit=true
@@ -434,8 +469,9 @@ WantedBy=default.target
 ```
 
 Then run `systemctl --user daemon-reload && systemctl --user start
-latex-live-texlive`. It starts again at boot and pulls the image if it is
-missing.
+latex-workbench-texlive`. It starts again at boot and pulls the image if it is
+missing. The container's name is yours to choose: one set up before 0.5.0 as
+`latex-live-texlive` keeps working as it is.
 
 ## Troubleshooting
 
@@ -443,14 +479,14 @@ missing.
 | --- | --- |
 | ⚠ TeX image missing in the viewer, or `is not pulled` in the task output | Pull the image (step 2). No restart is needed. If it keeps disappearing, a cleanup job is probably pruning unused podman images (`podman system prune -a`). See [Keeping the image](#keeping-the-image). |
 | `already running for <doc>.tex` | Another instance builds that document, e.g. from another VS Code window, and still answers. It prints that instance's URL; `--replace` (which the VS Code task in step 4 passes) stops it and runs here instead. `http://localhost:44100/papers` lists every running preview. |
-| "restart to update" in the viewer | latex-live changed on disk (e.g. after a pull) since the task started. Restart the task, then reload. |
-| 403 in the browser | Open the full URL with `?t=` once. The token is in `~/.config/latex-live/token`. |
-| 403 `this preview does not answer to <name>` | The browser reaches the preview under a name or port it doesn't answer to (see [Ports and the token](#ports-and-the-token)): forward the port to the same number, or add the name to `LATEX_LIVE_HOST` or `LATEX_LIVE_ALLOWED_HOSTS` in the task's `options.env`, and restart the task. |
+| "restart to update" in the viewer | latex-workbench changed on disk (e.g. after a pull) since the task started. Restart the task, then reload. |
+| 403 in the browser | Open the full URL with `?t=` once. The token is in the state folder's `token` file (`~/.config/latex-workbench/token`, or `~/.config/latex-live/token` from before 0.5.0). |
+| 403 `this preview does not answer to <name>` | The browser reaches the preview under a name or port it doesn't answer to (see [Ports and the token](#ports-and-the-token)): forward the port to the same number, or add the name to `LATEX_WORKBENCH_HOST` or `LATEX_WORKBENCH_ALLOWED_HOSTS` in the task's `options.env`, and restart the task. |
 | Stopping the task leaves latexmk running | Your `python3` may be a wrapper that doesn't pass signals on. Use the interpreter itself, e.g. `/usr/bin/python3`. |
-| Double-click opens the browser editor, not VS Code | latex-live runs outside a VS Code terminal, so `code` can't reach the window. Start it with the VS Code task, or set `LATEX_LIVE_EDITOR`. |
+| Double-click opens the browser editor, not VS Code | latex-workbench runs outside a VS Code terminal, so `code` can't reach the window. Start it with the VS Code task, or set `LATEX_WORKBENCH_EDITOR`. |
 | Double-click does nothing, or says the image is not pulled | Without a `synctex` on the host, SyncTeX runs in the image: pull it (step 2). |
-| `port 44100 is taken, so the hub waits for it` | Another program holds 44100, or, if the message says it is among the ports for outgoing connections, a connection may hold it for a while. Move latex-live for good with `echo 28100 > ~/.config/latex-live/port` (or the port the message suggests; every preview reads it; the previews' own ports follow, from 28101), restart the preview tasks, and update the ports in step 5. Meanwhile each viewer works on its preview's own port, which the task prints; forward that port by hand. |
+| `port 44100 is taken, so the hub waits for it` | Another program holds 44100, or, if the message says it is among the ports for outgoing connections, a connection may hold it for a while. Move latex-workbench for good with `echo 28100 > ~/.config/latex-workbench/port` (in `~/.config/latex-live` if that is your state folder) (or the port the message suggests; every preview reads it; the previews' own ports follow, from 28101), restart the preview tasks, and update the ports in step 5. Meanwhile each viewer works on its preview's own port, which the task prints; forward that port by hand. |
 | Every `localhost:44100/p/...` viewer hangs | The preview serving the hub is paused (Ctrl+Z in its terminal: run `fg` there) or stuck. Starting a preview of another document (or with `--replace`) replaces a stuck one after about 10 s. |
-| `no free port in 44101-44110` | Too many previews: stop old ones (`pgrep -af latex-live/live.py` on Linux; `pgrep -fl latex-live/live.py` on macOS). |
+| `no free port in 44101-44110` | Too many previews: stop old ones (`pgrep -af /live.py` on Linux; `pgrep -fl /live.py` on macOS). |
 | Viewer shows an old PDF with a red banner | The last build failed and the previous PDF was kept. Click the error to open it. |
-| `=== latex-live: this pass ran without the warm standby: ...` (or `no warm standby ...`) | Nothing to fix: that pass ran normally, as without the standby, and the line says why. Typical reasons are a change to the preamble or to a file it reads (the standby is then rebuilt and checked) and a new file in the paper, such as the first build's `<doc>.pdf`. Set `LATEX_LIVE_STANDBY=0` to turn the standby off. |
+| `=== latex-workbench: this pass ran without the warm standby: ...` (or `no warm standby ...`) | Nothing to fix: that pass ran normally, as without the standby, and the line says why. Typical reasons are a change to the preamble or to a file it reads (the standby is then rebuilt and checked) and a new file in the paper, such as the first build's `<doc>.pdf`. Set `LATEX_WORKBENCH_STANDBY=0` to turn the standby off. |

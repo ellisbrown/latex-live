@@ -1,6 +1,6 @@
 # The viewer
 
-The viewer is a PDF.js page that latex-live serves for each preview. Open the
+The viewer is a PDF.js page that latex-workbench serves for each preview. Open the
 URL that the preview prints (see [setup.md](setup.md#3-first-run-from-a-terminal));
 after the first visit, `http://localhost:44100/` opens the only preview or
 lists them all. In a shared preview, coauthors see only what their role
@@ -58,7 +58,7 @@ From left to right:
 | Avatars | Who else has the paper open, for editors and the owner; rest the pointer on one for their name and the file and line they are on. |
 | Name badge | In a shared preview, your name and role. |
 | ⚠ TeX image missing | The TeX Live image is not pulled ([setup](setup.md#2-get-the-code-and-the-tex-image)). |
-| ⟳ restart to update | latex-live changed on disk since this preview started; restart its task, then reload. |
+| ⟳ restart to update | latex-workbench changed on disk since this preview started; restart its task, then reload. |
 | ↻ | Rebuilds from scratch, e.g. after another build (`make`) replaced the PDF and SyncTeX no longer matches it. |
 | Pages, status | The [page badge](#page-limit-and-space) and the build's status. |
 | Sun or moon | The light or dark theme. |
@@ -104,7 +104,7 @@ notes runs again after it, and the view updates a little later.
 ## Source and PDF: SyncTeX
 
 - **PDF to source:** double-click the PDF. The source line opens in VS Code
-  (`code -g`, or `LATEX_LIVE_EDITOR`), or in the source pane while it is open
+  (`code -g`, or `LATEX_WORKBENCH_EDITOR`), or in the source pane while it is open
   or when VS Code can't be reached (the status line says why the first time;
   the page then stops trying VS Code until it reloads), with the cursor on the
   word you double-clicked when that word is in the line (else at the line's
@@ -137,13 +137,14 @@ styles.
   their own in any of the paper's `.tex` files (`macros.tex`, say):
 
   ```latex
-  % latex-live: notes \ab \cd \TODO
+  % latex-workbench: notes \ab \cd \TODO
   \newcommand{\ab}[1]{\textcolor{blue}{[AB: #1]}}
   \newcommand{\cd}[1]{{\color{teal}[CD]: #1}}
   \newcommand{\TODO}[1]{\textbf{\color{red}[TODO: #1]}}
   ```
 
-  A wrapper of todonotes' `\todo` works too, e.g.
+  A declaration written before 0.5.0, `% latex-live: notes ...`, works the
+  same. A wrapper of todonotes' `\todo` works too, e.g.
   `\newcommand{\todoAB}[1]{\todo[color=green!40]{AB: #1}}`. When the paper
   has no note macros but defines some that look like notes, the Notes tab shows
   editors the line to add. Nothing becomes a note unless it is declared: a
@@ -192,7 +193,7 @@ rather than as typed: curly quotes, dashes, and simple math (`$\alpha$` as α).
   ```
 
 - **Where notes don't go.** A note never lands inside a heading, another note,
-  or text marked as protected (`LATEX_LIVE_PROTECTED`,
+  or text marked as protected (`LATEX_WORKBENCH_PROTECTED`,
   see [setup](setup.md#environment-variables)). Words of the selection that
   can't be found in the source (math, references) are dropped from its end.
 - **Unsaved editors.** If the file is open with unsaved changes in your editor,
@@ -409,7 +410,7 @@ Where the tabs don't fit with their names, they show their icons alone.
 The Checks tab of the sidebar lists, each as ok, info, warning or failure:
 
 - **Anonymity:** author names (git `user.name` and the note-macro comments)
-  and `LATEX_LIVE_ANON_TERMS` in the PDF (a setting that is not a regular
+  and `LATEX_WORKBENCH_ANON_TERMS` in the PDF (a setting that is not a regular
   expression is named there); checked when page 1 says "Anonymous", as
   blind-review styles print it.
 - **Draft notes and switches**, **undefined references and citations**,
@@ -421,7 +422,7 @@ The Checks tab of the sidebar lists, each as ok, info, warning or failure:
   folder with a root `.tex`, with `arxiv` in its name; or the one the download
   menu made) and lists what it would expose: `%`
   comments in `.tex` files, notes (hidden ones too), `\iffalse` blocks and
-  `comment` environments, private terms (`LATEX_LIVE_PRIVATE_TERMS`), personal
+  `comment` environments, private terms (`LATEX_WORKBENCH_PRIVATE_TERMS`), personal
   paths (also in figure PDFs), files the build doesn't read, files over 10 MB,
   leftover build files, and a missing `.bbl`. Private terms, personal paths and
   a missing `.bbl` fail the check; the rest warn. It says when the package is

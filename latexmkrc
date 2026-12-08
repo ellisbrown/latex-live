@@ -1,5 +1,5 @@
-# latex-live build config (LaTeX Workshop replacement); used by live.py.
-# Manual use from a paper root:  latexmk -r ~/.local/share/latex-live/latexmkrc -pvc <doc>
+# latex-workbench build config (LaTeX Workshop replacement); used by live.py.
+# Manual use from a paper root:  latexmk -r ~/.local/share/latex-workbench/latexmkrc -pvc <doc>
 #
 # Builds into build/ in the paper root. live.py adds -jobname=<doc>-live, so
 # TeX and bibtex never pick up stale <doc>.aux/.bbl left in the root by
@@ -8,17 +8,28 @@
 # reloads a half-written or broken file) and prints file:line diagnostics for
 # the VS Code Problems panel.
 #
-# LATEX_LIVE_EXEC (set by live.py) prefixes the TeX tools, e.g. with
+# LATEX_WORKBENCH_EXEC (set by live.py) prefixes the TeX tools, e.g. with
 # `podman exec` into a TeX Live 2024 container; latexmk itself stays on the host.
 
-my $here = $ENV{LATEX_LIVE_HOME} || "$ENV{HOME}/.local/share/latex-live";
+# A setting from live.py (LATEX_WORKBENCH_*), by its name if set, else by its name before 0.5.0 (LATEX_LIVE_*: a
+# preview started before then reads this file again when it switches documents after an update).
+my $setting = sub { my ($name) = @_; exists $ENV{"LATEX_WORKBENCH_$name"} ? $ENV{"LATEX_WORKBENCH_$name"} : $ENV{"LATEX_LIVE_$name"} };
+# latex-workbench's folder, which holds latex_report.py: this file's, from latexmk's list of the rc files it read (this
+# one last; followed through links), else LATEX_WORKBENCH_HOME.
+require Cwd;
+require File::Basename;
+my $rc = @rc_files_read ? Cwd::abs_path($rc_files_read[-1]) : undef;
+$rc = $rc && File::Basename::dirname($rc);
+my $here = $rc && -e "$rc/latex_report.py" ? $rc : $setting->('HOME') || "$ENV{HOME}/.local/share/latex-workbench";
+# Whether a preview from before 0.5.0 runs this latexmk: it reads the page layout under the name it had then.
+my $before_050 = !exists $ENV{LATEX_WORKBENCH_PYTHON} && exists $ENV{LATEX_LIVE_PYTHON};
 
-my $exec = $ENV{LATEX_LIVE_EXEC} // '';
-my $build = $ENV{LATEX_LIVE_BUILD} || 'build';  # live.py --build-dir
-# The Python that runs latex-live's helpers: live.py's own (LATEX_LIVE_PYTHON), so that they run under the same
+my $exec = $setting->('EXEC') // '';
+my $build = $setting->('BUILD') || 'build';  # live.py --build-dir
+# The Python that runs latex-workbench's helpers: live.py's own (LATEX_WORKBENCH_PYTHON), so that they run under the same
 # interpreter, never through a launcher on the PATH that starts the real one as its child (such a launcher, signalled
 # twice in a row as a stopped process group is, can hang forever in its own signal handler); python3 when run by hand.
-my $python = $ENV{LATEX_LIVE_PYTHON} || 'python3';
+my $python = $setting->('PYTHON') || 'python3';
 (my $py = $python) =~ s/'/'\\''/g;
 $py = "'$py'";  # (quoted for the shell commands below)
 
@@ -31,20 +42,21 @@ $pdf_mode = 1;
 # %P is the source with $pre_tex_code before it: once the preamble has run, it prints the page
 # layout (live.py reads the text area and line spacing from the log, so the viewer needs no
 # per-template constants).
-$pre_tex_code = '\\def\\latexlivelayout{\\typeout{latex-live layout:'
+$pre_tex_code = '\\def\\latexworkbenchlayout{\\typeout{latex-workbench layout:'
     . ' \\the\\paperwidth,\\the\\paperheight,\\the\\hoffset,\\the\\oddsidemargin,\\the\\voffset,\\the\\topmargin,'
     . '\\the\\headheight,\\the\\headsep,\\the\\textwidth,\\the\\textheight,\\the\\columnwidth,\\the\\baselineskip}}'
-    . '\\ifdefined\\AddToHook\\AddToHook{begindocument/end}{\\latexlivelayout}\\else\\AtBeginDocument{\\latexlivelayout}\\fi';
-# With LATEX_LIVE_STANDBY_OWNER (live.py's pid; LATEX_LIVE_STANDBY=0 turns it off), each pass goes through
-# latexlive/standby.py, which runs it in a warm standby (a pdflatex that has read the preamble already)
+    . '\\ifdefined\\AddToHook\\AddToHook{begindocument/end}{\\latexworkbenchlayout}\\else\\AtBeginDocument{\\latexworkbenchlayout}\\fi';
+$pre_tex_code =~ s/latex-workbench layout:/latex-live layout:/ if $before_050;  # (the name a preview before 0.5.0 reads)
+# With LATEX_WORKBENCH_STANDBY_OWNER (live.py's pid; LATEX_WORKBENCH_STANDBY=0 turns it off), each pass goes through
+# latex_workbench/standby.py, which runs it in a warm standby (a pdflatex that has read the preamble already)
 # when it can, else as before, with the same arguments and $exec (which it reads from the environment).
-my $pass = $ENV{LATEX_LIVE_STANDBY_OWNER} ? "$py -I '$here/latexlive/standby.py'" : $exec;
+my $pass = $setting->('STANDBY_OWNER') ? "$py -I '$here/latex_workbench/standby.py'" : $exec;
 $pdflatex = "touch $build/%R.building; [ -s $build/%R.began ] || echo run > $build/%R.began; $pass pdflatex -synctex=1 -file-line-error -halt-on-error %O %P && $py '$here/latex_report.py' --pass %R";
-# LATEX_LIVE_TIMING=1 (live.py; latexlive/timing.py): note when each run and pass begins, when a pass's command
+# LATEX_WORKBENCH_TIMING=1 (live.py; latex_workbench/timing.py): note when each run and pass begins, when a pass's command
 # returns and latexmk has read what it wrote, when the run ends, and when bibtex starts, in build/<job>.timing.
 # The run's hooks (compile_begin, compile_end) need latexmk 4.88 or later; on an older latexmk (e.g. MacTeX's 4.86a
 # or Linux distributions shipping 4.85), the first pass notes `run` before `pass` and latex_report.py notes `run-end`.
-my $timing = ($ENV{LATEX_LIVE_TIMING} // '') eq '1';
+my $timing = ($setting->('TIMING') // '') eq '1';
 require Time::HiRes;
 our %hooks;
 my $has_compile_begin = $timing && defined &add_hook && exists $hooks{compile_begin};
@@ -68,11 +80,11 @@ if ($timing && defined &add_hook) {
 # latex_report.py) as this pass is about to read them, and start latex_report.py --early beside the pass, which runs
 # the notes-free pass from them; the end-of-run report keeps it if the run ends with those files (see EARLY there).
 # (Detached, as latex_report.py starts the notes-free pass: latexmk doesn't wait for it.)
-if ($ENV{LATEX_LIVE_DOC} && defined &add_hook) {
+if ($setting->('DOC') && defined &add_hook) {
     require File::Copy;
     require POSIX;
     add_hook('before_xlatex', sub {
-        my $doc = $ENV{LATEX_LIVE_DOC};
+        my $doc = $setting->('DOC');
         my $began = int(Time::HiRes::time() * 1e6);
         my $seed = "seed-$began-$$";
         mkdir "$build/clean-early";

@@ -23,7 +23,7 @@ SANDBOX_PAPER = {
 
 
 def sandbox_checks(sh):
-    """A real container of tex-exec with LATEX_LIVE_SANDBOX=1 runs as the owner's own uid (not root in it), with a
+    """A real container of tex-exec with LATEX_WORKBENCH_SANDBOX=1 runs as the owner's own uid (not root in it), with a
     read-only root file system and a sized /tmp, podman's seccomp filter on, no new privileges, no capabilities and
     no swap beyond its memory; what it writes in build/ belongs to the owner. pdflatex (making and caching a bitmap
     font), bibtex, biber, makeindex, SyncTeX and latexdiff all work there."""
@@ -33,7 +33,7 @@ def sandbox_checks(sh):
     build = os.path.join(root, "build")
     os.makedirs(build, exist_ok=True)
     image = texlive_image()[0]
-    env = {**ENV, "LATEX_LIVE_SANDBOX": "1", "LATEX_LIVE_REQUIRE_IMAGE": "1", "LATEX_LIVE_INSTANCE": f"check-sandbox-{os.getpid()}"}
+    env = {**ENV, "LATEX_WORKBENCH_SANDBOX": "1", "LATEX_WORKBENCH_REQUIRE_IMAGE": "1", "LATEX_WORKBENCH_INSTANCE": f"check-sandbox-{os.getpid()}"}
 
     def run(*args, cwd=root, **extra):
         r = subprocess.run([os.path.join(HERE, "tex-exec"), image, root, *args], cwd=cwd, env={**env, **extra},

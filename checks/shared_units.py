@@ -28,10 +28,10 @@ def confinement_checks():
     copy's notes come from the last good build's list of files (.fls.done, not the .fls a build is rewriting), and
     only from the paper's own files (not a link to a file elsewhere, nor a dot file or a file in a dot folder, which
     TeX doesn't read there, though that list names them: the paper's TeX can write it); the inputs kept for its
-    probe leave out symbolic links; a failure names no folder of the server's (the paper's, latex-live's), nor the
+    probe leave out symbolic links; a failure names no folder of the server's (the paper's, latex-workbench's), nor the
     command line of a TeX run that took too long. Outside shared mode, links count as before, and so do failures."""
-    from latexlive import config, export, review
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp, patched(config, SHARED=True), \
+    from latex_workbench import config, export, review
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp, patched(config, SHARED=True), \
             patched(export, image_pulled=lambda: False), patched(review, image_pulled=lambda: False):
         root = os.path.join(tmp, "paper")
         build = os.path.join(root, config.BUILD)
@@ -112,12 +112,12 @@ def build_link_checks():
     the live build's .aux files, the copies the review copy and the arXiv package make (copy_output: never written
     through a link either), the recorder file kept after a pass, the notes-free pass's seed and the build's log
     (latex_report.py, which never follows one)."""
-    from latexlive import baselines, config, export, files
+    from latex_workbench import baselines, config, export, files
     sys.path.insert(0, HERE)
     import latex_report
     latexdiff = lambda argv, cwd, **kwargs: (0, "\\documentclass{article}\\begin{document}y\\end{document}\n" if "latexdiff" in argv else "")
     cwd = os.getcwd()
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp, patched(config, SHARED=True), \
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp, patched(config, SHARED=True), \
             patched(export, image_pulled=lambda: True, run_tool=lambda *args, **kwargs: (1, "")), \
             patched(baselines, image_pulled=lambda: True, run_tool=latexdiff):  # (export: a TeX run that fails, after the head start)
         try:
@@ -187,12 +187,12 @@ def build_folder_checks():
     the baselines and the others write in it, and nothing where it leads is removed or written; the push baseline
     never links or copies a link to the HEAD baseline, nor what it leads to; a status file is never written through a
     link at its temporary name (latex_report.write_json); a folder that can't be emptied is not taken as emptied."""
-    from latexlive import baselines, config, export, files
+    from latex_workbench import baselines, config, export, files
     sys.path.insert(0, HERE)
     import latex_report
     latexdiff = lambda argv, cwd, **kwargs: (0, "\\documentclass{article}\\begin{document}y\\end{document}\n" if "latexdiff" in argv else "")
     cwd = os.getcwd()
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp, patched(config, SHARED=True), \
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp, patched(config, SHARED=True), \
             patched(export, image_pulled=lambda: True, run_tool=lambda *args, **kwargs: (1, "")), \
             patched(baselines, image_pulled=lambda: True, run_tool=latexdiff):
         try:
@@ -300,13 +300,13 @@ def build_folder_checks():
 def shared_build_checks():
     """Shared mode's builder (shared_build.shared_run) prints the page layout as latexmk does: shared_build.LAYOUT_TEX is
     latexmkrc's $pre_tex_code."""
-    from latexlive import config, files, shared_build
+    from latex_workbench import config, files, shared_build
     with open(os.path.join(HERE, "latexmkrc")) as f:
         rc = re.search(r"^\$pre_tex_code = (.*?);$", f.read(), re.S | re.M).group(1)
     code = "".join(re.sub(r"\\([\\'])", r"\1", part) for part in re.findall(r"'((?:[^'\\]|\\.)*)'", rc))
     if code != shared_build.LAYOUT_TEX:
         fail(f"shared_build.LAYOUT_TEX is not latexmkrc's $pre_tex_code:\n{shared_build.LAYOUT_TEX}\n{code}")
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as root:
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as root:
         server = fake_server(root)
         bcf = '<bcf:datasource type="file" datatype="bibtex" glob="false">refs.bib</bcf:datasource>'
         put(os.path.join(root, "refs.bib"), "@misc{a}\n")
@@ -314,7 +314,7 @@ def shared_build_checks():
         put(os.path.join(root, "refs.bib"), "@misc{a, title = {A}}\n")
         if shared_build.biber_state(server, bcf) == before:
             fail("shared mode's builder would not run biber again after a change to a .bib file the .bcf names")
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as root:
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as root:
         cwd = os.getcwd()
         os.chdir(root)
         try:
@@ -339,9 +339,9 @@ def shared_parsing_checks():
     aren't, a file that isn't gzip) are read only up to their bounds, quickly; and the bibliographies and styles that the
     .aux and .bcf name, at any depth and even before they exist, are what bibtex's and biber's states depend on and
     what the builder watches."""
-    from latexlive import config, document, files, shared_build, shared_watch, synctex
+    from latex_workbench import config, document, files, shared_build, shared_watch, synctex
     cwd = os.getcwd()
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp, patched(config, SHARED=True):
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp, patched(config, SHARED=True):
         try:
             root = os.path.join(tmp, "paper")
             build = os.path.join(root, config.BUILD)
@@ -410,10 +410,10 @@ def baseline_failure_checks():
     """In shared mode, a diff or a change-highlight baseline that fails says why without the server's folders
     (failure, as the downloads do): an error that names a file in full names it relative to the paper; outside shared
     mode, the owner's own preview still names it in full."""
-    from latexlive import baselines, config
+    from latex_workbench import baselines, config
     def run_tool(*args, **kwargs):
         raise OSError(2, "No such file or directory", missing)
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp, patched(baselines, run_tool=run_tool, image_pulled=lambda: True):
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp, patched(baselines, run_tool=run_tool, image_pulled=lambda: True):
         root = os.path.join(tmp, "paper")
         put(os.path.join(root, "main.tex"), "\\documentclass{article}\\begin{document}x\\end{document}\n")
         for args in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "x"]):
@@ -459,7 +459,7 @@ def stale_source_checks():
     the host's pdflatex for its passes, returns the sources as its last pass read them, which then differ from theirs;
     and shared_build, told so, runs once more while the files' stats stay the same, where file times come in whole
     seconds (and only there: elsewhere a save always changes them, and it reads no sources)."""
-    from latexlive import notes, shared_build
+    from latex_workbench import notes, shared_build
     for whole, want in ((True, 2), (False, 1)):
         runs, digests = [], []
 
@@ -473,7 +473,7 @@ def stale_source_checks():
             digests.append(time.monotonic())
             return {"main.tex": "changed" if len(runs) == 1 else "as read"}
         stat = (1_000_000_000 if whole else 1_000_000_001, 2, 3)
-        with tempfile.TemporaryDirectory(prefix="latex-live-check-") as root, \
+        with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as root, \
                 patched(shared_build, shared_run=run, shared_inputs=lambda server: {"main.tex": stat}, source_digests=source_digests,
                         QUIET=0.05, MIN_GAP=0.05, RACY=0.5):
             server = fake_server(root, stopping=False, shared=shared_state())
@@ -504,7 +504,7 @@ def stale_source_checks():
             os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
         return done
     cwd = os.getcwd()
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as root, \
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as root, \
             patched(shared_build, shared_tool=tool, image_pulled=lambda: True, stop_containers=lambda *a, **k: None,
                     shared_notes_free=lambda *a: None), contextlib.redirect_stdout(io.StringIO()):
         main = os.path.join(root, "main.tex")
@@ -566,8 +566,8 @@ def shown_notes_checks():
     much of their text the PDF has elsewhere; none for a PDF without records (a build before a restart, another PDF
     on show) or while a source differs from what its pass read, nor for records of another key (in the paper's text). With the host's pdflatex, shown_tex records just
     those and changes nothing else that the build writes."""
-    from latexlive import config, notes
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp:
+    from latex_workbench import config, notes
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp:
         root = os.path.join(tmp, "paper")
         put(os.path.join(root, "main.tex"), SHOWN_PAPER)
         put(os.path.join(root, "defs.tex"), SHOWN_DEFS)
@@ -576,9 +576,9 @@ def shown_notes_checks():
         st = os.stat(os.path.join(root, "main.pdf"))
         published = {"mtime": st.st_mtime_ns, "size": st.st_size}
         digest = {text: hashlib.md5(text.encode()).hexdigest().upper() for _, text in SHOWN_RECORDS}
-        log = "".join(f"latex-live|shown|k3y|todotxt||main.tex|{line}|{digest[text]}\n" for line, text in SHOWN_RECORDS)
-        log += f"latex-live|shown|k3y|todotxt||main.tex|1|{digest['[EB:inatitle]']}\nlatex-live|shown|k3y|todotxt||other.tex|40|{digest['[EB:inatitle]']}\n"
-        log += "latex-live|shown|k3y|todotxt||main.tex|9|0123\nlatex-live|shown|k3y|x\n  latex-live|shown|k3y|todotxt||main.tex|9|" + "A" * 32 + "\n"
+        log = "".join(f"latex-workbench|shown|k3y|todotxt||main.tex|{line}|{digest[text]}\n" for line, text in SHOWN_RECORDS)
+        log += f"latex-workbench|shown|k3y|todotxt||main.tex|1|{digest['[EB:inatitle]']}\nlatex-workbench|shown|k3y|todotxt||other.tex|40|{digest['[EB:inatitle]']}\n"
+        log += "latex-workbench|shown|k3y|todotxt||main.tex|9|0123\nlatex-workbench|shown|k3y|x\n  latex-workbench|shown|k3y|todotxt||main.tex|9|" + "A" * 32 + "\n"
         records = notes.note_records(log, "k3y")
         if notes.note_records(log.replace("k3y", "other"), "k3y") or notes.note_records(log, ""):
             fail("note_records takes records of another key, or of none")
@@ -614,8 +614,8 @@ def shown_notes_checks():
             fail("viewers would see notes of a PDF replaced since its records")
         st = os.stat(os.path.join(root, "main.pdf"))
         published = {"mtime": st.st_mtime_ns, "size": st.st_size}
-        parsed = notes.note_records(f"latex-live|shown|k|todotxt|sub|x.tex|3|{'B' * 32}\nlatex-live|shown|k|ab|/abs/dir|y.tex|4|{'C' * 32}\n"
-                                    f"latex-live|shown|k|todotxt|||5|{'D' * 32}\nlatex-live|shown|k|a1|x|y.tex|6|{'E' * 32}\n", "k")
+        parsed = notes.note_records(f"latex-workbench|shown|k|todotxt|sub|x.tex|3|{'B' * 32}\nlatex-workbench|shown|k|ab|/abs/dir|y.tex|4|{'C' * 32}\n"
+                                    f"latex-workbench|shown|k|todotxt|||5|{'D' * 32}\nlatex-workbench|shown|k|a1|x|y.tex|6|{'E' * 32}\n", "k")
         if parsed != [("sub/x.tex", 3, "todotxt", "b" * 32), ("/abs/dir/y.tex", 4, "ab", "c" * 32), ("", 5, "todotxt", "d" * 32)]:
             fail(f"note_records: {parsed}")
         tex_checks(root, published)
@@ -631,7 +631,7 @@ def tex_checks(root, published):
     and the .aux, .toc and .out are as without shown_tex. One that writes its argument into the contents writes none of shown_tex's
     commands there (but for a group: {}), and one that highlights its argument with soul still builds."""
     import latex_report
-    from latexlive import config, notes
+    from latex_workbench import config, notes
     if not shutil.which("pdflatex"):
         print("skip: no pdflatex here, so notes.shown_tex is not run", flush=True)
         return
@@ -675,7 +675,7 @@ def tex_checks(root, published):
             fail(f"shown_tex with a {name} \\todotxt recorded {got}, not {want}; viewers would see {sorted(seen)}")
         if not os.path.isfile(os.path.join(build, "main-live.pdf")):
             fail(f"the build with shown_tex and a {name} \\todotxt made no PDF: {log[-1500:]}")
-        mine = [line for line in log.splitlines()[1:] if not line.startswith(("latex-live|shown|", "**"))]
+        mine = [line for line in log.splitlines()[1:] if not line.startswith(("latex-workbench|shown|", "**"))]
         theirs = [line for line in before.replace("main-plain", "main-live").splitlines()[1:] if not line.startswith("**")]
         if [line for line in mine if "out of" not in line] != [line for line in theirs if "out of" not in line]:
             fail(f"shown_tex changes the log of a paper with a {name} \\todotxt: {set(mine) ^ set(theirs)}")
@@ -702,7 +702,7 @@ def tex_checks(root, published):
     log = run("main-live", notes.shown_tex(key))
     written = read_text(os.path.join(build, "main-live.aux")) + read_text(os.path.join(build, "main-live.toc"))
     if [(line, digest) for _, line, _, digest in notes.note_records(log, key)] != [(5, hashlib.md5(b"[EB:onenote]").hexdigest())] \
-            or "latexlive" in written or "[EB: one note]" not in written:
+            or "latex_workbench" in written or "[EB: one note]" not in written:
         fail(f"shown_tex with a \\todotxt that writes its argument into the contents: {written} {log[-1500:]}")
     if subprocess.run(["kpsewhich", "soul.sty"], capture_output=True).returncode == 0:  # (\\hl takes a group as one piece)
         put(os.path.join(root, "main.tex"), "\\documentclass{article}\\usepackage{xcolor,soul}\\newcommand{\\todotxt}[1]{\\hl{#1}}\n"
@@ -716,7 +716,7 @@ def shutdown_tool_checks():
     """Shutdown stops active tracked tool processes and refuses new ones before container cleanup (tools.close_tools),
     leaves untracked run_bounded (git commit_at_exit) usable, keeps shared_run off further tools when server.stopping,
     and standby.stop_tex / remove_containers always sweep containers with --ignore and retry until gone."""
-    from latexlive import shared_build, standby, tools
+    from latex_workbench import shared_build, standby, tools
     started = threading.Event()
     result = {}
 
@@ -743,7 +743,7 @@ def shutdown_tool_checks():
         with tools._TOOLS_LOCK:
             tools._TOOLS_CLOSED = False
     calls = []
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as root:
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as root:
         server = fake_server(root, stopping=True, shared={"building": False, "gen": 0, "no_image": False, "force": False,
                                                           "overflow": 0, "overflows": 0, "missing": [], "deps": [], "retried": -60})
         with patched(shared_build, image_pulled=lambda: True, stop_containers=lambda **_: None,
@@ -761,21 +761,28 @@ def shutdown_tool_checks():
             return 0
 
     with patched(standby, remove_containers=lambda *labels: removed.append(labels)):
-        standby.stop_tex(QuickProc(), {"host": False, "env": {"LATEX_LIVE_RUN": "sb-1"}})
-    if removed != [("latex-live.run=sb-1",)]:
+        standby.stop_tex(QuickProc(), {"host": False, "env": {"LATEX_WORKBENCH_RUN": "sb-1"}})
+    if removed != [("latex-workbench.run=sb-1",)]:
         fail(f"stop_tex skipped remove_containers after a clean proc.wait: {removed}")
-    ps_answers = ["cid1\n", "cid1\n", ""]
+    # (cid1 carries both names of the label, as tex-exec gives them since 0.5.0; cid2 only the name from before then)
+    ps_answers = {"label=latex-workbench.instance=test": ["cid1\n", "cid1\n", ""], "label=latex-live.instance=test": ["cid1\ncid2\n"]}
     rm_calls = []
 
     def fake_run(argv, **kw):
         if argv[:2] == ["podman", "ps"]:
-            return subprocess.CompletedProcess(argv, 0, ps_answers.pop(0) if ps_answers else "", "")
+            answers = ps_answers[argv[argv.index("--filter") + 1]]
+            return subprocess.CompletedProcess(argv, 0, answers.pop(0) if answers else "", "")
         rm_calls.append(argv)
         return subprocess.CompletedProcess(argv, 0, "", "")
 
     with patched(standby.shutil, which=lambda name: "/usr/bin/podman" if name == "podman" else None), \
             patched(standby.subprocess, run=fake_run), patched(standby.time, sleep=lambda _: None):
-        standby.remove_containers("latex-live.instance=test")
-    if len(rm_calls) != 2 or not all("--ignore" in argv and "cid1" in argv for argv in rm_calls):
-        fail(f"remove_containers did not retry with --ignore until the container disappeared: {rm_calls}")
+        standby.remove_containers("latex-workbench.instance=test")
+    if len(rm_calls) != 2 or not all("--ignore" in argv and "cid1" in argv for argv in rm_calls) or "cid2" not in rm_calls[0]:
+        fail(f"remove_containers did not retry with --ignore until the containers disappeared, under either name of the"
+             f" label: {rm_calls}")
+    families = [standby.label_families(labels) for labels in (("latex-workbench.run=a", "x=1"), ("latex-live.early=b",), ("x=1",))]
+    if families != [[("latex-workbench.run=a", "x=1"), ("latex-live.run=a", "x=1")],
+                    [("latex-live.early=b",), ("latex-workbench.early=b",)], [("x=1",)]]:
+        fail(f"a label's two names (latex-workbench.*, latex-live.*): {families}")
     ok("shutdown stops active tool clients, refuses new ones while leaving git usable, and container cleanup retries with --ignore")

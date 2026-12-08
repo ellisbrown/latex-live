@@ -1,7 +1,7 @@
 """The unit checks of what the status poll and the viewer ask for over and over, without an instance (stand-ins for
 SyncTeX and poppler): the bibliography's SyncTeX lookups, which merge while a build follows another; inverse search's
 cache; the SyncTeX file read once per build for every lookup; the caches that requests share; the change baselines'
-git calls, made only when a ref may have moved; the margin notes' points; LATEX_LIVE_ANON_TERMS; poppler's limits;
+git calls, made only when a ref may have moved; the margin notes' points; LATEX_WORKBENCH_ANON_TERMS; poppler's limits;
 stopping the notes-free pass before the warm standbys, and telling when its process group has ended."""
 
 import gzip
@@ -49,8 +49,8 @@ class StubSyncTeX:
     go to SYNCTEX_STUB (on PATH), counting the tool runs."""
 
     def __enter__(self):
-        from latexlive import synctex
-        self.synctex, self.tmp, self.path, self.runs = synctex, tempfile.mkdtemp(prefix="latex-live check "), os.environ.get("PATH", ""), []
+        from latex_workbench import synctex
+        self.synctex, self.tmp, self.path, self.runs = synctex, tempfile.mkdtemp(prefix="latex-workbench check "), os.environ.get("PATH", ""), []
         self.bin = os.path.join(self.tmp, "bin")
         os.makedirs(self.bin)
         put(os.path.join(self.bin, "synctex"), SYNCTEX_STUB)
@@ -165,13 +165,13 @@ def inverse_cache_checks():
     """Inverse search (navigation.cached_input, as /synctex asks it): a spot is looked up once per build, also a spot
     within half a point of it, and again for a new build; a lookup that found no source line is made again after a
     few seconds; a PDF name that isn't one is refused without a lookup; the owner's non-JSON form goes through it too."""
-    from latexlive import navigation
+    from latex_workbench import navigation
     calls, answers = [], []
 
     def synctex_input(paper_root, name, page, x, y, clean):
         calls.append((page, x, y))
         return answers.pop(0) if answers else (os.path.join(paper_root, "main.tex"), 3)
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp, patched(navigation, synctex_input=synctex_input,
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp, patched(navigation, synctex_input=synctex_input,
                                                                                   editor_cli=lambda: None):
         root = os.path.join(tmp, "paper")
         put(os.path.join(root, "main.tex"), "text\n" * 5)
@@ -193,7 +193,7 @@ def inverse_cache_checks():
         found = navigation.cached_input(server, "main.pdf", 3, 50, 50, False)
         bad = navigation.cached_input(server, "../main.pdf", 3, 50, 50, False)
         nan = [navigation.cached_input(server, "main.pdf", 3, x, 50, False)[0] for x in (float("nan"), float("inf"), 1e308)]
-        from latexlive import config
+        from latex_workbench import config
         status, text = navigation.synctex_edit(server, {"file": "main.pdf", "page": 2, "x": 100.1, "y": 200.2})
         bad_edit = [navigation.synctex_edit(server, req)[0] for req in (
             {"file": "main.pdf", "page": True, "x": 100, "y": 200}, {"file": "main.pdf", "page": 1.5, "x": 100, "y": 200},
@@ -249,8 +249,8 @@ def make_synctex(pages=3):
 def synctex_text_checks():
     """Every lookup in a build's SyncTeX file (synctex_boxes, synctex_points, page_nodes) reads it once per build, also
     when requests ask at once, and finds what reading it record by record finds; a new build is read anew."""
-    from latexlive import synctex
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp:
+    from latex_workbench import synctex
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp:
         synctex_gz = os.path.join(tmp, "main-live.synctex.gz")
         with gzip.open(synctex_gz, "wt") as f:
             f.write(make_synctex())
@@ -299,8 +299,8 @@ def cache_race_checks():
     """The caches that request threads share (synctex.Kept) answer every request while others replace and drop
     entries at once, which a cache that clears itself and then reads its own entry back did not (a KeyError now and
     then, on Python 3.9)."""
-    from latexlive import synctex
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp, patched(synctex, NODES=synctex.Kept(8)):
+    from latex_workbench import synctex
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp, patched(synctex, NODES=synctex.Kept(8)):
         synctex_gz = os.path.join(tmp, "a.synctex.gz")
         with gzip.open(synctex_gz, "wt") as f:
             f.write(make_synctex(20))
@@ -331,8 +331,8 @@ def ref_stamp_checks():
     """The change baselines check git only when a ref may have moved (git.ref_stamp: a commit, a new branch, a push,
     a fetch, a gc, a checkout change it; nothing else does), or a minute has passed: base_status runs no git command
     while the stamp stays the same, and a commit that came while a baseline was building is taken once it is done."""
-    from latexlive import baselines, git as git_module
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp:
+    from latex_workbench import baselines, git as git_module
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp:
         subprocess.run(["git", "init", "-q", "--bare", os.path.join(tmp, "remote.git")], check=True)
         root = os.path.join(tmp, "paper")
         put(os.path.join(root, "main.tex"), "one\n")
@@ -386,7 +386,7 @@ def ref_stamp_checks():
 def margin_points_checks():
     """The margin notes' points (notes.spread) keep what the viewer reads of them: the pages, the lines (each y as the
     page is shown, so a turned page's too), the first point on each page and the first and last points; not the rest."""
-    from latexlive import notes
+    from latex_workbench import notes
     line = [(1, 100.0 + i, 300.0) for i in range(40)] + [(1, 72.0, 312.0)] + [(1, 80.0 + i, 312.0) for i in range(40)]
     turn = {"rotate": 90, "W": 612.0, "H": 792.0, "blocks": []}
     turned = [(2, 300.0, 100.0 + i) for i in range(5)] + [(2, 310.0, 100.0)]  # (shown: y is x as stored)
@@ -398,33 +398,33 @@ def margin_points_checks():
 
 
 def anon_terms_checks():
-    """LATEX_LIVE_ANON_TERMS: one that is not a regular expression (or not after the authors' names) is ignored with a
+    """LATEX_WORKBENCH_ANON_TERMS: one that is not a regular expression (or not after the authors' names) is ignored with a
     warning, and the anonymity check says why instead of failing; a valid one is looked for in the PDF."""
-    from latexlive import checks, config
-    env = {**os.environ, "LATEX_LIVE_ANON_TERMS": "(unclosed|a(?i)b"}
-    r = subprocess.run([sys.executable, "-c", "from latexlive import config; print(config.ANON_TERMS_PROBLEM, repr(config.ANON_TERMS))"],
+    from latex_workbench import checks, config
+    env = {**os.environ, "LATEX_WORKBENCH_ANON_TERMS": "(unclosed|a(?i)b"}
+    r = subprocess.run([sys.executable, "-c", "from latex_workbench import config; print(config.ANON_TERMS_PROBLEM, repr(config.ANON_TERMS))"],
                        cwd=HERE, env=env, capture_output=True, text=True, timeout=60)
-    if "not a regular expression" not in r.stdout or "''" not in r.stdout or "LATEX_LIVE_ANON_TERMS" not in r.stderr:
-        fail(f"an invalid LATEX_LIVE_ANON_TERMS: {r.stdout!r} {r.stderr[-300:]!r}")
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp:
+    if "not a regular expression" not in r.stdout or "''" not in r.stdout or "LATEX_WORKBENCH_ANON_TERMS" not in r.stderr:
+        fail(f"an invalid LATEX_WORKBENCH_ANON_TERMS: {r.stdout!r} {r.stderr[-300:]!r}")
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp:
         put(os.path.join(tmp, "main.tex"), "\\documentclass{article}\n\\begin{document}\nx\n\\end{document}\n")
         pages = lambda pdf: ["Anonymous Authors\nWe thank Example University for its support."]
         found = {}
-        for terms, problem in ((r"\bExample University\b", None), ("", "LATEX_LIVE_ANON_TERMS is not a regular expression (x)")):
+        for terms, problem in ((r"\bExample University\b", None), ("", "LATEX_WORKBENCH_ANON_TERMS is not a regular expression (x)")):
             with patched(checks, pdf_pages_text=pages, pdf_tool=lambda argv, timeout=60: ""), \
                     patched(config, ANON_TERMS=terms, ANON_TERMS_PROBLEM=problem):
                 result = next(r for r in checks.checks(fake_server(tmp), "main.pdf") if r["title"] == "Anonymity")
             found[bool(problem)] = [item["text"] for item in result["items"]]
     if not any("Example University" in t for t in found[False]) or not any("not a regular expression" in t for t in found[True]):
-        fail(f"the anonymity check with LATEX_LIVE_ANON_TERMS: {found}")
-    ok("an invalid LATEX_LIVE_ANON_TERMS is ignored with a warning and named in the anonymity check, a valid one looked for")
+        fail(f"the anonymity check with LATEX_WORKBENCH_ANON_TERMS: {found}")
+    ok("an invalid LATEX_WORKBENCH_ANON_TERMS is ignored with a warning and named in the anonymity check, a valid one looked for")
 
 
 def poppler_limit_checks():
     """poppler's limits in shared mode (tools.pdf_tool): a limit the system refuses (as macOS refuses an address
     space limit) is left out, and the tool still runs, rather than the request failing."""
     import resource
-    from latexlive import config, tools
+    from latex_workbench import config, tools
     refuse = lambda kind, limits: (_ for _ in ()).throw(ValueError("not allowed here"))
     with patched(config, SHARED=True), patched(resource, setrlimit=refuse):
         try:
@@ -440,8 +440,8 @@ def bounded_cache_checks():
     """file_hash and the arXiv check's PDF text keep a bounded number of entries; the server puts its checkout on
     Python's path once (config), not on each build or download."""
     import re
-    from latexlive import arxiv, files
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp, patched(arxiv, pdf_tool=lambda argv, timeout=60: "text"):
+    from latex_workbench import arxiv, files
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp, patched(arxiv, pdf_tool=lambda argv, timeout=60: "text"):
         for n in range(1100):
             put(os.path.join(tmp, f"{n}.txt"), str(n))
             files.file_hash(os.path.join(tmp, f"{n}.txt"))
@@ -450,7 +450,7 @@ def bounded_cache_checks():
         hashes, strings = len(files.file_hash.__defaults__[0]), len(arxiv.pdf_strings.__defaults__[0])
         files.file_hash.__defaults__[0].clear()
         arxiv.pdf_strings.__defaults__[0].clear()
-    package = os.path.join(HERE, "latexlive")
+    package = os.path.join(HERE, "latex_workbench")
     inserts = []
     for name in sorted(os.listdir(package)):
         if name.endswith(".py") and name not in ("config.py", "standby.py"):
@@ -490,7 +490,7 @@ def stop_notes_free_checks():
                 return False
     passes = {doc: start(doc) for doc in ("docmainx", "docotherx")}
     cwd, removed, early_ok = os.getcwd(), {}, False
-    with tempfile.TemporaryDirectory(prefix="latex-live-check-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp:
         try:
             os.chdir(tmp)
             os.makedirs(os.path.join("build", "clean"))
@@ -516,7 +516,7 @@ def stop_notes_free_checks():
                     f.write(str(pid))
                 with patched(latex_report, standby_module=lambda: stand_in):
                     latex_report.stop_notes_free("docmainx")
-            early_ok = removed == {False: [f"latex-live.early={passes['earlyFalse']}-1"]} and wait_for(
+            early_ok = removed == {False: [f"latex-workbench.early={passes['earlyFalse']}-1"]} and wait_for(
                 "the kept early passes to end", lambda: not running(passes["earlyFalse"]) and not running(passes["earlyTrue"]), timeout=5)
         finally:
             os.chdir(cwd)

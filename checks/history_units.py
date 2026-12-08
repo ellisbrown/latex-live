@@ -1,4 +1,4 @@
-"""The unit checks of the History tab's server side (latexlive.git, latexlive.editor), without an instance, on a paper in a
+"""The unit checks of the History tab's server side (latex_workbench.git, latex_workbench.editor), without an instance, on a paper in a
 folder of a bigger repository: the commits listed (only those that changed the paper's shown files, a merge with what it
 brought in, the limit counted after leaving the others out), the uncommitted changes (a rename from outside the paper's
 folder names nothing outside it), a commit's diff (never a dot file or build/, however big, and the files shown first),
@@ -18,7 +18,7 @@ from .helpers import fake_server, git, git_out, patched, put, read_text
 
 
 def history_checks():
-    with tempfile.TemporaryDirectory(prefix="latex-live-history-") as repo, tempfile.TemporaryDirectory() as state:
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-history-") as repo, tempfile.TemporaryDirectory() as state:
         root = make_history_repo(repo)
         listing_checks(repo, root)
         diff_checks(repo, root)
@@ -79,7 +79,7 @@ def make_history_repo(repo):
 def listing_checks(repo, root):
     """history: the paper's commits only, newest first, without those that changed nothing shown (nor their messages),
     a merge listing what it brought in, the limit counted after; the uncommitted changes in the paper's folder only."""
-    from latexlive import git as history
+    from latex_workbench import git as history
     found = history.history(root)
     subjects = [c["subject"] for c in found["commits"]]
     if subjects != ["remove gone.tex", "merge the side", "third", "on the side", "second", "start"]:
@@ -123,7 +123,7 @@ def diff_checks(repo, root):
     """commit_diff: the files shown only, the visible ones whatever a big dot file's diff; a merge against its first parent;
     ids only (no option, no revision expression, no short or unknown id); a coauthor only commits HEAD builds on;
     file_at_commit: regular files shown only."""
-    from latexlive import git as history
+    from latex_workbench import git as history
     shas = {c["subject"]: c["sha"] for c in history.history(root)["commits"]}
     code, got = history.commit_diff(root, shas["remove gone.tex"])
     if code != 200 or "b/zlast.tex" not in got["diff"] or "a/gone.tex" not in got["diff"] or ".hidden" in got["diff"]:
@@ -164,7 +164,7 @@ def diff_checks(repo, root):
             or history.file_at_commit(root, linked, "main.tex", 10)[0] is not None:
         fail("file_at_commit of main.tex (and of it, over a limit)")
     git(repo, "reset", "-q", "--hard", "HEAD^")
-    from latexlive import baselines
+    from latex_workbench import baselines
 
     def start(rev, any_rev=True):
         code, state = baselines.start_diff(fake_server(root, diff={}), rev, any_rev)
@@ -189,7 +189,7 @@ def diff_checks(repo, root):
 def restore_checks(repo, root, state):
     """restore_request: over the file the editor opens, at the version given only; a removed file made again, listed, and
     committed as its restorer's; never over another file; sources only; a coauthor only from commits HEAD builds on."""
-    from latexlive import commits, config, file_actions, git as history, sources
+    from latex_workbench import commits, config, file_actions, git as history, sources
     server = fake_server(root, state)
     os.makedirs(os.path.join(state, "added"), exist_ok=True)
     with patched(config, STATE=state):  # (load_added names the list's file in the state folder: this one's, not the user's)

@@ -26,9 +26,10 @@ import { openDoc } from "./docs.js";
 import { noteBuild } from "./logs.js";
 import { showPresence } from "./presence.js";
 import { registerCommands } from "./palette.js";
+import { store, stored } from "./storage.js";
 
 // Which build to show: "notes" (the live build) or "clean" (the notes-free build, when there is one).
-let view = localStorage.getItem("latex-live:view") === "notes" ? "notes" : "clean"; // notes-free unless chosen otherwise
+let view = stored("view") === "notes" ? "notes" : "clean"; // notes-free unless chosen otherwise
 
 // With/without the inline notes: switches the view to the notes-free build (what would be submitted).
 function showNotesButton() {
@@ -40,7 +41,7 @@ function showNotesButton() {
 }
 function toggleNotesView() {
   view = view === "notes" ? "clean" : "notes";
-  localStorage.setItem("latex-live:view", view);
+  store("view", view);
   showNotesButton();
   poll();
 }
@@ -55,7 +56,7 @@ const baselineAsked = { head: 0, push: 0 }; // (when this tab last asked for eac
 let askingBaselines = false; // (one round of those POSTs at a time: askBaselines)
 let forwardSeq = null;
 
-// With LATEX_LIVE_TIMING=1 (info.timing: the server's clock when it answered), log in the console how long a new PDF
+// With LATEX_WORKBENCH_TIMING=1 (info.timing: the server's clock when it answered), log in the console how long a new PDF
 // took from its publish to the screen: until this tab's poll got the answer that showed it (on the server's clock), the
 // answer's trip, fetching and parsing it, swapping it in, and drawing its first page. at: when, on this machine's clock.
 function timeLoad(name, version, info, asked, answered) {
@@ -68,7 +69,7 @@ function timeLoad(name, version, info, asked, answered) {
     const drawn = (e) => {
       eventBus.off("pagerendered", drawn);
       const now = performance.now(), ms = (a, b) => Math.round(marks[b] - marks[a]);
-      console.log(`latex-live timing: ${name}: published→answered ${waited} ms, answer ${ms("asked", "answered")} ms, `
+      console.log(`latex-workbench timing: ${name}: published→answered ${waited} ms, answer ${ms("asked", "answered")} ms, `
                   + `fetch+parse ${ms("answered", "parsed")} ms, swap ${ms("parsed", "shown")} ms, `
                   + `page ${e.pageNumber} drawn ${Math.round(now - marks.shown)} ms; published→drawn `
                   + `${waited + Math.round(now - marks.answered)} ms; at ${Date.now()}`);
@@ -209,8 +210,9 @@ export async function poll() {
     $("texImage").hidden = !info.texImage; // builds fall back to the host's TeX; SyncTeX may not work
     $("texImage").title = info.texImage || "";
     $("texImage").textContent = info.texImage?.startsWith("no synctex") ? "⚠ no SyncTeX" : "⚠ TeX image missing";
-    $("updated").hidden = !info.latexLive?.updated || isCollaborator(); // (only the owner can restart the preview)
-    $("versionInfo").textContent = info.latexLive ? `latex-live ${info.latexLive.version}` : "";
+    const running = info.latexWorkbench || info.latexLive; // (latexLive: a preview from before 0.5.0, still running after an update)
+    $("updated").hidden = !running?.updated || isCollaborator(); // (only the owner can restart the preview)
+    $("versionInfo").textContent = running ? `latex-workbench ${running.version}` : "";
     if (info.building) liveStatus(isDiff ? "building diff…" : "building…", "busy");
     else if ($("status").className === "busy" && Date.now() - rebuildAt > 4000) liveStatus(info.build?.ok === false ? "build failed" : "", info.build?.ok === false ? "error" : "");
     if (!info.version) return info.building || liveStatus(`waiting for ${file}…`);

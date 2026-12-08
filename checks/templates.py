@@ -2,7 +2,7 @@
 with a paper, a state folder, a port and an instance of its own that builds each of its documents in turn: a plain
 article, a single-column venue style (ICLR's) and two two-column ones (ACL's, CVPR's). The venue styles are synthetic
 stand-ins written into the scratch paper, not the venues' own files (which TeX Live doesn't have, and which aren't
-ours to copy): each has the name of its venue's style file, which is how latex-live tells the venue, and a text block of
+ours to copy): each has the name of its venue's style file, which is how latex-workbench tells the venue, and a text block of
 its template's shape."""
 
 import http.client
@@ -26,7 +26,7 @@ def filler(paragraphs, first=0):
 
 def stand_in(name, lengths):
     """A venue style's stand-in: a package of that name that takes any option and sets the text block (lengths: TeX)."""
-    return (f"\\NeedsTeXFormat{{LaTeX2e}}\n\\ProvidesPackage{{{name}}}[2027/01/01 a stand-in for latex-live's checks]\n"
+    return (f"\\NeedsTeXFormat{{LaTeX2e}}\n\\ProvidesPackage{{{name}}}[2027/01/01 a stand-in for latex-workbench's checks]\n"
             f"\\DeclareOption*{{}}\\ProcessOptions\\relax\n{lengths}\n")
 
 
@@ -90,7 +90,7 @@ def templates_run(tmp):
     for name, text in (*STYLES.items(), ("refs.bib", BIB), *((f"{doc}.tex", tex) for doc, tex, _ in PAPERS)):
         write_text(paper, name, text)
     token = make_state(state)
-    proc = start(paper, PAPERS[0][0], *(() if image else ("--host-tex",)), env={**ENV, "LATEX_LIVE_STATE": state},
+    proc = start(paper, PAPERS[0][0], *(() if image else ("--host-tex",)), env={**ENV, "LATEX_WORKBENCH_STATE": state},
                  port=TEMPLATES_PORT)
 
     def ask(path, body=None):  # (this preview's own port; with the token as the cookie, a POST needs no Origin)

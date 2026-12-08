@@ -2,13 +2,14 @@
 // status line. Every other module may use this one.
 
 import { icon } from "./icons.js";
+import { remembered } from "./storage.js";
 
 export const $ = (id) => document.getElementById(id);
 // Under the hub (one port for every preview): "/p/<paper id>/". Settings tied to a paper are kept
 // per paper then, since every paper shares the hub's origin.
 export const hubBase = location.pathname.match(/^\/p\/[^/]+\//)?.[0] || "";
-// Someone new to latex-live in this browser: nothing remembered yet (read before anything is written).
-export const firstVisit = !Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).some((k) => k?.startsWith("latex-live:"));
+// Someone new to latex-workbench in this browser: nothing remembered yet, under either name (storage.js).
+export const firstVisit = !remembered;
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export const IS_MAC = /^Mac|^iP/.test(navigator.platform); // (Cmd there, Ctrl elsewhere)
 export const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;

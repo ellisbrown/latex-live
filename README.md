@@ -1,4 +1,4 @@
-# latex-live
+# latex-workbench
 
 A live LaTeX preview in the browser, in the spirit of LaTeX Workshop and
 Overleaf: save a `.tex` file and the PDF rebuilds and reloads in place,
@@ -8,7 +8,7 @@ preview on one port. It is built on `latexmk -pvc`, SyncTeX and PDF.js, builds
 in a TeX Live 2024 image close to Overleaf's, and needs no editor extension and
 nothing beyond Python's standard library.
 
-![latex-live in its light and dark themes: a two-column paper with coauthors' notes in margin bubbles and in the sidebar](docs/preview.png)
+![latex-workbench in its light and dark themes: a two-column paper with coauthors' notes in margin bubbles and in the sidebar](docs/preview.png)
 
 ## Features
 
@@ -39,9 +39,9 @@ nothing beyond Python's standard library.
 On Linux, with Python 3.9+, latexmk, poppler-utils, git and rootless podman:
 
 ```bash
-git clone https://github.com/ellisbrown/latex-live ~/.local/share/latex-live
+git clone https://github.com/ellisbrown/latex-live ~/.local/share/latex-workbench
 podman pull docker.io/minidocks/texlive:2024-full    # once: 4.6 GB, about 8 GB on disk
-cd <paper> && python3 ~/.local/share/latex-live/live.py --no-open
+cd <paper> && python3 ~/.local/share/latex-workbench/live.py --no-open
 ```
 
 Open the `http://localhost:44100/p/...?t=...` URL that it prints (on a remote
@@ -49,6 +49,10 @@ machine, forward port 44100 first). [docs/setup.md](docs/setup.md) has the
 full steps, for a person or a coding agent: prerequisites (macOS too), the VS
 Code task that starts the preview when you open the paper, port forwarding,
 and troubleshooting.
+
+latex-workbench was called latex-live before 0.5.0. An existing setup (its
+checkout, VS Code tasks, `LATEX_LIVE_*` settings and state folder) keeps
+working as it is: see [From latex-live](docs/setup.md#from-latex-live-before-050).
 
 ## Documentation
 
@@ -65,11 +69,11 @@ and troubleshooting.
   behind a reverse proxy or with personal links, the security model, and
   running it as a service.
 - [Contributing](CONTRIBUTING.md): the workflow, how the pieces fit together,
-  and the rules for changing latex-live.
+  and the rules for changing latex-workbench.
 
 ## Status
 
-latex-live is at 0.x (see `VERSION`): no stability promise yet. Releases are
+latex-workbench is at 0.x (see `VERSION`): no stability promise yet. Releases are
 tagged `v<VERSION>`; track `main` to follow development. Previews work on
 Linux and on macOS with MacTeX on the host; shared mode needs rootless podman
 (and Linux for trusted-proxy identity headers). Known limits:
@@ -81,6 +85,6 @@ Linux and on macOS with MacTeX on the host; shared mode needs rootless podman
 
 Planned work is in the [issues](https://github.com/ellisbrown/latex-live/issues).
 
-latex-live is under the MIT License (`LICENSE`). PDF.js (Apache-2.0, in
+latex-workbench is under the MIT License (`LICENSE`). PDF.js (Apache-2.0, in
 `pdfjs/`) and CodeMirror 6 (MIT, in `codemirror/`) are vendored as published;
 see their `LICENSE` and `VERSION` files.

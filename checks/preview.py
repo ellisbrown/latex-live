@@ -21,7 +21,7 @@ import time
 import urllib.parse
 import zlib
 
-from latexlive.navigation import source_words  # (check.py puts the checkout on the path)
+from latex_workbench.navigation import source_words  # (check.py puts the checkout on the path)
 
 from .access import BRIDGE, EXTRA, access_checks, local_access_checks
 from .base import ENV, HERE, PORT, TOKEN, _quiet, fail, hub, in_thread, ok, wait_for
@@ -50,7 +50,7 @@ def declared_note_run(paper, token):
         return info if info["version"] != since["version"] and not info["building"] and info.get("clean") \
             and info["clean"].get("version") != (since.get("clean") or {}).get("version") else None
     before = get("/status/main.pdf", token)
-    put(os.path.join(paper, "people.tex"), kept["people.tex"] + "% latex-live: notes \\ab\n\\newcommand{\\ab}[1]{\\textcolor{blue}{[AB: #1]}}\n")
+    put(os.path.join(paper, "people.tex"), kept["people.tex"] + "% latex-workbench: notes \\ab\n\\newcommand{\\ab}[1]{\\textcolor{blue}{[AB: #1]}}\n")
     wait_for("the build with a declared note macro", lambda: _quiet(lambda: settled(before)), timeout=120)
     if not any(a.get("macro") == "ab" for a in get("/authors/main.pdf", token)):
         fail(f"/authors doesn't list the declared note macro \\ab: {get('/authors/main.pdf', token)}")
@@ -70,8 +70,8 @@ def ln_records(path):
 
 
 def live_checks(tmp):
-    ENV["LATEX_LIVE_STATE"] = state = os.path.join(tmp, "state")  # (not the user's: their previews keep their list)
-    ENV["LATEX_LIVE_EDITOR"], editor_log = editor_stub(tmp, "editor")  # (not the user's editor: owner_checks)
+    ENV["LATEX_WORKBENCH_STATE"] = state = os.path.join(tmp, "state")  # (not the user's: their previews keep their list)
+    ENV["LATEX_WORKBENCH_EDITOR"], editor_log = editor_stub(tmp, "editor")  # (not the user's editor: owner_checks)
     paper = make_paper(tmp)
     for name in ("appendix", "extra"):
         with open(os.path.join(paper, f"{name}.tex"), "w") as f:
@@ -81,8 +81,8 @@ def live_checks(tmp):
     with os.fdopen(fd, "w") as f:
         f.write(secrets.token_urlsafe(16))
     os.chmod(os.path.join(state, "token"), 0o644)
-    named = {**ENV, "LATEX_LIVE_HOST": BRIDGE, "LATEX_LIVE_ALLOWED_HOSTS": EXTRA,  # (the hub's and its preview's other names)
-             "LATEX_LIVE_AGENT_CMD": agent_example()}  # (its own: the other instances have no agent hook)
+    named = {**ENV, "LATEX_WORKBENCH_HOST": BRIDGE, "LATEX_WORKBENCH_ALLOWED_HOSTS": EXTRA,  # (the hub's and its preview's other names)
+             "LATEX_WORKBENCH_AGENT_CMD": agent_example()}  # (its own: the other instances have no agent hook)
     procs, sharing = [start(paper, env=named)], []  # (sharing: the shared-mode instance, shared_setup)
     standby = in_thread("warm standby checks", standby_run, tmp)  # (beside the rest, with an instance of its own)
     early = in_thread("early notes-free pass checks", early_run, tmp)  # (likewise)
@@ -189,9 +189,9 @@ def live_checks(tmp):
         ok("the History tab's commits, a commit's diff and a restore (refused here: over another version) work through the hub")
         with open(os.path.join(HERE, "VERSION")) as f:
             version = f.read().strip()
-        reported = get("/status/main.pdf", token).get("latexLive")
+        reported = get("/status/main.pdf", token).get("latexWorkbench")
         if reported != {"version": version, "updated": False}:
-            fail(f"/status reports latexLive {reported}, not version {version}, not updated")
+            fail(f"/status reports latexWorkbench {reported}, not version {version}, not updated")
         ok(f"/status reports version {version}")
         notes = get("/notes/main.pdf", token)
         if not any("hiding it moves" in n.get("text", "") for n in notes):
@@ -307,8 +307,8 @@ def live_checks(tmp):
         status, _, data = request(f"{hub['base']}appendix/agent/revise", method="POST", cookie=token,
                                   body={"selection": "x", "paragraph": "x", "note": "", "file": "appendix.tex", "line": 3})
         if status != 404 or get("/me", token, "appendix").get("can", {}).get("agent") is not False:
-            fail(f"a preview without LATEX_LIVE_AGENT_CMD: POST /agent/revise {status} {data[:200]!r}, not 404 (or me says agent)")
-        ok("a second document gets its own process, behind the same port; without LATEX_LIVE_AGENT_CMD, it has no agent hook")
+            fail(f"a preview without LATEX_WORKBENCH_AGENT_CMD: POST /agent/revise {status} {data[:200]!r}, not 404 (or me says agent)")
+        ok("a second document gets its own process, behind the same port; without LATEX_WORKBENCH_AGENT_CMD, it has no agent hook")
         failed = wait_for("the appendix's review copy", lambda: _quiet(lambda: (lambda e: e if e.get("state") in ("done", "failed")
                                                                           else None)(post("/review", token, "appendix"))), timeout=120)
         if failed.get("state") != "failed" or "no notes" not in failed.get("msg", "") or \
@@ -663,7 +663,7 @@ def owner_checks(token, own, editor_log, paper):
 
 
 def agent_hook_checks(token):
-    """The agent hook with the example plugin (LATEX_LIVE_AGENT_CMD: examples/agent-tidy.py), through the hub: its
+    """The agent hook with the example plugin (LATEX_WORKBENCH_AGENT_CMD: examples/agent-tidy.py), through the hub: its
     revision, a request above the actions' size limit (non-ASCII text, as the viewer sends it), protected text refused,
     GET answered 404."""
     tidy = {"selection": "We utilize  it.", "paragraph": "First. We utilize  it. Last.", "note": "", "file": "main.tex", "line": 9}
@@ -678,11 +678,11 @@ def agent_hook_checks(token):
     status, _, data = request(f"{hub['base']}main/agent/revise", method="POST", cookie=token,
                               body={**tidy, "paragraph": "First. We utilize  it. Last.\\eb{left as is}"})
     if status != 409:
-        fail(f"POST /agent/revise of a paragraph marked LATEX_LIVE_PROTECTED: {status} {data[:200]!r}, not 409")
+        fail(f"POST /agent/revise of a paragraph marked LATEX_WORKBENCH_PROTECTED: {status} {data[:200]!r}, not 409")
     if (status := request(f"{hub['base']}main/agent/revise", cookie=token)[0]) != 404:
         fail(f"GET /agent/revise: {status}, not 404")
     ok("through the hub, the agent hook returns the example plugin's revision, also of a request above the actions' size"
-       " limit, refuses a paragraph marked LATEX_LIVE_PROTECTED, and answers a GET with 404")
+       " limit, refuses a paragraph marked LATEX_WORKBENCH_PROTECTED, and answers a GET with 404")
 
 
 def switch_checks(token):

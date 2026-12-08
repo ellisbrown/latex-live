@@ -8,7 +8,7 @@ import { registerCommands } from "./palette.js";
 
 // Downloads: the PDF as built (notes included); without notes, from an exact build that the server
 // makes on request (live.py start_export; once per build of the document); or that build with the
-// notes in its margins (live.py start_review), for co-authors who don't run latex-live, or with the notes
+// notes in its margins (live.py start_review), for co-authors who don't run latex-workbench, or with the notes
 // as PDF comments, which the same request builds beside it (for a PDF reader's comments). In shared mode
 // the last two are for whoever's role may (me.can.download): it is the shared document, as every
 // coauthor reads it. And the arXiv package (live.py start_arxiv: the sources the export read, without

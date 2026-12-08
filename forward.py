@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""latex-live forward search: show a source line in the browser viewer (SyncTeX).
+"""latex-workbench forward search: show a source line in the browser viewer (SyncTeX).
 
 Usage: forward.py FILE LINE   (run by the "LaTeX: show line in PDF" VS Code task)
 
@@ -16,22 +16,23 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-from latexlive.synctex import forward_target  # noqa: E402
-from latexlive.tools import synctex_unavailable  # noqa: E402
+from latex_workbench.config import setting  # noqa: E402
+from latex_workbench.synctex import forward_target  # noqa: E402
+from latex_workbench.tools import synctex_unavailable  # noqa: E402
 
 
 def main():
     src, line = os.path.realpath(sys.argv[1]), int(sys.argv[2])
     root = os.path.dirname(src)
-    build = os.environ.get("LATEX_LIVE_BUILD", "build")
+    build = setting("LATEX_WORKBENCH_BUILD", "build")
     while not any(glob.glob(os.path.join(root, build, folder, "*-live.synctex.gz")) for folder in ("", "shown")):
         if root == os.path.dirname(root):
-            sys.exit(f"latex-live: no latex-live build above {src}")
+            sys.exit(f"latex-workbench: no latex-workbench build above {src}")
         root = os.path.dirname(root)
     found = forward_target(root, src, line)
     if not found:
-        why = synctex_unavailable() or f"{os.path.relpath(src, root)}:{line} is not in any latex-live build"  # (or SyncTeX can't run)
-        sys.exit(f"latex-live: {why}")
+        why = synctex_unavailable() or f"{os.path.relpath(src, root)}:{line} is not in any latex-workbench build"  # (or SyncTeX can't run)
+        sys.exit(f"latex-workbench: {why}")
     pdf, target = found
     clean = forward_target(root, src, line, clean=True)  # the same spot in the notes-free PDF, if built
     if clean:
@@ -41,7 +42,7 @@ def main():
         json.dump({"seq": time.time(), **target}, f)
     os.replace(out + ".tmp", out)
     doc = os.path.basename(pdf)[: -len("-live.pdf")]
-    print(f"latex-live: {os.path.relpath(src, root)}:{line} -> {doc}.pdf page {target['page']}")
+    print(f"latex-workbench: {os.path.relpath(src, root)}:{line} -> {doc}.pdf page {target['page']}")
 
 
 if __name__ == "__main__":

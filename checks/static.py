@@ -33,10 +33,10 @@ GUTTERS = ["(this.container.clientWidth - hPadding)", "_getVisiblePages() {", "r
 
 
 def python_files():
-    """The Python files of the checkout: the scripts, the server's package (latexlive/) and the smoke test's
+    """The Python files of the checkout: the scripts, the server's package (latex_workbench/) and the smoke test's
     (checks/)."""
     return ["live.py", "latex_report.py", "forward.py", "check.py",
-            *sorted(os.path.relpath(p, HERE) for p in glob.glob(os.path.join(HERE, "latexlive", "*.py"))),
+            *sorted(os.path.relpath(p, HERE) for p in glob.glob(os.path.join(HERE, "latex_workbench", "*.py"))),
             *sorted(os.path.relpath(p, HERE) for p in glob.glob(os.path.join(HERE, "checks", "*.py")))]
 
 
@@ -89,13 +89,14 @@ def static_checks():
         fail(f"the vendored pdf_viewer.mjs lacks what the margin bubbles' gutters (layout.js) rely on: {missing}")
     ok("the vendored PDF.js viewer measures as the margin bubbles' gutters expect")
     code_lines = [re.sub(r"(^|\s)#.*", "", line) for line in read_text(os.path.join(HERE, "latexmkrc")).splitlines()]
-    bare = [line.strip() for line in code_lines if re.search(r"(?<![$\w])python", line) and "LATEX_LIVE_PYTHON" not in line]
-    if bare or "LATEX_LIVE_PYTHON" not in read_text(os.path.join(HERE, "latexlive", "main.py")):
-        fail(f"latexmkrc runs Python other than through live.py's own (LATEX_LIVE_PYTHON, which main.py sets): {bare}")
-    ok("latexmkrc runs its Python helpers with live.py's own interpreter (LATEX_LIVE_PYTHON), not a python3 from the PATH")
-    with tempfile.TemporaryDirectory(prefix="latex-live-token-") as state:  # (instances starting at once)
-        racers = [subprocess.Popen([sys.executable, "-c", "from latexlive.auth import load_token; print(load_token())"], cwd=HERE,
-                                   env={**ENV, "LATEX_LIVE_STATE": state}, stdout=subprocess.PIPE, text=True)
+    bare = [line.strip() for line in code_lines if re.search(r"(?<![$\w])python", line)
+            and "LATEX_WORKBENCH_PYTHON" not in line and "$setting->('PYTHON')" not in line]  # ($setting: either name of it)
+    if bare or "LATEX_WORKBENCH_PYTHON" not in read_text(os.path.join(HERE, "latex_workbench", "main.py")):
+        fail(f"latexmkrc runs Python other than through live.py's own (LATEX_WORKBENCH_PYTHON, which main.py sets): {bare}")
+    ok("latexmkrc runs its Python helpers with live.py's own interpreter (LATEX_WORKBENCH_PYTHON), not a python3 from the PATH")
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-token-") as state:  # (instances starting at once)
+        racers = [subprocess.Popen([sys.executable, "-c", "from latex_workbench.auth import load_token; print(load_token())"], cwd=HERE,
+                                   env={**ENV, "LATEX_WORKBENCH_STATE": state}, stdout=subprocess.PIPE, text=True)
                   for _ in range(12)]
         tokens = {r.communicate()[0].strip() for r in racers}
         if len(tokens) != 1 or "" in tokens:
@@ -105,27 +106,29 @@ def static_checks():
 
 
 def docs_checks():
-    """The docs keep up with the code: CONTRIBUTING.md's maps of latexlive/ and checks/, and the module lists in their
-    __init__, name every module, in an order where each imports only from those before it; every LATEX_LIVE_* setting
+    """The docs keep up with the code: CONTRIBUTING.md's maps of latex_workbench/ and checks/, and the module lists in their
+    __init__, name every module, in an order where each imports only from those before it; every LATEX_WORKBENCH_* setting
     that the code reads is in the user docs (docs/) or in CONTRIBUTING.md's list of the internal ones, which names
     nothing the code no longer uses."""
     problems = []
-    for package, heading in (("latexlive", "### The server (`latexlive/`)"), ("checks", "### The checks (`checks/`)")):
+    for package, heading in (("latex_workbench", "### The server (`latex_workbench/`)"), ("checks", "### The checks (`checks/`)")):
         problems += module_map_problems(package, heading)
     problems += settings_problems()
     contributing = read_text(os.path.join(HERE, "CONTRIBUTING.md"))
-    if not any("LATEX_LIVE_USERS" in p for p in settings_problems(docs="", contributing=contributing)) \
-            or not any("LATEX_LIVE_RUN" in p for p in settings_problems(contributing="")) \
-            or not any("LATEX_LIVE_GONE" in p for p in settings_problems(docs="LATEX_LIVE_GONE", contributing=contributing)) \
-            or not any("['nohub']" in p for p in module_map_problems("latexlive", "### The server (`latexlive/`)",
+    if not any("LATEX_WORKBENCH_USERS" in p for p in settings_problems(docs="", contributing=contributing)) \
+            or not any("LATEX_WORKBENCH_RUN" in p for p in settings_problems(contributing="")) \
+            or not any("LATEX_WORKBENCH_GONE" in p for p in settings_problems(docs="LATEX_WORKBENCH_GONE", contributing=contributing)) \
+            or not any("only as LATEX_LIVE_SANDBOX" in p for p in settings_problems(code={"tex-exec": "$LATEX_LIVE_SANDBOX"})) \
+            or not any("['nohub']" in p for p in module_map_problems("latex_workbench", "### The server (`latex_workbench/`)",
                                                                    contributing.replace("| `hub` |", "| `hub`, `nohub` |"))) \
-            or not any("lacks ['hub']" in p for p in module_map_problems("latexlive", "### The server (`latexlive/`)",
+            or not any("lacks ['hub']" in p for p in module_map_problems("latex_workbench", "### The server (`latex_workbench/`)",
                                                                        contributing.replace("| `hub` |", "| hub |"))):
         problems.append("the docs' guards miss a setting or a module left out (settings_problems, module_map_problems)")
     if problems:
         fail("the docs don't match the code:\n" + "\n".join(problems))
-    ok("CONTRIBUTING.md maps every module of latexlive/ and checks/ (bottom up, as each package's __init__ lists them), and"
-       " every LATEX_LIVE_* setting is documented (docs/, or CONTRIBUTING.md's internal ones)")
+    ok("CONTRIBUTING.md maps every module of latex_workbench/ and checks/ (bottom up, as each package's __init__ lists them), and"
+       " every LATEX_WORKBENCH_* setting is documented (docs/, or CONTRIBUTING.md's internal ones), and named by its name before"
+       " 0.5.0 (LATEX_LIVE_*) only beside its own")
 
 
 def module_map_problems(package, heading, contributing=None):
@@ -164,25 +167,35 @@ def module_map_problems(package, heading, contributing=None):
     return problems
 
 
-# The files whose LATEX_LIVE_* names settings_problems looks up in the docs: what runs latex-live (not the checks).
-SETTINGS_CODE = ["live.py", "latex_report.py", "forward.py", "latexmkrc", "tex-exec", "latexlive/*.py"]
+# The files whose LATEX_WORKBENCH_* names settings_problems looks up in the docs: what runs latex-workbench (not the checks).
+SETTINGS_CODE = ["live.py", "latex_report.py", "forward.py", "latexmkrc", "tex-exec", "latex_workbench/*.py"]
 
 
-def settings_problems(docs=None, contributing=None):
-    """What is wrong with the docs of the LATEX_LIVE_* settings: a name in the code (SETTINGS_CODE), or one that checks/
-    reads from the environment (LATEX_LIVE_CHECK_*), in neither docs/ nor CONTRIBUTING.md's "Settings that only
-    latex-live sets"; one named in either that nothing uses; or one in both."""
-    name_re = re.compile(r"\bLATEX_LIVE_[A-Z0-9_]*[A-Z0-9]\b")
-    used = {n for pattern in SETTINGS_CODE for path in glob.glob(os.path.join(HERE, pattern)) for n in name_re.findall(read_text(path))}
+def settings_problems(docs=None, contributing=None, code=None):
+    """What is wrong with the docs of the LATEX_WORKBENCH_* settings: a name in the code (SETTINGS_CODE; a name from before
+    0.5.0, LATEX_LIVE_*, counts as LATEX_WORKBENCH_*), or one that checks/ reads from the environment
+    (LATEX_WORKBENCH_CHECK_*), in neither docs/ nor CONTRIBUTING.md's "Settings that only latex-workbench sets"; one named
+    in either that nothing uses; or one in both. And a file of the code that names a setting only by its name from before
+    0.5.0, which is read only after the new one (config.setting). code: {file: text} instead of SETTINGS_CODE's."""
+    name_re = re.compile(r"\bLATEX_WORKBENCH_[A-Z0-9_]*[A-Z0-9]\b")
+    old_re = re.compile(r"\bLATEX_LIVE_([A-Z0-9_]*[A-Z0-9])\b")
+    if code is None:
+        code = {os.path.relpath(path, HERE): read_text(path) for pattern in SETTINGS_CODE for path in glob.glob(os.path.join(HERE, pattern))}
+    used, problems = set(), []
+    for path, text in code.items():
+        new, old = set(name_re.findall(text)), {f"LATEX_WORKBENCH_{n}" for n in old_re.findall(text)}
+        problems += [f"{path} names {name} only as LATEX_LIVE_{name[len('LATEX_WORKBENCH_'):]}, its name before 0.5.0"
+                     for name in sorted(old - new)]
+        used |= new | old
     used |= {n for path in glob.glob(os.path.join(HERE, "checks", "*.py"))
-             for n in re.findall(r"""environ(?:\.get\(|\[)\s*["'](LATEX_LIVE_CHECK_[A-Z0-9_]+)""", read_text(path))}
+             for n in re.findall(r"""(?:environ(?:\.get\(|\[)|check_setting\()\s*["'](LATEX_WORKBENCH_CHECK_[A-Z0-9_]+)""", read_text(path))}
     if docs is None:
         docs = "\n".join(read_text(path) for path in glob.glob(os.path.join(HERE, "docs", "*.md")))
     text = contributing if contributing is not None else read_text(os.path.join(HERE, "CONTRIBUTING.md"))
-    heading = "### Settings that only latex-live sets"
+    heading = "### Settings that only latex-workbench sets"
     internal = set(name_re.findall(re.split(r"\n#{2,3} ", text.split(heading, 1)[1], maxsplit=1)[0])) if heading in text else set()
     documented = set(name_re.findall(docs))
-    problems = [f"{name} is in neither docs/ nor CONTRIBUTING.md's internal settings" for name in sorted(used - documented - internal)]
+    problems += [f"{name} is in neither docs/ nor CONTRIBUTING.md's internal settings" for name in sorted(used - documented - internal)]
     problems += [f"{name} is in docs/ or CONTRIBUTING.md's internal settings, but no code uses it"
                  for name in sorted((internal | documented) - used)]
     problems += [f"{name} is in CONTRIBUTING.md's internal settings, but docs/ document it for users" for name in sorted(internal & documented)]

@@ -13,7 +13,7 @@ import { cmView, ed, showEditor } from "./editor.js";
 // SyncTeX inverse search: double-click a spot on a page to open its source line in VS Code, or in
 // the source pane beside the PDF when that is open (a collaborator who may edit, or an owner whose
 // preview has no VS Code to open: always there). For someone who can open neither, a double-click
-// just selects a word, as anywhere else (e.g. to comment on it). Once VS Code didn't open (e.g. latex-live doesn't
+// just selects a word, as anywhere else (e.g. to comment on it). Once VS Code didn't open (e.g. latex-workbench doesn't
 // run in a VS Code terminal), this page stops asking for it: the lines go to the source pane, and the status line says
 // why once (hostFailed: why it didn't).
 let hostFailed = null;
@@ -171,7 +171,7 @@ export async function openSource(file, line, column = 0) {
     const got = me.legacy ? await getJSON(`open?${new URLSearchParams({ file, line })}`)
                           : await sendJSON("open", { file, line, ...(column ? { column } : {}) });
     if (got.ok) return;
-    const why = got.error; // e.g. latex-live is not running in a VS Code terminal
+    const why = got.error; // e.g. latex-workbench is not running in a VS Code terminal
     // (no answer, a preview that can't be reached or is busy just now, a server error: nothing about VS Code, so ask again next time)
     if (!got.status || why === NO_ANSWER || why === SIGNED_OUT || got.status === 429 || got.status >= 500) return setStatus(why, "error");
     if (!editorAllowed() || !editable(file)) return setStatus(why, "error");

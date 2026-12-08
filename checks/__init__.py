@@ -1,4 +1,4 @@
-"""The smoke test for latex-live, which check.py runs (python3 check.py: about two minutes; needs TeX, as live.py does,
+"""The smoke test for latex-workbench, which check.py runs (python3 check.py: about two minutes; needs TeX, as live.py does,
 and podman with the TeX Live image for shared mode's part; python3 check.py units, say, runs one part).
 
 - static and units check the checkout as it is and the server's parts without an instance (what GitHub runs).

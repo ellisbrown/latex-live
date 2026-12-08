@@ -8,7 +8,7 @@ its notes, or with its notes in the margin or as PDF comments. The preview runs 
 of the paper (a git worktree on its own branch) and can commit each person's
 edits to git as theirs, for you to merge.
 
-A shared instance is a `live.py` run with `LATEX_LIVE_USERS` set to a users
+A shared instance is a `live.py` run with `LATEX_WORKBENCH_USERS` set to a users
 file. It needs rootless podman and the TeX Live image, so set up
 [your own previews](setup.md) first.
 
@@ -35,7 +35,7 @@ before it may:
   pre-submission checks and the build's error messages and log, and compares with
   earlier commits of the copy's branch (the diff, and the change highlights
   against the last commit or push); uses the Refs tab (the bibliography, with
-  online lookups only if you turn them on: `LATEX_LIVE_LOOKUPS`); sees who else
+  online lookups only if you turn them on: `LATEX_WORKBENCH_LOOKUPS`); sees who else
   has the paper open, by name, and which file and line each is on (the other
   editors and the owner, who see the same of them); uses the Files tab:
   makes source files, uploads figures (at most 100 MB a day each), and renames
@@ -128,7 +128,7 @@ Run the shared instance there, never in your own checkout:
 - the LaTeX that editors write can read any file in the copy (see
   [Security model](#security-model)), and a worktree holds only the branch's
   files: git's own folder, with your remotes' settings, stays outside it;
-- with `LATEX_LIVE_COMMIT=1`, each person's edits become commits on `shared`,
+- with `LATEX_WORKBENCH_COMMIT=1`, each person's edits become commits on `shared`,
   authored by them, which you merge like any other branch (step 6): their
   saves and notes, and the files they make, upload, rename or remove in the
   Files tab (but those that git ignores).
@@ -138,17 +138,17 @@ its changes and authors in the History tab, so its whole history (in the paper's
 folder) is part of what you share. Share a branch whose history you are
 happy to show (e.g. one squashed commit on top of what you would publish).
 
-While it runs, leave the copy's files to latex-live: a commit takes whole
+While it runs, leave the copy's files to latex-workbench: a commit takes whole
 files, so a change you made there by hand would go in as a coauthor's. Edit
 in your own checkout and merge (step 6), or in the shared viewer as the
 owner.
 
 ### 2. Write the users file
 
-Put it outside the copy, e.g. `~/.config/latex-live-shared/users.json` (after
-`mkdir -m 700 ~/.config/latex-live-shared`), in the format of
+Put it outside the copy, e.g. `~/.config/latex-workbench-shared/users.json` (after
+`mkdir -m 700 ~/.config/latex-workbench-shared`), in the format of
 [The users file](#the-users-file), and keep it private (`chmod 600`;
-latex-live warns while others can read it).
+latex-workbench warns while others can read it).
 
 - **Names:** each key is the name the proxy signs that person in as, exactly.
   With personal links only, any short name will do.
@@ -166,7 +166,7 @@ latex-live warns while others can read it).
   file without printing it:
 
   ```bash
-  python3 - ~/.config/latex-live-shared/users.json cy <<'EOF'
+  python3 - ~/.config/latex-workbench-shared/users.json cy <<'EOF'
   import json, secrets, sys
   path, user = sys.argv[1:]
   with open(path) as f:
@@ -186,64 +186,64 @@ latex-live warns while others can read it).
 From the copy's paper folder (the same subfolder as in your checkout, if the
 paper isn't at the top of the repository), on a free port outside the ones
 your own previews use (44100–44110, or the same block from the number in
-`~/.config/latex-live/port`, if you moved them), e.g. 44120. `--port` is
+the `port` file of their state folder, if you moved them), e.g. 44120. `--port` is
 required: the instance serves exactly that port, never the hub.
 
 Behind an authenticating proxy that names the user in a header:
 
 ```bash
-LATEX_LIVE_USERS=~/.config/latex-live-shared/users.json \
-LATEX_LIVE_STATE=~/.config/latex-live-shared \
-LATEX_LIVE_PUBLIC_URL=https://paper.example.org \
-LATEX_LIVE_IDENTITY_HEADER=x-remote-user \
-LATEX_LIVE_PROXY_HOST=proxy.internal \
-LATEX_LIVE_PROXY_UID=0 \
-LATEX_LIVE_COMMIT=1 \
-python3 ~/.local/share/latex-live/live.py --port 44120 --no-open
+LATEX_WORKBENCH_USERS=~/.config/latex-workbench-shared/users.json \
+LATEX_WORKBENCH_STATE=~/.config/latex-workbench-shared \
+LATEX_WORKBENCH_PUBLIC_URL=https://paper.example.org \
+LATEX_WORKBENCH_IDENTITY_HEADER=x-remote-user \
+LATEX_WORKBENCH_PROXY_HOST=proxy.internal \
+LATEX_WORKBENCH_PROXY_UID=0 \
+LATEX_WORKBENCH_COMMIT=1 \
+python3 ~/.local/share/latex-workbench/live.py --port 44120 --no-open
 ```
 
 - Point the proxy at `http://127.0.0.1:44120` (or `[::1]:44120`), and have it
   replace any copy of the header that a browser sends.
-- `LATEX_LIVE_PUBLIC_URL` is the address coauthors open, as their browsers
+- `LATEX_WORKBENCH_PUBLIC_URL` is the address coauthors open, as their browsers
   send it: scheme, host, and the port unless it is the default one.
-- `LATEX_LIVE_PROXY_HOST` is the `Host` header the proxy sends to latex-live,
+- `LATEX_WORKBENCH_PROXY_HOST` is the `Host` header the proxy sends to latex-workbench,
   often a backend name rather than the public one.
-- `LATEX_LIVE_PROXY_UID` is the uid the proxy runs as (`ps -o uid= -p <its
+- `LATEX_WORKBENCH_PROXY_UID` is the uid the proxy runs as (`ps -o uid= -p <its
   pid>`; 0 for root).
 
 With personal links only, leave out the three proxy settings:
 
 ```bash
-LATEX_LIVE_USERS=~/.config/latex-live-shared/users.json \
-LATEX_LIVE_STATE=~/.config/latex-live-shared \
-LATEX_LIVE_PUBLIC_URL=https://paper.example.org \
-LATEX_LIVE_COMMIT=1 \
-python3 ~/.local/share/latex-live/live.py --port 44120 --no-open
+LATEX_WORKBENCH_USERS=~/.config/latex-workbench-shared/users.json \
+LATEX_WORKBENCH_STATE=~/.config/latex-workbench-shared \
+LATEX_WORKBENCH_PUBLIC_URL=https://paper.example.org \
+LATEX_WORKBENCH_COMMIT=1 \
+python3 ~/.local/share/latex-workbench/live.py --port 44120 --no-open
 ```
 
 The reverse proxy or tunnel must run on this machine too, and pass the
 browser's `Host` header on; if it sends another one, set
-`LATEX_LIVE_PROXY_HOST` to that.
+`LATEX_WORKBENCH_PROXY_HOST` to that.
 
 The instance refuses to start without a state folder of its own
-(`LATEX_LIVE_STATE`, not your previews' one), with `LATEX_LIVE_IDENTITY_HEADER`
-but without `LATEX_LIVE_PROXY_UID` or off Linux, with `--host-tex`, or without
+(`LATEX_WORKBENCH_STATE`, not your previews' one), with `LATEX_WORKBENCH_IDENTITY_HEADER`
+but without `LATEX_WORKBENCH_PROXY_UID` or off Linux, with `--host-tex`, or without
 podman.
 
 Expected output, in order:
 
 1. Warnings, if any, about weak settings, e.g. a users file that others can
    read. Fix what they name.
-2. `=== latex-live: shared with the users in <users file>: <public URL>/ ...`,
+2. `=== latex-workbench: shared with the users in <users file>: <public URL>/ ...`,
    the link for coauthors.
-3. `=== latex-live: on this machine: http://localhost:44120/ ...`: your own
+3. `=== latex-workbench: on this machine: http://localhost:44120/ ...`: your own
    link on this machine, without its token, which is in the `token` file it
    names (step 4 uses it).
-4. `=== latex-live: each user's edits are committed as theirs after 60 s of quiet (LATEX_LIVE_COMMIT)`
-5. `=== latex-live <version>: building <doc>.tex`
-6. `=== latex-live: TeX Live 2024 (podman), confined, each run in a container of its own`
-   (with `LATEX_LIVE_IMAGE`, the image's name)
-7. `=== latex-live: published <doc>.pdf at <time>` once the first build is
+4. `=== latex-workbench: each user's edits are committed as theirs after 60 s of quiet (LATEX_WORKBENCH_COMMIT)`
+5. `=== latex-workbench <version>: building <doc>.tex`
+6. `=== latex-workbench: TeX Live 2024 (podman), confined, each run in a container of its own`
+   (with `LATEX_WORKBENCH_IMAGE`, the image's name)
+7. `=== latex-workbench: published <doc>.pdf at <time>` once the first build is
    done, and again after each later one (no latexmk output: a shared instance
    runs the TeX tools itself).
 
@@ -252,7 +252,7 @@ Expected output, in order:
 Without printing a token. As the owner, with this instance's token:
 
 ```bash
-TOKEN=$(cat ~/.config/latex-live-shared/token)
+TOKEN=$(cat ~/.config/latex-workbench-shared/token)
 curl -s -b "latex_live=$TOKEN" http://127.0.0.1:44120/me | grep -o '"role": "[a-z]*"'   # "role": "owner"
 ```
 
@@ -262,35 +262,38 @@ As a coauthor, the way the proxy asks:
 curl -s -H 'Host: proxy.internal' -H 'x-remote-user: ben' http://127.0.0.1:44120/me | grep -o '"role": "[a-z]*"'   # "role": "editor"
 ```
 
-With `LATEX_LIVE_PROXY_UID` set, the second prints nothing (it gets a 403)
+With `LATEX_WORKBENCH_PROXY_UID` set, the second prints nothing (it gets a 403)
 unless you run it as the proxy's user: that setting keeps other users of the
 machine from signing in as anyone. Then open the public URL in a browser, as
 a coauthor would: the badge in the top bar shows their name and role. Use the public
-URL for your own visits too: your browser keeps one latex-live cookie per host
+URL for your own visits too: your browser keeps one latex-workbench cookie per host
 name, whatever the port, so the local link would replace the cookie your own
 previews use on `localhost`.
 
 ### 5. Keep it running
 
-A systemd user service keeps it running, restarting it whenever it exits. Put
-this in `~/.config/systemd/user/latex-live-shared.service`, with your paths
+A systemd user service keeps it running, restarting it whenever it exits. (One
+set up before 0.5.0, such as `latex-live-shared` with `LATEX_LIVE_*` settings and
+`live.py` from a `latex-live` checkout, keeps working as it is: the old names of
+the settings still work.) Put
+this in `~/.config/systemd/user/latex-workbench-shared.service`, with your paths
 and the settings of step 3 (`%h` is your home folder; systemd doesn't expand
 `~`):
 
 ```ini
 [Unit]
-Description=latex-live shared preview
+Description=latex-workbench shared preview
 
 [Service]
 WorkingDirectory=%h/papers/paper-shared
-Environment=LATEX_LIVE_USERS=%h/.config/latex-live-shared/users.json
-Environment=LATEX_LIVE_STATE=%h/.config/latex-live-shared
-Environment=LATEX_LIVE_PUBLIC_URL=https://paper.example.org
-Environment=LATEX_LIVE_IDENTITY_HEADER=x-remote-user
-Environment=LATEX_LIVE_PROXY_HOST=proxy.internal
-Environment=LATEX_LIVE_PROXY_UID=0
-Environment=LATEX_LIVE_COMMIT=1
-ExecStart=/usr/bin/python3 %h/.local/share/latex-live/live.py --port 44120 --no-open
+Environment=LATEX_WORKBENCH_USERS=%h/.config/latex-workbench-shared/users.json
+Environment=LATEX_WORKBENCH_STATE=%h/.config/latex-workbench-shared
+Environment=LATEX_WORKBENCH_PUBLIC_URL=https://paper.example.org
+Environment=LATEX_WORKBENCH_IDENTITY_HEADER=x-remote-user
+Environment=LATEX_WORKBENCH_PROXY_HOST=proxy.internal
+Environment=LATEX_WORKBENCH_PROXY_UID=0
+Environment=LATEX_WORKBENCH_COMMIT=1
+ExecStart=/usr/bin/python3 %h/.local/share/latex-workbench/live.py --port 44120 --no-open
 Restart=always
 RestartSec=10
 
@@ -299,20 +302,20 @@ WantedBy=default.target
 ```
 
 Then run `systemctl --user daemon-reload && systemctl --user enable --now
-latex-live-shared`.
+latex-workbench-shared`.
 
 - If `podman` is outside the `PATH` that `systemctl --user show-environment`
   shows, add an `Environment=PATH=...` line.
 - With lingering on (see [Keeping the image](setup.md#keeping-the-image)), it
   keeps running after you log out, and starts at boot.
-- `journalctl --user -u latex-live-shared` shows its output. It prints no
+- `journalctl --user -u latex-workbench-shared` shows its output. It prints no
   token, but names the users file and the state folder.
-- `systemctl --user stop latex-live-shared` commits pending edits before the
-  instance stops. After updating latex-live, use `restart` instead of `stop`.
+- `systemctl --user stop latex-workbench-shared` commits pending edits before the
+  instance stops. After updating latex-workbench, use `restart` instead of `stop`.
 
 ### 6. Bring the changes back
 
-Coauthors' edits collect on the `shared` branch: with `LATEX_LIVE_COMMIT=1`,
+Coauthors' edits collect on the `shared` branch: with `LATEX_WORKBENCH_COMMIT=1`,
 as commits by them, once each one pauses, and when the instance stops. In
 your own checkout, review and merge them like any other branch:
 
@@ -321,15 +324,15 @@ git log --format='%an: %s' ..shared   # what coauthors changed
 git merge shared
 ```
 
-Without `LATEX_LIVE_COMMIT`, commit their edits in the copy yourself first.
+Without `LATEX_WORKBENCH_COMMIT`, commit their edits in the copy yourself first.
 
 To bring your newer work into the copy, stop the instance, merge your branch
 (`main` here) into the copy, and start it again:
 
 ```bash
-systemctl --user stop latex-live-shared   # commits pending edits first
+systemctl --user stop latex-workbench-shared   # commits pending edits first
 git -C ~/papers/paper-shared merge main
-systemctl --user start latex-live-shared
+systemctl --user start latex-workbench-shared
 ```
 
 Open viewers wait meanwhile and reconnect. Edits that weren't saved yet are
@@ -359,7 +362,7 @@ edit leaves it broken, the last good version stays, and the output says why.
 - **`macro`:** their note macro, without the backslash. It must be one of the
   paper's note macros; without one, they can read but not comment.
 - **`name`, `email`:** how the viewer names them, and the author of their
-  commits (`LATEX_LIVE_COMMIT`).
+  commits (`LATEX_WORKBENCH_COMMIT`).
 - **`token`:** the secret of a personal link, for someone who doesn't come
   through an authenticating proxy: 16 to 128 letters, digits, `-` and `_`,
   e.g. from Python's `secrets.token_urlsafe(18)`. Their link is the public URL
@@ -370,39 +373,39 @@ Two people can't share a macro or a token.
 ## Settings
 
 A shared instance reads these environment variables, beside those in
-[setup.md](setup.md#environment-variables) (`LATEX_LIVE_HOST` doesn't apply:
-it answers this machine only; `LATEX_LIVE_ALLOWED_HOSTS` does, e.g. for a
+[setup.md](setup.md#environment-variables) (`LATEX_WORKBENCH_HOST` doesn't apply:
+it answers this machine only; `LATEX_WORKBENCH_ALLOWED_HOSTS` does, e.g. for a
 tunnel that sends another `Host`).
 
-- `LATEX_LIVE_USERS`: the users file, which turns on shared mode, e.g.
-  `~/.config/latex-live-shared/users.json`.
-- `LATEX_LIVE_STATE`: a state folder of its own, e.g.
-  `~/.config/latex-live-shared`, for its own owner token (the `token` file
+- `LATEX_WORKBENCH_USERS`: the users file, which turns on shared mode, e.g.
+  `~/.config/latex-workbench-shared/users.json`.
+- `LATEX_WORKBENCH_STATE`: a state folder of its own, e.g.
+  `~/.config/latex-workbench-shared`, for its own owner token (the `token` file
   there) and no place on the hub of your own previews. Required; the default
   folder is refused, since there it would share your previews' token.
-- `LATEX_LIVE_PUBLIC_URL`: the origin that coauthors' browsers use (scheme,
+- `LATEX_WORKBENCH_PUBLIC_URL`: the origin that coauthors' browsers use (scheme,
   host and port, no path), e.g. `https://paper.example.org`. Notes, saves and
   other actions are accepted only from pages there, and it is the link the
   instance prints. Without it, coauthors who come through a proxy can read but
   not comment or edit.
-- `LATEX_LIVE_IDENTITY_HEADER`: the header in which an authenticating reverse
+- `LATEX_WORKBENCH_IDENTITY_HEADER`: the header in which an authenticating reverse
   proxy names the signed-in user, e.g. `x-remote-user`. Without it, coauthors
   use personal links.
-- `LATEX_LIVE_PROXY_HOST`: the exact `Host` header that the proxy sends (`host`
+- `LATEX_WORKBENCH_PROXY_HOST`: the exact `Host` header that the proxy sends (`host`
   or `host:port`), e.g. `proxy.internal`. The identity header counts only on
   requests with this Host.
-- `LATEX_LIVE_PROXY_UID`: the user id the proxy runs as, e.g. `0`. The identity
+- `LATEX_WORKBENCH_PROXY_UID`: the user id the proxy runs as, e.g. `0`. The identity
   header then counts only on connections from that user's processes. Required
-  with `LATEX_LIVE_IDENTITY_HEADER`.
-- `LATEX_LIVE_COMMIT`: `1` commits each person's saves and notes to git as
+  with `LATEX_WORKBENCH_IDENTITY_HEADER`.
+- `LATEX_WORKBENCH_COMMIT`: `1` commits each person's saves and notes to git as
   theirs (with the owner as committer) once they pause. It has no effect
   outside shared mode.
-- `LATEX_LIVE_COMMIT_IDLE`: the seconds of quiet after a person's last edit
+- `LATEX_WORKBENCH_COMMIT_IDLE`: the seconds of quiet after a person's last edit
   before it is committed (default 60).
-- `LATEX_LIVE_BUILD_LIMIT`: the most disk space the build folder may take, in
+- `LATEX_WORKBENCH_BUILD_LIMIT`: the most disk space the build folder may take, in
   MB (default 2048). Past it, the build is stopped and the build folder
   emptied, and the viewer says so.
-- `LATEX_LIVE_LOOKUPS`: `1` lets editors look up references online in the Refs
+- `LATEX_WORKBENCH_LOOKUPS`: `1` lets editors look up references online in the Refs
   tab (see [Online lookups](#security-model) below). Off by default here.
 
 ## Security model
@@ -412,7 +415,7 @@ instance treats the paper and everything TeX writes as theirs.
 
 - **This machine only.** It drops connections from other machines without
   answering, and serves exactly `--port`, never the hub of your own previews.
-  Its pages can't be framed by another site, and run only latex-live's own
+  Its pages can't be framed by another site, and run only latex-workbench's own
   scripts.
 - **Requests at once.** A connection must send its request line and headers
   within 10 seconds. Each coauthor may have 32 requests in progress at once
@@ -422,16 +425,16 @@ instance treats the paper and everything TeX writes as theirs.
   coauthor's browser or script can't hold the others' connections or the
   SyncTeX slots. Your own requests are never refused this way.
 - **The identity header counts only from the proxy.** Any program on this
-  machine can connect to the port and send that header, so latex-live trusts
-  it only as exactly one header, with the `Host` in `LATEX_LIVE_PROXY_HOST`,
-  and from a process of the user in `LATEX_LIVE_PROXY_UID` (which only Linux
+  machine can connect to the port and send that header, so latex-workbench trusts
+  it only as exactly one header, with the `Host` in `LATEX_WORKBENCH_PROXY_HOST`,
+  and from a process of the user in `LATEX_WORKBENCH_PROXY_UID` (which only Linux
   can check: elsewhere the instance refuses the header). Requests that carry it
   ignore tokens and cookies.
 - **Host and Origin.** The instance answers only to loopback names on its own
   port, the public URL's host, the proxy's `Host` and the names in
-  `LATEX_LIVE_ALLOWED_HOSTS`, so a web page can't reach it under another name
+  `LATEX_WORKBENCH_ALLOWED_HOSTS`, so a web page can't reach it under another name
   (DNS rebinding). Every POST counts only when the browser's `Origin` is
-  `LATEX_LIVE_PUBLIC_URL` (or a loopback page on the instance's own port, for a
+  `LATEX_WORKBENCH_PUBLIC_URL` (or a loopback page on the instance's own port, for a
   loopback address), so another site, or another program's page on this
   machine, can't act through a coauthor's browser. Both are checked before a
   POST's body is read. Nothing acts or starts a build on a GET: the downloads
@@ -501,14 +504,14 @@ instance treats the paper and everything TeX writes as theirs.
   messages of downloads, diffs and baselines that fail, and the build's log that
   editors read, name the paper's files relative to it, never the server's
   folders. The build
-  folder may grow to `LATEX_LIVE_BUILD_LIMIT`, checked every second (with
+  folder may grow to `LATEX_WORKBENCH_BUILD_LIMIT`, checked every second (with
   `--no-build` too); past it, it is emptied but for the instance's own lock
   file, and the build tried again a few times.
 - **Host tools.** The pre-submission checks read the PDF with poppler's tools
   on the host (the image has none), under time and memory limits, so only
   editors and the owner can run them.
 - **Online lookups.** A shared instance sends nothing out unless you set
-  `LATEX_LIVE_LOOKUPS=1`. Then an editor's click in the Refs tab can look up an
+  `LATEX_WORKBENCH_LOOKUPS=1`. Then an editor's click in the Refs tab can look up an
   arXiv ID on export.arxiv.org or a DOI on api.crossref.org, and *Check* sends
   the titles and DOIs of up to 30 cited entries to api.crossref.org, so turn it
   on only for papers whose references may be seen there (not, say, unpublished
@@ -518,12 +521,12 @@ instance treats the paper and everything TeX writes as theirs.
   the `.bib` file as plain text. Without the setting, the Refs tab still lists, counts and inserts citations and adds
   pasted BibTeX.
 - **Agent plugins.** A shared instance never runs an [agent
-  plugin](agent-plugins.md), whatever `LATEX_LIVE_AGENT_CMD` says, not even for
+  plugin](agent-plugins.md), whatever `LATEX_WORKBENCH_AGENT_CMD` says, not even for
   the owner.
 - **Links and tokens.** Shared mode never runs in local mode (`--local` and
-  `LATEX_LIVE_LOCAL=1` are refused). Anyone with a personal link is that person: send links
+  `LATEX_WORKBENCH_LOCAL=1` are refused). Anyone with a personal link is that person: send links
   privately, and delete a token to end that access. The instance's owner token
-  (in `$LATEX_LIVE_STATE`) opens everything: keep it to yourself; if others can
+  (in `$LATEX_WORKBENCH_STATE`) opens everything: keep it to yourself; if others can
   read its file, the instance makes it private at the start and says so. The
   instance prints no token.
 - **Sessions.** A link's token is exchanged for a sign-in cookie that is never
@@ -540,7 +543,7 @@ instance treats the paper and everything TeX writes as theirs.
   is no podman (e.g. a Mac with MacTeX only). Its containers' memory and CPU
   limits need cgroup v2 with those controllers delegated to your user
   ([step 0](#0-check-podmans-limits)).
-- **The identity header is Linux only.** `LATEX_LIVE_PROXY_UID` looks the
+- **The identity header is Linux only.** `LATEX_WORKBENCH_PROXY_UID` looks the
   connection's user up in Linux's `/proc/net`; elsewhere, coauthors use
   personal links.
 - **A killed server** (`kill -9`) can't stop its containers; each still stops
@@ -552,7 +555,7 @@ instance treats the paper and everything TeX writes as theirs.
   can't connect. The per-coauthor limits only apply once someone is signed in.
 - **No hard disk quota.** The build folder's size is checked every second,
   not enforced by the file system, so a build can pass
-  `LATEX_LIVE_BUILD_LIMIT` by what TeX writes in that second before it is
+  `LATEX_WORKBENCH_BUILD_LIMIT` by what TeX writes in that second before it is
   stopped.
 - **Only pdflatex, bibtex, biber and makeindex.** Tools that a paper's own
   `latexmkrc` would add (makeglossaries, say) don't run in shared builds.

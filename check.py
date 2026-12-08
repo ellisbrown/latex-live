@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Smoke test for latex-live: python3 check.py [PART ...] (a minute or two; needs TeX, as live.py does).
+"""Smoke test for latex-workbench: python3 check.py [PART ...] (a minute or two; needs TeX, as live.py does).
 
 This file only starts it: the checks are in checks/, next to it (its __init__ says what they check, and lists its
 modules from the bottom up). With parts (modules of checks/: static, units, preview; or standby, early,
