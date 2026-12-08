@@ -148,7 +148,8 @@ class Handler(BaseHandler):
             self.send_error(421, f"this preview is {self.server.paper_id}, not {want}")
             return True
         hub_local = self.headers.get("X-Latex-Live-Local")
-        if hub_local is not None and hub_local != ("1" if config.LOCAL else "0"):
+        if (hub_local is not None and hub_local != ("1" if config.LOCAL else "0")) or (
+                config.LOCAL and want is not None and hub_local is None):
             self.send_error(421, "this preview runs in another mode (local vs token)")
             return True
         return False

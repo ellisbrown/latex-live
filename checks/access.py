@@ -322,6 +322,9 @@ def local_access_checks(tmp):
             fail("local /instances listed a token-mode preview")
         if raw(own, "GET", "/me", [("Host", f"localhost:{own}"), ("X-Latex-Live-Local", "0")])[0] != 421:
             fail("a local preview did not refuse a mismatched X-Latex-Live-Local hub header with 421")
+        local_id = base.strip("/").split("/")[-1]
+        if raw(own, "GET", "/me", [("Host", f"localhost:{own}"), ("X-Latex-Live-Paper", local_id)])[0] != 421:
+            fail("a local preview did not refuse a pre-local-mode hub (X-Latex-Live-Paper without X-Latex-Live-Local) with 421")
         if raw(own_tok, "GET", "/me", [("Host", f"localhost:{own_tok}")])[0] != 403:
             fail("the token-mode preview answered without a token")
         token = open(token_path).read().strip()
