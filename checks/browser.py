@@ -5,7 +5,8 @@ anything the page's Content-Security-Policy refuses; and the keyboard gets aroun
 dialog, which keeps the viewer's other keys from acting behind it, the palette's box, the Compare panel opened from the
 palette, a file's row in the Files tab), with the tabs in one row; looking again in the Files tab with nothing changed
 draws no row anew; a request whose answer's body is cut off, or JSON null, is no success (net.js); the source pane's card
-for a citation key shows its bibliography entry and opens it in the Refs tab (cite_card_checks); and a declared note
+for a citation key shows its bibliography entry and opens it in the Refs tab (cite_card_checks); the owner's viewer
+asks for a baseline that waits with POST /baseline, but not of an older server (baseline_checks); and a declared note
 macro's note is written, listed, shown as a bubble and resolved (declared_note_checks). Optional: without the playwright
 package or a Chromium for it, it says so
 and checks nothing (pip install playwright, then playwright install chromium; or LATEX_LIVE_CHECK_CHROMIUM, a
@@ -109,6 +110,7 @@ def browser_checks(url, editor=True, answer=None, who="the viewer", cites=False)
             if not answer:  # (the owner's preview: the same code as a coauthor's)
                 cut_checks(open_page(), url, errors)
                 dblclick_checks(open_page, url, errors)
+                baseline_checks(open_page, url, errors)
         except Error as e:
             lines = str(e).strip().splitlines()
             errors.append(f"{type(e).__name__}: {lines[0]}{''.join(f' ({l.strip()})' for l in lines if l.strip().startswith('waiting for'))}")
@@ -277,6 +279,43 @@ def dblclick_checks(open_page, url, errors):
             errors.append(f"double-click on older server (/me without synctexPost): POST /open {resp.value.status}, requests {seen}")
     finally:
         page.close()
+
+
+def baseline_checks(open_page, url, errors):
+    """The owner's viewer asks for the HEAD baseline with POST /baseline once the status says it waits for its commit
+    (a GET builds none), and doesn't on a server older than this viewer (whose /me omits can.baseline, and whose GET
+    of the status builds it). The status here always says it is waiting; the server answers that it is built."""
+    from playwright.sync_api import Error
+    for older in (False, True):
+        page, sent = open_page(), []
+        try:
+            def changed(change):
+                def answer(route):
+                    try:
+                        r = route.fetch()
+                        body = json.loads(r.body())
+                        change(body)
+                        route.fulfill(response=r, body=json.dumps(body))
+                    except Error:  # (the page closed meanwhile)
+                        pass
+                return answer
+            page.route(lambda u: "/status/" in u, changed(lambda body: isinstance(body.get("head"), dict)
+                                                          and body["head"].update(state="waiting")))
+            if older:
+                page.route("**/me", changed(lambda body: body.get("can", {}).pop("baseline", None)))
+            # (these pages say nothing of who has the paper open: the owner's pages listed at once are limited)
+            page.route("**/presence", lambda route: route.fulfill(status=200, content_type="application/json", body='{"tab": ""}'))
+            page.on("request", lambda req: req.method == "POST" and req.url.split("?")[0].endswith("/baseline")
+                    and sent.append(req.post_data))
+            page.goto(url)
+            page.wait_for_selector(".page canvas", timeout=30_000)
+            page.wait_for_timeout(2000)  # (several polls)
+            if older and sent:
+                errors.append(f"the viewer sent POST /baseline to a server whose /me omits can.baseline: {sent}")
+            elif not older and not any(json.loads(data or "{}").get("kind") == "head" for data in sent):
+                errors.append(f"the owner's viewer didn't ask for the waiting HEAD baseline with POST /baseline: {sent}")
+        finally:
+            page.close()
 
 
 # The tabs' counts at the sidebar's narrowest, default and widest, icons alone and with labels: each count stays clear

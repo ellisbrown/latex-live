@@ -3,7 +3,7 @@
 import {
   $, ACCESS_ENDED, cleanFile, docFile, editorShown, file, isDiff, liveStatus, setStatus, SIGNED_OUT, UNREACHABLE,
 } from "./page.js";
-import { postJSON, readBody, unreachable } from "./net.js";
+import { readBody, sendJSON, unreachable } from "./net.js";
 import { isCollaborator, loadAuthors, me } from "./role.js";
 import { assets, doc, eventBus, leaveDocument, pdfjsLib, showDocument, shownVariant, swapDocument } from "./pdfview.js";
 import { resetFind } from "./search.js";
@@ -51,7 +51,8 @@ registerCommands(() => ($("notesView").hidden ? [] : [
     run: toggleNotesView }]));
 
 let loading = false;
-let baselineAsked = 0; // (when this tab last asked for a baseline: POST /baseline)
+const baselineAsked = { head: 0, push: 0 }; // (when this tab last asked for each baseline: POST /baseline)
+let askingBaselines = false; // (one round of those POSTs at a time: askBaselines)
 let forwardSeq = null;
 
 // With LATEX_LIVE_TIMING=1 (info.timing: the server's clock when it answered), log in the console how long a new PDF
@@ -145,6 +146,26 @@ let hurry = false, hurryTimer = null, versionAt = 0, lastVersion = null; // (one
 const HIDDEN = 5000;
 let polledAt = 0;
 document.addEventListener("visibilitychange", () => { if (!document.hidden && polledAt) poll(); }); // (once start has polled: who is asking is known)
+// A GET builds nothing, so the baselines that the change highlights compare with are asked for with POST /baseline
+// once the status says one is waiting for its commit (each at most every 3 s): the one shown, and outside shared mode
+// also HEAD's, so that switching to it is quick (and the last push's, when it is HEAD, comes from it). A server older
+// than this viewer outside shared mode doesn't say it takes the POST (me.can.baseline): its GET still builds them.
+async function askBaselines(info, against) {
+  if (askingBaselines || me.can.baseline === false || (!me.shared && !me.can.baseline)) return;
+  const kinds = [...new Set([...(me.shared ? [] : ["head"]), ...(against === "head" || against === "push" ? [against] : [])])];
+  askingBaselines = true;
+  try {
+    for (const kind of kinds.sort()) { // (head first, answered before the last push's, which uses it when it is the same commit)
+      if (info[kind]?.state !== "waiting" || Date.now() - baselineAsked[kind] <= 3000) continue;
+      baselineAsked[kind] = Date.now();
+      const got = await sendJSON("baseline", { kind });
+      if (kind === "head" && got.ok && got.body.state === "waiting") break; // (not started yet: the last push's then neither)
+    }
+  } finally {
+    askingBaselines = false;
+  }
+}
+
 export async function poll() {
   if (loading || polling || (document.hidden && Date.now() - polledAt < HIDDEN)) return;
   polling = true;
@@ -154,8 +175,8 @@ export async function poll() {
   const asked = performance.now();
   try {
     const query = new URLSearchParams();
-    const against = changesOn ? baseKind() : null; // (the server builds the push baseline only when asked)
-    if (against === "push") query.set("base", against);
+    const against = changesOn ? baseKind() : null; // (the server builds a baseline only when asked: askBaselines)
+    if (against === "push") query.set("base", against); // (a server older than POST /baseline outside shared mode builds it then)
     if (ed && editorShown()) query.set("open", ed.path); // (and the open source file's version on disk)
     const r = await fetch(`status/${encodeURIComponent(file)}${query.toString() ? `?${query}` : ""}`,
                           { cache: "no-store", signal: AbortSignal.timeout(10000) })
@@ -196,10 +217,7 @@ export async function poll() {
     setBuildVersion(info.version);
     setBaselines(info.head || null, info.push || null);
     noteHead(info.head?.sha); // (the History tab follows new commits)
-    if (me.shared && (against === "head" || against === "push") && info[against]?.state === "waiting" && Date.now() - baselineAsked > 3000) {
-      baselineAsked = Date.now(); // (in shared mode a GET builds nothing: the baseline is asked for with a POST)
-      postJSON("baseline", { kind: against }).catch(() => {});
-    }
+    askBaselines(info, against); // (not waited for: the poll goes on)
     $("notesView").hidden = isDiff || !info.clean?.version;
     // (only a paper with notes has a version without them, or notes for the margin; and only a role that may download them sees them)
     for (const id of ["downloadClean", "downloadReview", "downloadAnnotated"]) $(id).hidden = isDiff || !info.clean?.version || !me.can.download;

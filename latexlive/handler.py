@@ -57,7 +57,7 @@ def me(server, user):
             "can": {"comment": can("/note") and (user["role"] == "owner" or defined), "edit": can("/file"),
                     "rebuild": can("/rebuild"), "compare": can("/diff"), "switch": can("/switch"),
                     "openHost": can("/open") and (not config.SHARED or editor_cli() is not None),
-                    "synctexPost": can("/synctex"),
+                    "synctexPost": can("/synctex"), "baseline": can("/baseline"),
                     "download": can("/export") and can("/review"), "arxiv": can("/arxiv"), "checks": allowed(user, "GET", "/check/"),
                     "logs": allowed(user, "GET", "/logs/"), "history": allowed(user, "GET", "/history"),
                     "restore": can("/history/restore"), "agent": agent_enabled() and user["role"] == "owner",
@@ -177,8 +177,8 @@ class Handler(BaseHandler):
             pdf = pdf_path(self.server.paper_root, name)
             doc_pdf = re.sub(r"(-head|-push)?-(clean|diff|head|push|export|review|annotated)\.pdf$", ".pdf", name)  # the document a derived PDF belongs to
             below_editor = config.SHARED and not at_least(self.principal, "editor")  # (they see the current PDF and what it shows)
-            if path.startswith("/status/"):  # (?base=push: a viewer shows changes since the last push; ?open=: its editor's file)
-                info = status(self.server, name, query.get("base") == ["push"])
+            if path.startswith("/status/"):  # (?open=: its editor's file; ?base=push, which viewers still send, is for older servers)
+                info = status(self.server, name)
                 if "open" in query and allowed(self.principal, "GET", "/file"):
                     info["source"] = source_status(self.server, query["open"][0])
                 if allowed(self.principal, "POST", "/presence"):  # (who else has the paper open: editors and the owner)
@@ -284,7 +284,7 @@ class Handler(BaseHandler):
     def do_POST(self):
         """Actions (POST /note, /file, the Files tab's /file/create, /file/upload, /file/rename and /file/delete, the History
         tab's /history/restore, the source pane's /agent/revise, /rebuild, /switch, /diff, /open, /synctex, /commit, /logout, /presence), and the builds made on
-        request (POST /export, /review, /arxiv, and in shared mode /baseline). Only with the session cookie, which
+        request (POST /export, /review, /arxiv, /baseline). Only with the session cookie, which
         SameSite=Strict keeps off other sites' requests, a JSON body, which other sites can't send without asking
         first, and from the viewer's own page (origin_allowed), as the role allows; both are checked before the body
         is read (a refusal reads a small body still, so that the answer isn't lost to a reset; a large one, not)."""
@@ -334,7 +334,7 @@ class Handler(BaseHandler):
         except (ValueError, RecursionError):
             return self.send_error(400, "bad JSON")
         answer = POSTS.get(path)
-        if answer is None or path in SHARED_POSTS and not config.SHARED:
+        if answer is None:
             return self.send_error(404)
         if not isinstance(req, dict):
             return self.send_json(400, {"error": "expected a JSON object"})
@@ -350,8 +350,7 @@ def moved(server, answer, *keys):
     return answer
 
 
-# The actions (do_POST), each answered by a function of the handler and the request's body (a JSON object). SHARED_POSTS:
-# those of shared mode only.
+# The actions (do_POST), each answered by a function of the handler and the request's body (a JSON object).
 POSTS = {
     "/note": lambda h, req: h.send_json(*note_request(h.server, req, h.principal)),
     "/file": lambda h, req: h.send_json(*save_request(h.server, req, h.principal)),
@@ -378,4 +377,3 @@ POSTS = {
     "/review": lambda h, req: h.send_json(*start_review(h.server)),
     "/arxiv": lambda h, req: h.send_json(*start_arxiv(h.server)),
 }
-SHARED_POSTS = {"/baseline"}

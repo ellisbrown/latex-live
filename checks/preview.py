@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tarfile
 import threading
+import time
 import urllib.parse
 import zlib
 
@@ -206,8 +207,27 @@ def live_checks(tmp):
         agent_hook_checks(token)
         access_checks(token, own, state, procs[0].log)
 
-        def baselines():
+        # A GET builds no baseline, however often (and with base=push, which viewers still send for older servers):
+        # each waits for the viewer's POST /baseline, which /me says it may send.
+        def waiting():
             info = get("/status/main.pdf?base=push", token)
+            return info if all((info.get(kind) or {}).get("state") == "waiting" for kind in ("head", "push")) else None
+
+        wait_for("the baselines to wait for their commits", waiting)
+        time.sleep(3.5)  # (past the server's 3 s between looks at the commits)
+        info = waiting()
+        built = [kind for kind in ("head", "push") if os.path.isdir(os.path.join(build, kind))]
+        if not info or built:
+            fail(f"a GET of the status started a baseline's build ({built}): {info}")
+        if get("/me", token).get("can", {}).get("baseline") is not True:
+            fail("/me doesn't say that the owner may ask for a baseline (can.baseline)")
+        for kind in ("head", "push"):
+            if (asked := post("/baseline", token, body={"kind": kind})).get("state") not in ("running", "done"):
+                fail(f"POST /baseline {kind} built nothing: {asked}")
+        ok("outside shared mode too, a GET of the status builds no baseline, and POST /baseline does")
+
+        def baselines():
+            info = get("/status/main.pdf", token)
             head, push = info.get("head") or {}, info.get("push") or {}
             failed = [b for b in (head, push) if b.get("state") == "failed"]
             if failed:
