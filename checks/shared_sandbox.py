@@ -6,7 +6,7 @@ import os
 import shutil
 import subprocess
 
-from .base import ENV, HERE, fail, ok
+from .base import ENV, PACKAGE, fail, ok
 from .helpers import put, texlive_image
 
 
@@ -36,7 +36,7 @@ def sandbox_checks(sh):
     env = {**ENV, "LATEX_WORKBENCH_SANDBOX": "1", "LATEX_WORKBENCH_REQUIRE_IMAGE": "1", "LATEX_WORKBENCH_INSTANCE": f"check-sandbox-{os.getpid()}"}
 
     def run(*args, cwd=root, **extra):
-        r = subprocess.run([os.path.join(HERE, "tex-exec"), image, root, *args], cwd=cwd, env={**env, **extra},
+        r = subprocess.run([os.path.join(PACKAGE, "tex-exec"), image, root, *args], cwd=cwd, env={**env, **extra},
                            capture_output=True, text=True, timeout=300)
         return r.returncode, r.stdout + r.stderr
 

@@ -184,10 +184,14 @@ def print_hub_urls(doc, fallback_port, wait=0, use_hub=True, local=None):
     return print_urls(fallback_port, local=is_local)
 
 
-def main():
+def main(argv=None, prog=None):
+    """A preview, from the command line argv (default: this process's); prog: the command's name in --help."""
     for name in config.INTERNAL:  # (only under their new names from here on: config.INTERNAL)
         os.environ.pop(config.old_name(name), None)
-    ap = argparse.ArgumentParser(description=DESCRIPTION)
+    prog = prog or os.path.basename(sys.argv[0])
+    ap = argparse.ArgumentParser(prog=prog, description=DESCRIPTION, epilog=f"Also: `{prog} forward FILE LINE` shows a source line"
+                                 f" in the viewer of its paper; `{prog} init [FOLDER]` writes the VS Code tasks that start the"
+                                 " preview and that key (docs/setup.md).")
     ap.add_argument("doc", nargs="?", help="root .tex file (with or without extension); default: the one whose"
                     " sources were edited last. The viewer switches between root files. A path (e.g. the editor's"
                     " current file) runs in that file's paper: it builds the file if it is a root one.")
@@ -210,7 +214,7 @@ def main():
     mode.add_argument("--token", action="store_true", help="require the token (turn off local mode even on macOS)")
     ap.add_argument("--replace", action="store_true", help="stop another instance building the same document and run here"
                     " (one that no longer answers is replaced anyway)")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     local, err = config.resolve_local(args.local, args.token)
     if err:
         sys.exit(f"latex-workbench: {err}")

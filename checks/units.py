@@ -22,7 +22,7 @@ import tempfile
 import threading
 import time
 
-from .base import ENV, HERE, fail, ok, wait_for
+from .base import ENV, HERE, PACKAGE, fail, ok, wait_for
 from .helpers import fake_server, git, git_out, patched, put, put_bytes, read_bytes, read_text, tex_stand_in
 from .static import link_modules
 from .shared_units import baseline_failure_checks, build_folder_checks, build_link_checks, confinement_checks, shared_build_checks, shown_notes_checks, shutdown_tool_checks, stale_source_checks
@@ -83,7 +83,7 @@ def parent_watch_checks():
     SIGTERM tears down the group cleanly, and start_latexmk checks for latexmk up front."""
     from latex_workbench import build
     from latex_workbench.standby import alive
-    script = os.path.join(HERE, "latex_workbench", "parent_watch.py")
+    script = os.path.join(PACKAGE, "parent_watch.py")
     with tempfile.TemporaryDirectory(prefix="latex-workbench-watch-") as tmp:
         # 1. Parent SIGKILL stops the child and a grandchild in its process group (even if the leader exits quickly).
         pidfile = os.path.join(tmp, "pids")
@@ -292,17 +292,17 @@ def code_updated_checks():
     for name, module in sorted(sys.modules.items()):
         if (name == "latex_workbench" or name.startswith("latex_workbench.")) and os.path.realpath(module.__file__) not in watched:
             fail(f"code_updated does not watch {module.__file__}")
-    for path in glob.glob(os.path.join(HERE, "latex_workbench", "*.py")):  # (and the scripts beside it that they import, maybe late)
+    for path in glob.glob(os.path.join(PACKAGE, "*.py")):  # (and the scripts beside them that they import, maybe late)
         with open(path) as f:
             for name in re.findall(r"^\s*(?:import|from)\s+(\w+)", f.read(), re.M):
-                script = os.path.join(HERE, f"{name}.py")
+                script = os.path.join(PACKAGE, f"{name}.py")
                 if os.path.isfile(script) and script not in watched:
                     fail(f"code_updated does not watch {name}.py, which {os.path.relpath(path, HERE)} imports")
     with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp, patched(config, HERE=tmp):
-        for name in ("live.py", "VERSION", "latex_workbench/a.py", "latex_workbench/b.py"):
+        for name in ("VERSION", "a.py", "b.py"):
             put(os.path.join(tmp, name), f"{name}\n")
         started = {}
-        b, c = os.path.join(tmp, "latex_workbench", "b.py"), os.path.join(tmp, "latex_workbench", "c.py")
+        b, c = os.path.join(tmp, "b.py"), os.path.join(tmp, "c.py")
 
         def updated(what, expected, stamps=iter(range(10, 100))):
             if os.path.exists(b):
@@ -314,7 +314,7 @@ def code_updated_checks():
         updated("touching a module", False)
         put(b, "changed\n")
         updated("changing a module", True)
-        put(b, "latex_workbench/b.py\n")
+        put(b, "b.py\n")
         updated("changing it back", False)
         put(c, "new\n")
         updated("adding a module", True)
@@ -326,8 +326,8 @@ def code_updated_checks():
 
 
 def static_file_checks():
-    """The server sends the viewer's own files from the checkout (handler.static_file): viewer.html and the
-    files in pdfjs/, codemirror/ and viewer/, never a folder, a file elsewhere in the checkout, a path through
+    """The server sends the viewer's own files from latex_workbench/ (handler.static_file): viewer.html and the
+    files in pdfjs/, codemirror/ and viewer/, never a folder, a file elsewhere in latex_workbench/, a path through
     .., or a link out of the file's folder (a link within it is followed)."""
     from latex_workbench import config, handler
     with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp, patched(config, HERE=tmp):
@@ -339,11 +339,11 @@ def static_file_checks():
         served = ("/viewer.html", "/viewer/main.js", "/viewer/viewer.css", "/viewer/in.js", "/pdfjs/build/pdf.min.mjs",
                   "/codemirror/view.js", "/viewer/nope.js")  # (a missing file: SimpleHTTPRequestHandler answers 404)
         refused = ("/live.py", "/viewer/", "/viewer", "/viewer/../live.py", "/viewer/out.js", "/viewer/pdfjs/build/pdf.min.mjs",
-                   "/viewer/\0.js", "/viewer.html/", "/latex_workbench/config.py", "/pdfjsx/a.js")
+                   "/viewer/\0.js", "/viewer.html/", "/latex_workbench/config.py", "/config.py", "/VERSION", "/pdfjsx/a.js")
         wrong = [p for p in served if not handler.static_file(p)] + [p for p in refused if handler.static_file(p)]
         if wrong:
             fail(f"static_file is wrong about {wrong}")
-    ok("the server sends only the viewer's own files from the checkout, never through .. or a link out of their folder")
+    ok("the server sends only the viewer's own files from latex_workbench/, never through .. or a link out of their folder")
 
 
 def bounds_checks():
@@ -407,10 +407,7 @@ def bounds_checks():
             linked = review.run_probe(server, out, "main-export", "main", notes, geo)
         if linked.get("pos") or linked.get("pages"):
             fail(f"in shared mode, the probe's log was read through a link: {linked}")
-
-        if HERE not in sys.path:
-            sys.path.insert(0, HERE)
-        import latex_report
+        from latex_workbench import latex_report
         if latex_report.READ_LIMIT != config.READ_LIMIT:
             fail(f"latex_report.READ_LIMIT ({latex_report.READ_LIMIT}) is not config.READ_LIMIT ({config.READ_LIMIT})")
         lineno = os.path.join(tmp, "lineno.aux")
@@ -684,7 +681,7 @@ def old_names_checks():
     ~/.config/latex-live is there and it isn't, or holds no token (used as it is, never moved). A preview drops the
     internal settings it inherited under their old names (config.INTERNAL)."""
     from latex_workbench import config, standby
-    import latex_report
+    from latex_workbench import latex_report
     for env, want in (({"LATEX_WORKBENCH_CHECK_X": "new"}, "new"), ({"LATEX_LIVE_CHECK_X": "old"}, "old"),
                       ({"LATEX_WORKBENCH_CHECK_X": "new", "LATEX_LIVE_CHECK_X": "old"}, "new"),
                       ({"LATEX_WORKBENCH_CHECK_X": "", "LATEX_LIVE_CHECK_X": "old"}, ""), ({}, "unset")):
@@ -731,7 +728,7 @@ def old_names_checks():
         os.makedirs(old)  # (a preview of this version where only latex-live is there: uses it, and makes no other)
         probe = "import sys; sys.path.insert(0, '.'); from latex_workbench import auth, config; auth.load_token(); print(config.STATE)"
         clean = {k: v for k, v in os.environ.items() if not k.startswith(("LATEX_WORKBENCH_", "LATEX_LIVE_"))}
-        out = subprocess.run([sys.executable, "-c", probe], env={**clean, **home}, cwd=config.HERE, capture_output=True, text=True)
+        out = subprocess.run([sys.executable, "-c", probe], env={**clean, **home}, cwd=HERE, capture_output=True, text=True)
         if out.stdout.strip() != old or os.path.exists(new) or not os.path.isfile(os.path.join(old, "token")):
             fail(f"a preview with only latex-live's state folder used {out.stdout.strip()!r} {out.stderr[-300:]}, made"
                  f" latex-workbench's: {os.path.exists(new)}")
@@ -770,7 +767,7 @@ def settings_checks():
         fail(f"a process's command line (standby.command_line): {standby.command_line(os.getpid())!r}")
     probe = "import sys; sys.path.insert(0, '.'); from latex_workbench import config; print(config.TEXLIVE_IMAGE, config.IMAGE_MISSING)"
     env = {k: v for k, v in os.environ.items() if not k.startswith(("LATEX_WORKBENCH_", "LATEX_LIVE_"))}
-    images = [subprocess.run([sys.executable, "-c", probe], env={**env, **extra}, cwd=config.HERE, capture_output=True,
+    images = [subprocess.run([sys.executable, "-c", probe], env={**env, **extra}, cwd=HERE, capture_output=True,
                              text=True).stdout.split(" ", 1) for extra in ({}, {"LATEX_WORKBENCH_IMAGE": " localhost/small:1 "})]
     if [image for image, _ in images] != ["docker.io/minidocks/texlive:2024-full", "localhost/small:1"] \
             or any(f"podman pull {image}" not in missing for image, missing in images):
@@ -1112,8 +1109,7 @@ def shown_synctex_checks():
     """Each publish keeps a copy of the pass's SyncTeX file in build/shown/ (latex_report.keep_synctex), which the
     lookups read once a failed pass has removed the build's own (files.shown_synctex); the copy is made only from a
     regular file (a FIFO doesn't hold it up) and never through a link planted in build/shown/."""
-    sys.path.insert(0, HERE)
-    import latex_report
+    from latex_workbench import latex_report
     from latex_workbench import files
     with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp, patched(latex_report, BUILD=os.path.join(tmp, "build")):
         build = latex_report.BUILD
@@ -1373,7 +1369,7 @@ def venue_checks():
             any(matches[style] != [name] for name, style in styles.items()) or \
             any(hits for style, hits in matches.items() if style not in styles.values()):
         fail(f"which venues each style matches: {matches}")
-    with open(os.path.join(HERE, "viewer", "pages.js"), encoding="utf-8") as f:
+    with open(os.path.join(PACKAGE, "viewer", "pages.js"), encoding="utf-8") as f:
         block = re.search(r"^const STATEMENTS = \{(.*?)^\};", f.read(), re.S | re.M)
     kinds = set(re.findall(r'^\s*"?([\w ]+?)"?: \[', block.group(1), re.M)) if block else set()
     missing = {kind for *_, uncounted in document.VENUES for kind in uncounted} - kinds
@@ -1638,15 +1634,14 @@ def logs_checks():
         put(log, "x" * (logs.RAW_TAIL + 10) + "\n" + "y" * (logs.RAW_TAIL + 10) + "\n")
         if not logs.build_logs(server, "main.pdf")["raw"].startswith("y"):
             fail("the end of a log whose last line is longer than what is sent is sent empty")
-        sys.path.insert(0, HERE)
-        import latex_report
+        from latex_workbench import latex_report
         with patched(latex_report, BUILD=os.path.join(real, config.BUILD)):
             began = os.path.join(latex_report.BUILD, "main-live.began")
             put(began, "run\n")
             os.utime(began, (time.time() - 3, time.time() - 3))
             took = latex_report.run_duration("main-live")
             again = latex_report.run_duration("main-live")
-        with open(os.path.join(HERE, "latexmkrc")) as f:
+        with open(os.path.join(PACKAGE, "latexmkrc")) as f:
             first_pass = "[ -s $build/%R.began ] || echo run > $build/%R.began;" in f.read()
         if not (took and 3000 <= took < 6000) or again is not None or os.path.getsize(began) or not first_pass:
             fail(f"a run's time, from its first pass on: {took} ms, then {again}; latexmkrc marks the first pass: {first_pass}")

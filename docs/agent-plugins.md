@@ -145,6 +145,8 @@ browser. Treat all three as untrusted data:
 
 ## Examples
 
+In the repository's `examples/` folder (not installed with the package: copy one, or use it from a checkout):
+
 - [`examples/agent-tidy.py`](../examples/agent-tidy.py): no model, just
   rules (it collapses repeated spaces and replaces "utilize"). A template for
   the reading and printing, and what latex-workbench's own checks use.
@@ -154,8 +156,10 @@ browser. Treat all three as untrusted data:
 
 ## Testing a plugin
 
-From latex-workbench's folder, try a plugin on a sample request, as the viewer would
-run it (the same folder, environment, timeout and checks of the answer):
+Try a plugin on a sample request, as the viewer would run it (the same folder,
+environment, timeout and checks of the answer), with the Python that runs
+latex-workbench: from a checkout's folder, `python3`; installed, the one beside
+the command (`$(dirname "$(readlink -f "$(command -v latex-workbench)")")/python`):
 
 ```bash
 cd /path/to/latex-workbench

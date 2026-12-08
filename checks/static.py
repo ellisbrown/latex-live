@@ -13,7 +13,7 @@ import sys
 import tempfile
 import urllib.parse
 
-from .base import ENV, HERE, fail, ok
+from .base import ENV, HERE, PACKAGE, fail, ok
 from .helpers import read_text
 
 
@@ -35,8 +35,8 @@ GUTTERS = ["(this.container.clientWidth - hPadding)", "_getVisiblePages() {", "r
 def python_files():
     """The Python files of the checkout: the scripts, the server's package (latex_workbench/) and the smoke test's
     (checks/)."""
-    return ["live.py", "latex_report.py", "forward.py", "check.py",
-            *sorted(os.path.relpath(p, HERE) for p in glob.glob(os.path.join(HERE, "latex_workbench", "*.py"))),
+    return ["live.py", "forward.py", "check.py",
+            *sorted(os.path.relpath(p, HERE) for p in glob.glob(os.path.join(PACKAGE, "*.py"))),
             *sorted(os.path.relpath(p, HERE) for p in glob.glob(os.path.join(HERE, "checks", "*.py")))]
 
 
@@ -50,7 +50,31 @@ COMPILE = ("import sys\n"
            "        print(f'{path}: {type(e).__name__}: {e}')\n")
 
 
+# The checkout's links into latex_workbench/, at the paths its files had before 0.5.0 (for previews started then, and
+# setups that name them), and latexlive/'s.
+ROOT_LINKS = ("viewer.html", "viewer", "pdfjs", "codemirror", "latexmkrc", "latex_report.py", "tex-exec", "VERSION")
+OLD_LINKS = ("latexlive/standby.py", "latexlive/parent_watch.py")
+
+
+def layout_checks():
+    """The checkout's layout: the links into latex_workbench/ (ROOT_LINKS, OLD_LINKS), and no module of the package named
+    as one of the standard library (latex_report.py, run as a script from the package's folder, has it on its path)."""
+    wrong = [f"{name} -> {os.readlink(path) if os.path.islink(path) else '(not a link)'}"
+             for name in (*ROOT_LINKS, *OLD_LINKS) for path in [os.path.join(HERE, name)]
+             if not os.path.islink(path) or os.path.normpath(os.path.join(os.path.dirname(name), os.readlink(path)))
+             != os.path.join("latex_workbench", os.path.basename(name)) or not os.path.exists(path)]
+    if wrong:
+        fail(f"the checkout's links into latex_workbench/ are wrong: {wrong}")
+    modules = {os.path.basename(p)[:-3] for p in glob.glob(os.path.join(PACKAGE, "*.py"))}
+    clash = sorted(modules & set(getattr(sys, "stdlib_module_names", ())))
+    if clash:
+        fail(f"latex_workbench/ has modules named as the standard library's: {clash}")
+    ok("the checkout's files from before 0.5.0 are links into latex_workbench/ (" + ", ".join((*ROOT_LINKS, *OLD_LINKS)) + "), and no"
+       " module of latex_workbench/ is named as one of the standard library")
+
+
 def static_checks():
+    layout_checks()
     paths = python_files()
     r = subprocess.run([sys.executable, "-W", "error", "-c", COMPILE, *paths], cwd=HERE, capture_output=True, text=True)
     if r.returncode or r.stdout:
@@ -62,7 +86,7 @@ def static_checks():
         if r.returncode or r.stdout:
             fail(f"the Python does not compile with Python 3.9:\n{r.stdout}{r.stderr}")
         ok("it compiles with Python 3.9 too")
-    with open(os.path.join(HERE, "viewer.html")) as f:
+    with open(os.path.join(PACKAGE, "viewer.html")) as f:
         page = f.read()
     code, imports = viewer_scripts(page)
     ids = set(re.findall(r'\bid="([^"]+)"', page))
@@ -75,11 +99,11 @@ def static_checks():
     if not node:
         print("skip: no node, so whether the viewer's modules parse and link is not checked", flush=True)
     else:
-        linked = link_modules(node, HERE, imports, viewer_roots(code, imports), code.get("viewer.html"))
+        linked = link_modules(node, PACKAGE, imports, viewer_roots(code, imports), code.get("viewer.html"))
         if linked["problems"]:
             fail("the viewer's modules do not parse or link (the viewer would stay blank):\n" + "\n".join(linked["problems"]))
         ok(f"the viewer's modules parse and link ({len(code)} of the viewer's, {linked['modules']} with the editor's and PDF.js's)")
-    pdf_viewer = read_text(os.path.join(HERE, "pdfjs", "web", "pdf_viewer.mjs"))
+    pdf_viewer = read_text(os.path.join(PACKAGE, "pdfjs", "web", "pdf_viewer.mjs"))
     missing = [s for s in PAGE_SWAP if s not in pdf_viewer]
     if missing:
         fail(f"the vendored pdf_viewer.mjs lacks what the viewer's in-place reload (pdfview.js swapDocument) uses: {missing}")
@@ -88,10 +112,10 @@ def static_checks():
     if missing:
         fail(f"the vendored pdf_viewer.mjs lacks what the margin bubbles' gutters (layout.js) rely on: {missing}")
     ok("the vendored PDF.js viewer measures as the margin bubbles' gutters expect")
-    code_lines = [re.sub(r"(^|\s)#.*", "", line) for line in read_text(os.path.join(HERE, "latexmkrc")).splitlines()]
+    code_lines = [re.sub(r"(^|\s)#.*", "", line) for line in read_text(os.path.join(PACKAGE, "latexmkrc")).splitlines()]
     bare = [line.strip() for line in code_lines if re.search(r"(?<![$\w])python", line)
             and "LATEX_WORKBENCH_PYTHON" not in line and "$setting->('PYTHON')" not in line]  # ($setting: either name of it)
-    if bare or "LATEX_WORKBENCH_PYTHON" not in read_text(os.path.join(HERE, "latex_workbench", "main.py")):
+    if bare or "LATEX_WORKBENCH_PYTHON" not in read_text(os.path.join(PACKAGE, "main.py")):
         fail(f"latexmkrc runs Python other than through live.py's own (LATEX_WORKBENCH_PYTHON, which main.py sets): {bare}")
     ok("latexmkrc runs its Python helpers with live.py's own interpreter (LATEX_WORKBENCH_PYTHON), not a python3 from the PATH")
     with tempfile.TemporaryDirectory(prefix="latex-workbench-token-") as state:  # (instances starting at once)
@@ -136,7 +160,7 @@ def module_map_problems(package, heading, contributing=None):
     column, but not in parentheses) and the list in the package's __init__ (after "from the bottom up"): a module
     missing, a name that is no module, or a module listed after one that it imports."""
     text = contributing if contributing is not None else read_text(os.path.join(HERE, "CONTRIBUTING.md"))
-    modules = {os.path.basename(p)[:-3] for p in glob.glob(os.path.join(HERE, package, "*.py"))} - {"__init__"}
+    modules = {os.path.basename(p)[:-3] for p in glob.glob(os.path.join(HERE, package, "*.py"))} - {"__init__", "__main__"}
     section = re.split(r"\n#{2,3} ", text.split(heading, 1)[1], maxsplit=1)[0] if heading in text else ""
     table = re.search(r"^\|.*(?:\n\|.*)*", section, re.M)  # (its first table)
     rows = re.findall(r"^\|[^|\n]*\|([^|\n]*)\|", table.group(0) if table else "", re.M)
@@ -168,7 +192,7 @@ def module_map_problems(package, heading, contributing=None):
 
 
 # The files whose LATEX_WORKBENCH_* names settings_problems looks up in the docs: what runs latex-workbench (not the checks).
-SETTINGS_CODE = ["live.py", "latex_report.py", "forward.py", "latexmkrc", "tex-exec", "latex_workbench/*.py"]
+SETTINGS_CODE = ["live.py", "forward.py", "latex_workbench/*.py", "latex_workbench/latexmkrc", "latex_workbench/tex-exec"]
 
 
 def settings_problems(docs=None, contributing=None, code=None):
@@ -215,7 +239,7 @@ def viewer_scripts(page):
         kind = kind.group(1) if kind else ""
         src = re.search(r"""\bsrc\s*=\s*["']?([^"'\s>]+)""", attrs)
         if src:
-            if not os.path.isfile(os.path.join(HERE, urllib.parse.urlsplit(src.group(1)).path.lstrip("/"))):
+            if not os.path.isfile(os.path.join(PACKAGE, urllib.parse.urlsplit(src.group(1)).path.lstrip("/"))):
                 fail(f"the viewer loads {src.group(1)}, which is not in the checkout")
             modules = modules or kind == "module"
         elif kind == "importmap":
@@ -236,22 +260,22 @@ def viewer_scripts(page):
         fail("the viewer has no import map (a script of type importmap), which the browser editor's modules need")
     for name, target in imports.items():
         path = urllib.parse.urlsplit(target).path if isinstance(target, str) else ""
-        real = os.path.normpath(os.path.join(HERE, path))
+        real = os.path.normpath(os.path.join(PACKAGE, path))
         found = os.path.isdir(real) if name.endswith("/") else os.path.isfile(real)
-        if not path.startswith("./") or not real.startswith(HERE + os.sep) or not found:
+        if not path.startswith("./") or not real.startswith(PACKAGE + os.sep) or not found:
             fail(f"the viewer's import map sends {name} to {target!r}, not to a file here given as ./...")
     code = {"viewer.html": "\n".join(scripts)} if scripts else {}
-    for path in sorted(glob.glob(os.path.join(HERE, "viewer", "*.js"))):
-        code[os.path.relpath(path, HERE)] = read_text(path)
-    vendored = {os.path.relpath(path, HERE): read_text(path) for path in sorted(glob.glob(os.path.join(HERE, "codemirror", "*.js")))}
+    for path in sorted(glob.glob(os.path.join(PACKAGE, "viewer", "*.js"))):
+        code[os.path.relpath(path, PACKAGE)] = read_text(path)
+    vendored = {os.path.relpath(path, PACKAGE): read_text(path) for path in sorted(glob.glob(os.path.join(PACKAGE, "codemirror", "*.js")))}
     for name, text in {**code, **vendored}.items():
         for spec in sorted(bare_imports(text)):
             if spec not in imports and not any(key.endswith("/") and spec.startswith(key) for key in imports):
                 fail(f"{name} imports {spec}, which the viewer's import map does not map")
     for name, text in code.items():
         for spec in sorted(imported(text) - bare_imports(text)):
-            real = os.path.normpath(os.path.join(HERE, os.path.dirname(name), urllib.parse.urlsplit(spec).path))
-            if not spec.startswith(("./", "../")) or not real.startswith(HERE + os.sep) or not os.path.isfile(real):
+            real = os.path.normpath(os.path.join(PACKAGE, os.path.dirname(name), urllib.parse.urlsplit(spec).path))
+            if not spec.startswith(("./", "../")) or not real.startswith(PACKAGE + os.sep) or not os.path.isfile(real):
                 fail(f"the viewer's {name} imports {spec}, not a file here given relative to it")
     ok(f"the viewer's import map maps every module that the viewer and its editor import ({len(imports)} names); the"
        " viewer's own imports are files here")
@@ -269,7 +293,7 @@ def bare_imports(code):
 
 
 def viewer_roots(code, imports):
-    """The modules to link from (paths relative to the checkout): the viewer's own, and every module that they
+    """The modules to link from (paths relative to latex_workbench/): the viewer's own, and every module that they
     import, by path or by a name in the import map, statically or with import("..."), which linking alone would
     not reach (as the browser editor's modules, which the viewer loads on demand)."""
     roots = [name for name in code if name != "viewer.html"]
@@ -281,7 +305,7 @@ def viewer_roots(code, imports):
             else:
                 target = None if re.match(r"[A-Za-z][A-Za-z0-9+.-]*:|/", spec) else os.path.join(os.path.dirname(name), spec)
             if target:
-                roots.append(os.path.relpath(os.path.normpath(os.path.join(HERE, urllib.parse.urlsplit(target).path)), HERE))
+                roots.append(os.path.relpath(os.path.normpath(os.path.join(PACKAGE, urllib.parse.urlsplit(target).path)), PACKAGE))
     return list(dict.fromkeys(roots))
 
 

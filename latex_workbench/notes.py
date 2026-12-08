@@ -20,7 +20,7 @@ def note_definitions(text, defined=None, start=0, end=None, reached=True):
     \\def). With defined (the macros defined so far, which it adds to), only those that take effect in TeX: not a
     \\providecommand or \\ProvideDocumentCommand of one defined already, nor any definition of one in a part not
     reached from the root file (latex.tex_order), which only adds what is still undefined."""
-    import latex_report  # (here: it reads LATEX_WORKBENCH_BUILD when imported, which main sets)
+    from . import latex_report  # (here: it reads LATEX_WORKBENCH_BUILD when imported, which main sets)
     for m in latex_report.NOTE_DEF_RE.finditer(text, start, len(text) if end is None else end):
         macro = next(name for name in m.groups() if name)
         if defined is not None:
@@ -55,14 +55,14 @@ def note_kinds(texts, declared=()):
 
 def declared_in(text):
     """The note macros that one file's text declares (latex_report.declared_notes)."""
-    import latex_report
+    from . import latex_report
     return latex_report.declared_notes([text])
 
 
 def declared_notes(paths):
     """The note macros that the files at paths declare (latex_report.declared_notes), in order, at most
     latex_report.MAX_DECLARED; read again only when a file changes."""
-    import latex_report
+    from . import latex_report
     names = []
     for path in paths:
         try:
@@ -185,7 +185,7 @@ def recorded_notes(paper_root, pdf_name, records, sources):
     notes of that macro (two authors' notes of the same text hash alike). None unless those files are as the pass read
     them (sources: source_digests), as what the notes say (their text, a macro in it, the words around them) may not
     be what the PDF shows otherwise."""
-    import latex_report
+    from . import latex_report
     texts, raw = {}, []
     for path in project_tex_files(paper_root, fls_file(paper_root, pdf_name)):
         try:
@@ -454,7 +454,7 @@ def note_hint(paper_root, pdf_name):
     they are never taken for notes unasked (a macro that colors entries of a table looks the same). ignored: what its
     declarations name that is no note macro: words that aren't a macro's name, and macros it doesn't define with one
     argument."""
-    import latex_report
+    from . import latex_report
     files = project_tex_files(paper_root, fls_file(paper_root, pdf_name))
     texts, names, rejected = [read_tex(p) for p in files], [], []
     for path in files:

@@ -1,0 +1,48 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "latex-workbench"
+dynamic = ["version"]
+description = "A live LaTeX preview in the browser: rebuild on save, SyncTeX both ways, notes, an editor, checks, and coauthors in shared mode"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+authors = [{ name = "Ellis Brown" }]
+keywords = ["latex", "latexmk", "preview", "synctex", "pdf.js"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Web Environment",
+    "Intended Audience :: Science/Research",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Text Processing :: Markup :: LaTeX",
+]
+# (none: the standard library only)
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/ellisbrown/latex-live"
+Documentation = "https://github.com/ellisbrown/latex-live/blob/main/docs/setup.md"
+Issues = "https://github.com/ellisbrown/latex-live/issues"
+
+[project.scripts]
+latex-workbench = "latex_workbench.cli:main"
+# (the command's name before 0.5.0: says so, and runs latex-workbench)
+latex-live = "latex_workbench.cli:old_main"
+
+[tool.hatch.version]
+path = "latex_workbench/VERSION"
+pattern = "^(?P<version>[0-9][^\\s]*)"
+
+# The wheel is latex_workbench/ as it is: the modules and what they run and serve (latexmkrc, latex_report.py,
+# tex-exec, the viewer, PDF.js, CodeMirror, VERSION), found beside them (config.HERE) as in a checkout.
+[tool.hatch.build.targets.wheel]
+packages = ["latex_workbench"]
+
+# (not the checkout's links to latex_workbench/, its checks or docs: the sdist builds the wheel and says what it is)
+[tool.hatch.build.targets.sdist]
+only-include = ["latex_workbench", "live.py", "forward.py", "pyproject.toml", "README.md", "LICENSE"]

@@ -12,7 +12,7 @@ import subprocess
 import sys
 import time
 
-from .base import ENV, HERE, STANDBY_PORT, _quiet, fail, ok, wait_for
+from .base import ENV, PACKAGE, STANDBY_PORT, _quiet, fail, ok, wait_for
 from .helpers import (
     make_state, mtime_ns, pdf_pages_and_text, read_json_file, start, stop, texlive_image, text_point, write_text)
 
@@ -135,7 +135,7 @@ def standby_normal_pass(paper, image):
     shutil.copytree(paper, copy, ignore=shutil.ignore_patterns("standby", "*.pdf"))
     with open(os.path.join(copy, "build", "main-live.log"), errors="replace") as f:
         source = next(line[2:] for line in f.read().splitlines() if line.startswith("**"))  # (the pass's own: $pre_tex_code)
-    prefix = [os.path.join(HERE, "tex-exec"), texlive_image()[0], os.path.realpath(copy)] if image else []
+    prefix = [os.path.join(PACKAGE, "tex-exec"), texlive_image()[0], os.path.realpath(copy)] if image else []
     subprocess.run([*prefix, "pdflatex", "-synctex=1", "-file-line-error", "-halt-on-error", "-interaction=batchmode", "-recorder",
                     "-jobname=main-live", "-output-directory=build", source], cwd=copy, capture_output=True, timeout=120, env=ENV)
     return pdf_pages_and_text(os.path.join(copy, "build", "main-live.pdf"))

@@ -15,6 +15,7 @@ from latex_workbench.web import DualStackServer, ephemeral, ephemeral_ports, por
 
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # (the checkout, which holds checks/)
+PACKAGE = os.path.join(HERE, "latex_workbench")  # (latex-workbench's own folder: what it runs and serves, installed as it is)
 
 
 def check_setting(name):

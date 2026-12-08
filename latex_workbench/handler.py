@@ -70,7 +70,7 @@ ASSET_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox; frame-ances
 
 def static_file(path):
     """Whether path (unquoted) is one of the viewer's own files, which SimpleHTTPRequestHandler sends from
-    the checkout: viewer.html (STATIC), or a file in pdfjs/, codemirror/ or viewer/ (STATIC_DIRS), never
+    latex-workbench's folder (config.HERE): viewer.html (STATIC), or a file in pdfjs/, codemirror/ or viewer/ (STATIC_DIRS), never
     through .. or a link out of its folder."""
     if path in STATIC:
         return True
@@ -273,7 +273,7 @@ class Handler(BaseHandler):
             self.send_error(404)
 
     def send_viewer(self):
-        """The viewer's page, read from the checkout for each request (a change shows on reload), with the policy that
+        """The viewer's page, read from latex-workbench's folder for each request (a change shows on reload), with the policy that
         lets its inline import map run (page_policy: its hash, from the very bytes sent)."""
         try:
             with open(os.path.join(config.HERE, "viewer.html"), "rb") as f:

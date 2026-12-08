@@ -13,7 +13,7 @@ import re
 import secrets
 import urllib.parse
 
-from .base import HERE, SHARED_PORT, fail, ok, redact, wait_for
+from .base import PACKAGE, SHARED_PORT, fail, ok, redact, wait_for
 from .helpers import CAPS, JS_TYPE_RE, editor_calls, git_out, post_length, put_bytes, read_bytes, read_text, text_point
 from .shared_helpers import (
     PROXY_HOST, PUBLIC, as_editor, as_viewer, expect, expect_dict, header, line_of, send, settled, via_proxy,
@@ -243,7 +243,7 @@ def role_checks(sh):
     if home[0] != 302 or not location.endswith("viewer.html?file=main.pdf") or "/p/" in location:
         fail(f"GET / in shared mode: {home[0]} to {header(home, 'Location')}, not to viewer.html?file=main.pdf without a hub prefix")
     script = via_proxy("ed", "/codemirror/view.js")
-    if (script[0] != 200 or script[2] != read_bytes(os.path.join(HERE, "codemirror", "view.js"))
+    if (script[0] != 200 or script[2] != read_bytes(os.path.join(PACKAGE, "codemirror", "view.js"))
             or not JS_TYPE_RE.match(header(script, "Content-Type") or "")):
         fail(f"/codemirror/view.js for the editor: {script[0]} {header(script, 'Content-Type')}")
     for path in ("/codemirror/", "/codemirror/../live.py", "/codemirror/%2e%2e/live.py", "/codemirror/nope.js",
@@ -265,7 +265,7 @@ def role_checks(sh):
                        ("Content-Security-Policy", "object-src 'none'"), ("Content-Security-Policy", "base-uri 'none'")):
         if want not in (header(page, name) or ""):
             fail(f"the shared viewer's page is sent without {name}: {want} (it has {header(page, name)!r})")
-    if page[2] != read_bytes(os.path.join(HERE, "viewer.html")) or re.search(rb"<[^>]*\son[a-z]+\s*=", page[2]):
+    if page[2] != read_bytes(os.path.join(PACKAGE, "viewer.html")) or re.search(rb"<[^>]*\son[a-z]+\s*=", page[2]):
         fail("the shared viewer's page is not viewer.html as it is, or has an inline event handler, which its policy refuses")
     for path in ("/pdf/main.pdf", "/status/main.pdf", "/nope"):
         policy = header(via_proxy("vw", path), "Content-Security-Policy") or ""

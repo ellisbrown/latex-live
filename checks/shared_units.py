@@ -18,7 +18,7 @@ import tempfile
 import threading
 import time
 
-from .base import HERE, fail, ok
+from .base import HERE, PACKAGE, fail, ok
 from .helpers import fake_server, git, git_out, patched, put, read_text, tex_stand_in, texlive_image
 
 
@@ -113,8 +113,7 @@ def build_link_checks():
     through a link either), the recorder file kept after a pass, the notes-free pass's seed and the build's log
     (latex_report.py, which never follows one)."""
     from latex_workbench import baselines, config, export, files
-    sys.path.insert(0, HERE)
-    import latex_report
+    from latex_workbench import latex_report
     latexdiff = lambda argv, cwd, **kwargs: (0, "\\documentclass{article}\\begin{document}y\\end{document}\n" if "latexdiff" in argv else "")
     cwd = os.getcwd()
     with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp, patched(config, SHARED=True), \
@@ -188,8 +187,7 @@ def build_folder_checks():
     never links or copies a link to the HEAD baseline, nor what it leads to; a status file is never written through a
     link at its temporary name (latex_report.write_json); a folder that can't be emptied is not taken as emptied."""
     from latex_workbench import baselines, config, export, files
-    sys.path.insert(0, HERE)
-    import latex_report
+    from latex_workbench import latex_report
     latexdiff = lambda argv, cwd, **kwargs: (0, "\\documentclass{article}\\begin{document}y\\end{document}\n" if "latexdiff" in argv else "")
     cwd = os.getcwd()
     with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp, patched(config, SHARED=True), \
@@ -301,7 +299,7 @@ def shared_build_checks():
     """Shared mode's builder (shared_build.shared_run) prints the page layout as latexmk does: shared_build.LAYOUT_TEX is
     latexmkrc's $pre_tex_code."""
     from latex_workbench import config, files, shared_build
-    with open(os.path.join(HERE, "latexmkrc")) as f:
+    with open(os.path.join(PACKAGE, "latexmkrc")) as f:
         rc = re.search(r"^\$pre_tex_code = (.*?);$", f.read(), re.S | re.M).group(1)
     code = "".join(re.sub(r"\\([\\'])", r"\1", part) for part in re.findall(r"'((?:[^'\\]|\\.)*)'", rc))
     if code != shared_build.LAYOUT_TEX:
@@ -630,7 +628,7 @@ def tex_checks(root, published):
     the notes-free build blanks too), none for one with two arguments, and the PDF's text, the log but for the records,
     and the .aux, .toc and .out are as without shown_tex. One that writes its argument into the contents writes none of shown_tex's
     commands there (but for a group: {}), and one that highlights its argument with soul still builds."""
-    import latex_report
+    from latex_workbench import latex_report
     from latex_workbench import config, notes
     if not shutil.which("pdflatex"):
         print("skip: no pdflatex here, so notes.shown_tex is not run", flush=True)
@@ -639,7 +637,7 @@ def tex_checks(root, published):
     image, pulled = texlive_image()
 
     def run(job, pre, in_image=False):
-        tex = [os.path.join(HERE, "tex-exec"), image, root] if in_image else []  # (shared mode's TeX: the image's)
+        tex = [os.path.join(PACKAGE, "tex-exec"), image, root] if in_image else []  # (shared mode's TeX: the image's)
         for _ in range(2):
             subprocess.run([*tex, "pdflatex", "-interaction=batchmode", f"-output-directory={build}", f"-jobname={job}",
                             f"{pre}\\input{{main}}"], cwd=root, env={**os.environ, "max_print_line": "10000"},

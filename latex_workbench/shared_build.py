@@ -172,7 +172,7 @@ def shared_run(server):
     containers: stop_containers) and starts it again; a tool's state is kept only when it succeeded, and
     only if no rebuild (server.shared["gen"]) came meanwhile, so that it runs again until it does. Returns
     the sources as the run's last pass read them (notes.source_digests), or None."""
-    import latex_report
+    from . import latex_report
     root, pdf = server.paper_root, server.default_pdf
     doc, job = pdf[:-4], f"{pdf[:-4]}-live"
     out = lambda ext: os.path.join(config.BUILD, job + ext)  # (relative to the paper root, as the tools see it)
@@ -320,7 +320,7 @@ def shared_notes_free(server, job, doc, files):
     stops an older one's, and only the newest publishes, under clean_lock (its PDF to build/, its SyncTeX
     and .aux to build/clean/, where the viewer's lookups read them). files: the run's .tex files, whose notes it
     blanks."""
-    import latex_report
+    from . import latex_report
     stop_containers(kind="clean")
     with server.shared["clean_lock"]:
         server.shared["clean_seq"] += 1

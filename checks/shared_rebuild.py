@@ -15,7 +15,7 @@ import sys
 import threading
 import time
 
-from .base import DECOY_PORT, ENV, HERE, fail, ok, prints_token, wait_for
+from .base import DECOY_PORT, ENV, HERE, PACKAGE, fail, ok, prints_token, wait_for
 from .helpers import editor_calls, mtime_ns, patched, put, put_bytes, read_bytes, read_text, stop, texlive_image
 from .shared_helpers import expect, instance_containers, quiet_log, settled, shared_status, with_token
 from .shared_setup import BIBDATA_NAME
@@ -204,7 +204,7 @@ def rebuild_stop_checks(sh):
         put(os.path.join(root, name), f"@misc{{{marker}}}\n")
     image = texlive_image()[0]
     try:
-        seen = subprocess.run([os.path.join(HERE, "tex-exec"), image, root, "sh", "-c",
+        seen = subprocess.run([os.path.join(PACKAGE, "tex-exec"), image, root, "sh", "-c",
                                f"cat .git/config .git/latex-workbench-check-marker .private.bib {' '.join(nested)}; ls -a .git sub/.private"],
                               cwd=root, capture_output=True, text=True, timeout=120,
                               env={**ENV, "LATEX_WORKBENCH_SANDBOX": "1", "LATEX_WORKBENCH_REQUIRE_IMAGE": "1",
@@ -225,7 +225,7 @@ def rebuild_stop_checks(sh):
     from latex_workbench import config, tools
     with patched(config, SHARED=True, INSTANCE=f"{pid}-timeoutcheck"):
         free = tools.SPAWNS._value
-        code, _ = tools.run_tool([os.path.join(HERE, "tex-exec"), image, root, "sleep", "120"], root, timeout=8, kind="synctex",
+        code, _ = tools.run_tool([os.path.join(PACKAGE, "tex-exec"), image, root, "sleep", "120"], root, timeout=8, kind="synctex",
                                 env={**ENV, "LATEX_WORKBENCH_SANDBOX": "1", "LATEX_WORKBENCH_REQUIRE_IMAGE": "1",
                                      "LATEX_WORKBENCH_INSTANCE": config.INSTANCE})
         left = subprocess.run(["podman", "ps", "-q", "--filter", f"label=latex-workbench.instance={config.INSTANCE}"], capture_output=True,

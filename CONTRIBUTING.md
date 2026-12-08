@@ -12,12 +12,13 @@ describes what it does and indexes the user docs in [docs/](docs/):
   (`git worktree add ../latex-workbench-<topic> -b <topic> origin/main`), and
   remove the worktree once the branch is merged.
 - One pull request per change. Before you open it and again before you merge,
-  run `python3 check.py`. It takes about two minutes and needs TeX, as `live.py`
-  does, and podman with the TeX Live image for its shared-mode part. When you
+  run `python3 check.py`. It takes a few minutes and needs TeX, as a preview
+  does, podman with the TeX Live image for its shared-mode part, and uv (or
+  pip and network access) to build the package for its `install` part. When you
   change behavior that it doesn't cover, extend it. While you work, it can
   run only some of its parts: `python3 check.py units`, say (the parts are
-  modules of `checks/`). GitHub runs its `static` and `units` parts on Linux
-  and macOS for every push and pull request, and all of it on Linux
+  modules of `checks/`). GitHub runs its `static`, `units` and `install` parts
+  on Linux and macOS for every push and pull request, and all of it on Linux
   (`.github/workflows/check.yml`), but with Debian's TeX Live in a small image
   rather than the full one, so it doesn't replace your run. With Playwright
   (`pip install playwright`, then `playwright install chromium`, or
@@ -26,34 +27,43 @@ describes what it does and indexes the user docs in [docs/](docs/):
 - Merge with a rebase (`gh pr merge <n> --rebase`), which keeps the history
   linear. Then delete the branch, after checking that no open pull request is
   based on it.
-- Pushing to `main` updates everyone who tracks it. A running preview keeps its
-  version, and its viewer shows "restart to update" until its task restarts.
+- Pushing to `main` updates everyone who tracks it (a checkout, or an install
+  from git once upgraded). A running preview keeps its version, and its viewer
+  shows "restart to update" until its task restarts.
 
 ## Versions and releases
 
-- `VERSION` holds the version (0.x for now: no stability promise).
-  `live.py --version` prints it, and the viewer's ⋯ menu shows it.
-- To release, bump `VERSION` in its own commit on `main`, then run
+- `latex_workbench/VERSION` holds the version (0.x for now: no stability
+  promise; `VERSION` at the top is a link to it). `latex-workbench --version`
+  prints it, the viewer's ⋯ menu shows it, and `pyproject.toml` reads it for the
+  package's version.
+- To release, bump `latex_workbench/VERSION` in its own commit on `main`, then run
   `git tag v<VERSION> && git push origin v<VERSION>` and
   `gh release create v<VERSION> --generate-notes`. Edit the notes into a few
   user-facing lines. Release when a batch of changes is worth announcing, not
   for every merge.
+- To publish a release on PyPI as `latex-workbench`, from a clean checkout of
+  its tag: `rm -rf dist && uv build` (an sdist and a wheel in `dist/`; check that
+  `check.py install` passes), then `uv publish` (a PyPI token in
+  `UV_PUBLISH_TOKEN`, or a trusted publisher). A version can't be uploaded twice.
 - Bump the minor version for new features or changed behavior, and the patch
-  version for fixes. People pin a version by checking out its tag.
+  version for fixes. People pin a version by installing or checking out its tag.
 
 ## How it fits together
 
 | File | Role |
 |---|---|
-| `live.py` | The entry point, run from a paper root, by its path or through a link to the checkout: it puts `latex_workbench/` (next to its real path) on Python's path and runs `latex_workbench.main`. |
-| `latex_workbench/` | The server, a package of modules by responsibility: [the server's map](#the-server-latex_workbench) below. |
-| `latexmkrc` | The latexmk configuration: builds into `build/` as job `<doc>-live`, prints the page layout into the log, runs the Python helpers with live.py's own interpreter (`LATEX_WORKBENCH_PYTHON`, never a `python3` launcher from the `PATH`), runs each pdflatex pass through `latex_workbench/standby.py` when live.py asks for standbys (`LATEX_WORKBENCH_STANDBY_OWNER`), starts the notes-free pass beside each pass (`latex_report.py --early`, from a copy of the files the pass is about to read), and runs `latex_report.py` after each pass and run. |
-| `latex_report.py` | The post-build hook. It publishes `<doc>.pdf` atomically, only from successful passes (each pass, so a second one doesn't hold up the first), with a copy of the pass's SyncTeX file in `build/shown/` (a failed pass removes its own; the lookups read the newer of the two: `files.shown_synctex`), writes `status.json` and `file:line` diagnostics, and starts the background notes-free pass (`build/<doc>-clean.pdf`), or rather keeps the one started beside the run's last pass, when the run ended with the files it started from and nothing else it reads changed (`keep_early`). The notes-free pass's TeX runs take warm standbys of their own when they can (`standby.run_tex`). |
-| `tex-exec` | Runs a TeX tool in the TeX Live image (rootless podman), or on the host while the image is missing. In shared mode, only in the image (`LATEX_WORKBENCH_REQUIRE_IMAGE`), confined (`LATEX_WORKBENCH_SANDBOX`: as the caller's own uid rather than root, on a read-only root file system with a small `/tmp` for TeX's caches, the paper read-only and only the build folder writable, resource limits, labels that let the server stop the container). A warm standby's container gets labels and a deadline too, and never falls back to the host's TeX (`LATEX_WORKBENCH_STANDBY_LABEL`). |
-| `forward.py` | Forward search: maps a source line to a spot in the PDF (`latex_workbench.synctex`) and writes `build/<job>.forward.json` for the viewer. |
-| `viewer.html` | The viewer's page: its elements, the import map, and the module script `viewer/main.js` (PDF.js from `pdfjs/`, and the browser editor's CodeMirror from `codemirror/`). Every page is sent with a policy that runs only the server's own scripts, and this one's import map by its hash (`web.page_policy`): no other inline script, no `on…=` attribute, no `eval`. |
-| `viewer/` | The viewer's style (`viewer.css`) and script: plain ES modules, one for each part of the viewer, each saying at its top what it is for. `main.js` imports the rest and starts; `page.js`, `net.js`, `role.js` and `pdfview.js` are what the others stand on (the [shared helpers](#shared-helpers) name theirs), and `poll.js` polls `/status` four times a second (twice for a coauthor in shared mode; the owner's every 50 ms while a new PDF is on its way) and loads each new PDF. Each module imports only from modules below it (no cycles), and only the module that declares a binding assigns it: the others call a function of its (`setTab`, `showDocument`, …). Module paths are relative to the importing module, `fetch` URLs relative to the page (so both work under the hub's `/p/<paper>/<doc>/`). |
-| `codemirror/` | CodeMirror 6 for the browser editor: each package's published ES module, unmodified, which the viewer loads through the import map in `viewer.html`. `codemirror/VERSION` lists the packages and versions. Update it as `pdfjs/`, by replacing the files with newer published ones (`npm pack`), and keep the import map in step (`check.py` checks it). |
+| `latex_workbench/` | Everything latex-workbench runs and serves, installed as it is (the wheel is this folder): the server, a package of modules by responsibility ([the server's map](#the-server-latex_workbench) below), and the files beside them, found the same way in a checkout and installed (`config.HERE`, this folder). |
+| `latex_workbench/latexmkrc` | The latexmk configuration: builds into `build/` as job `<doc>-live`, prints the page layout into the log, runs the Python helpers with the preview's own interpreter (`LATEX_WORKBENCH_PYTHON`, never a `python3` launcher from the `PATH`), runs each pdflatex pass through `standby.py` when the preview asks for standbys (`LATEX_WORKBENCH_STANDBY_OWNER`), starts the notes-free pass beside each pass (`latex_report.py --early`, from a copy of the files the pass is about to read), and runs `latex_report.py` after each pass and run. It finds its folder from latexmk's list of the rc files it read. |
+| `latex_workbench/latex_report.py` | The post-build hook, a script that the server also imports. It publishes `<doc>.pdf` atomically, only from successful passes (each pass, so a second one doesn't hold up the first), with a copy of the pass's SyncTeX file in `build/shown/` (a failed pass removes its own; the lookups read the newer of the two: `files.shown_synctex`), writes `status.json` and `file:line` diagnostics, and starts the background notes-free pass (`build/<doc>-clean.pdf`), or rather keeps the one started beside the run's last pass, when the run ended with the files it started from and nothing else it reads changed (`keep_early`). The notes-free pass's TeX runs take warm standbys of their own when they can (`standby.run_tex`). |
+| `latex_workbench/tex-exec` | Runs a TeX tool in the TeX Live image (rootless podman), or on the host while the image is missing. In shared mode, only in the image (`LATEX_WORKBENCH_REQUIRE_IMAGE`), confined (`LATEX_WORKBENCH_SANDBOX`: as the caller's own uid rather than root, on a read-only root file system with a small `/tmp` for TeX's caches, the paper read-only and only the build folder writable, resource limits, labels that let the server stop the container). A warm standby's container gets labels and a deadline too, and never falls back to the host's TeX (`LATEX_WORKBENCH_STANDBY_LABEL`). Executable (`check.py install` checks it stays so). |
+| `latex_workbench/viewer.html` | The viewer's page: its elements, the import map, and the module script `viewer/main.js` (PDF.js from `pdfjs/`, and the browser editor's CodeMirror from `codemirror/`). Every page is sent with a policy that runs only the server's own scripts, and this one's import map by its hash (`web.page_policy`): no other inline script, no `on…=` attribute, no `eval`. |
+| `latex_workbench/viewer/` | The viewer's style (`viewer.css`) and script: plain ES modules, one for each part of the viewer, each saying at its top what it is for. `main.js` imports the rest and starts; `page.js`, `net.js`, `role.js` and `pdfview.js` are what the others stand on (the [shared helpers](#shared-helpers) name theirs), and `poll.js` polls `/status` four times a second (twice for a coauthor in shared mode; the owner's every 50 ms while a new PDF is on its way) and loads each new PDF. Each module imports only from modules below it (no cycles), and only the module that declares a binding assigns it: the others call a function of its (`setTab`, `showDocument`, …). Module paths are relative to the importing module, `fetch` URLs relative to the page (so both work under the hub's `/p/<paper>/<doc>/`). |
+| `latex_workbench/codemirror/`, `pdfjs/` | CodeMirror 6 for the browser editor and PDF.js: each package's published files, unmodified (`codemirror/` the ES modules, which the viewer loads through the import map in `viewer.html`). Their `VERSION` files list the versions. Update them by replacing the files with newer published ones (`npm pack`), and keep the import map in step (`check.py` checks it). |
+| `pyproject.toml` | The package `latex-workbench` (build backend: hatchling, at build time only; no dependencies): the wheel is `latex_workbench/`, the commands `latex-workbench` and `latex-live` (`cli`), the version `latex_workbench/VERSION`'s. |
+| `live.py`, `forward.py` | Running from a checkout, by their paths or through a link to the checkout (as VS Code tasks set up before 0.5.0 do): they put the checkout on Python's path and run `cli.main` (`live.py init`, `live.py forward` too) and `forward.main`. |
+| `viewer.html`, `viewer`, `pdfjs`, `codemirror`, `latexmkrc`, `latex_report.py`, `tex-exec`, `VERSION`; `latexlive/` | Links into `latex_workbench/`, at the paths these files had before 0.5.0, for previews started then ([compatibility](#compatibility-with-latex-live-before-050)). Not in the package. |
+| `examples/` | Agent plugins to start from ([docs/agent-plugins.md](docs/agent-plugins.md)). Not in the package. |
 | `check.py` | The smoke test's entry point: it puts `checks/` (next to its real path) on Python's path and runs `checks.main`, everything or the parts given (`python3 check.py units`). |
 | `checks/` | The smoke test, a package of modules as `latex_workbench/` is: [the checks' map](#the-checks-checks) below. |
 
@@ -67,17 +77,17 @@ goes through it. The viewer reads text and draws on each page as it is shown,
 turned by its `/Rotate`, and converts with `pdfview.pageFrame`; the review
 copy places a turned page as shown (`synctex.shown_point`).
 
-`viewer.html` and `viewer/` are served from the checkout on each request (the
-browser revalidates them), so a viewer change shows on reload.
-`forward.py` runs anew each time, and so does `latex_report.py` as latexmk's
-hook. Changes to `live.py` and `latex_workbench/` take effect only once a preview
-restarts, and so do those to `latex_report.py` where the server imports it
-(the downloads, the baselines, the checks, shared mode's builder); its viewer
-then shows "restart to update".
+`viewer.html` and `viewer/` are served from `latex_workbench/` on each request
+(the browser revalidates them), so a viewer change shows on reload.
+Forward search runs anew each time, and so does `latex_report.py` as latexmk's
+hook. Changes to the modules take effect only once a preview restarts, and so do
+those to `latex_report.py` where the server imports it (the downloads, the
+baselines, the checks, shared mode's builder); its viewer then shows "restart to
+update".
 
 ### The server (`latex_workbench/`)
 
-`live.py` runs `latex_workbench.main`. Each module imports only from those above it
+`cli` (the `latex-workbench` command, and a checkout's `live.py`) runs `main`. Each module imports only from those above it
 in this table (the order of the list in `latex_workbench/__init__.py`), and says at
 its top what it is for.
 
@@ -86,6 +96,7 @@ its top what it is for.
 | Settings | `config` | Every setting (`LATEX_WORKBENCH_*`), read as `config.NAME` at the time of use, and the bounds on reading what TeX writes |
 | Warm standby | `standby` | A pdflatex that has read the preamble and waits; latexmkrc runs it as a script and `latex_report.py` loads it, so it imports nothing from the package |
 | | `parent_watch` | Parent-death supervisor for `latexmk` on non-Linux platforms (macOS), run with `-I` over an `O_CLOEXEC` pipe so it imports nothing from the package |
+| The build's hook | `latex_report` | latexmk's hook after each pass and run, and the notes-free pass (see above); a script too, so it imports nothing from the package, and loads `standby` by its path |
 | Who is asking | `auth` | The token, sessions, the users file and personal links, the Host and peer checks |
 | | `roles` | What each role may do in shared mode (`least_role`) and see |
 | Files and processes | `files` | Where the paper's and the build's files are, path containment, reading and copying `build/` without following links |
@@ -103,6 +114,7 @@ its top what it is for.
 | | `bib` | The Refs panel (`/bib/*`): index, adding entries, the only outgoing requests (`LATEX_WORKBENCH_LOOKUPS`) |
 | | `agent` | The agent plugin hook (`POST /agent/revise`; never in shared mode) |
 | The owner's previews | `navigation` | Forward and inverse search, and opening a line in the owner's editor |
+| | `forward` | `latex-workbench forward FILE LINE` (a checkout's `forward.py`): the line's spot in the PDF, for the viewer to show |
 | | `instances` | One instance per document (`build/<doc>-live.lock`), the running instances' list, stopping one |
 | | `build` | `latexmk -pvc`, started on the main thread; rebuilds and document switches |
 | | `baselines` | The change highlights' baselines (HEAD, last push) and the latexdiff |
@@ -121,7 +133,10 @@ its top what it is for.
 | Serving | `web` | The servers (64 connections, a 10 s header deadline), body limits, the page policy, `BaseHandler` (who is asking, the `Origin` check) |
 | | `hub` | One port for every preview: forwards `/p/<paper>/<doc>/…` to the instance |
 | | `handler` | An instance's requests: GETs, and the actions (`POSTS`), each as the role allows, with shared mode's per-user caps |
-| | `main` | The command line, the checks before shared mode starts, the main loop |
+| | `main` | A preview's command line, the checks before shared mode starts, the main loop |
+| The command line | `vscode` | `latex-workbench init`: the VS Code tasks (in `.vscode/tasks.json`, which git is told to ignore) and the forward-search key |
+| | `cli` | The `latex-workbench` command (and `latex-live`, its name before 0.5.0): a preview, `forward`, `init`; a preview runs as `live.py`, in place of the command |
+| | `live` | A preview as a script, so that its process is `python .../live.py`, as previews of every version tell one (`instances.is_live_argv`) |
 
 How the pieces meet:
 
@@ -190,8 +205,9 @@ information between latex-workbench's own processes:
   and where `<doc>.pdf` is published, for latexmkrc, `latex_report.py` and
   `forward.py`.
 - `LATEX_WORKBENCH_DOC`: the document's name, for `latex_report.py`.
-- `LATEX_WORKBENCH_HOME`: the checkout, for latexmkrc (which finds its own folder
-  first, from latexmk's list of the rc files it read).
+- `LATEX_WORKBENCH_HOME`: latex-workbench's folder (`latex_workbench/`), for
+  latexmkrc (which finds its own folder first, from latexmk's list of the rc
+  files it read).
 - `LATEX_WORKBENCH_PYTHON`: live.py's own interpreter, which latexmkrc runs the
   Python helpers with.
 - `LATEX_WORKBENCH_EXEC`: how TeX runs (`tex-exec` and its arguments); live.py drops
@@ -228,9 +244,17 @@ the state folder with newer previews):
   in tex-exec. Processes set the new names; a standby's record keeps both
   (`standby.both_names`), for an older server that reads it. `static` checks
   that a file names a setting by its old name only beside its new one.
-- **Files by path:** `latexlive/standby.py` and `latexlive/parent_watch.py` are
-  links into `latex_workbench/`, which an older latexmk and server run, and
-  `latexlive/agent.py` keeps `python3 -m latexlive.agent --test`.
+- **Files by path:** the checkout's `viewer.html`, `viewer`, `pdfjs`,
+  `codemirror`, `latexmkrc`, `latex_report.py`, `tex-exec` and `VERSION`, and
+  `latexlive/standby.py` and `latexlive/parent_watch.py`, are links into
+  `latex_workbench/`, which an older server serves and runs, with its latexmk,
+  by those paths (`static` checks them); latexmkrc finds `latex_workbench/`
+  through the link, and `latex_report.py` its `standby.py` beside its real path.
+  `live.py` and `forward.py` stay, as small files, for the tasks that run them,
+  and `latexlive/agent.py` keeps `python3 -m latexlive.agent --test`. A preview
+  started by the command runs as `python .../latex_workbench/live.py` (`cli`),
+  which older previews recognise as a preview (they drop the instance records
+  of other processes).
 - **Containers** get every label under both names (`latex-workbench.*` and
   `latex-live.*`), and `standby.remove_containers` removes those with either.
 - **The state folder** is `~/.config/latex-live` while `~/.config/latex-workbench`
@@ -261,8 +285,9 @@ its top what it checks; each `ok` line says what passed.
 |---|---|
 | Foundation | `base` (where the checks run: the checkout, 30 ports, the instances' environment; `ok`, `fail`, `wait_for`, `in_thread`), `helpers` (files, git, instances and requests to them, `fake_server`, `patched`, stand-ins, the image probe), `papers` (the scratch paper) |
 | Building blocks | `access` (who reaches the owner's preview), `browser` (the viewer in headless Chromium, with Playwright) |
-| The checkout as it is | `static` (the checkout as it is: the Python compiles, also with 3.9; the import map; the viewer's modules parse and link, through `link.mjs` in Node; every setting documented) |
+| The checkout as it is | `static` (the checkout as it is: its links into `latex_workbench/`; the Python compiles, also with 3.9; the import map; the viewer's modules parse and link, through `link.mjs` in Node; every setting documented) |
 | The server's parts | `shared_units`, `perf_units`, `bib_units`, `files_units`, `history_units`, `agent_units`, `notes_units`, and `units`, which runs them (the server's parts without an instance; also that every route has a role case, `CAPS` is complete, and no unit check writes in the state folder every check sees, which would be the user's) |
+| Installing | `install` (the package built from the checkout, installed as a command three ways: its files, `--version`, a preview and forward search with it, `init`) |
 | Threads beside the instance checks | `standby`, `early`, `clean_standby`, `landscape`, `templates` (the page badge on a plain article and on stand-ins for a single-column and two two-column venue styles) |
 | Shared mode | `shared_helpers`, `shared_setup`, `shared_access`, `shared_sessions`, `shared_sandbox`, `shared_downloads`, `shared_notes`, `shared_editor`, `shared_rebuild`, `shared_commits`, `shared_files`, `shared_browser`, and `shared`, which runs them in two threads of their own |
 | The instance checks | `preview` (an instance on the scratch paper behind the hub; it starts the threads), then `main` |

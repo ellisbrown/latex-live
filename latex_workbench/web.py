@@ -187,7 +187,7 @@ def page_policy(page=b""):
     """The Content-Security-Policy of a response: frame_policy, scripts only from this server's own files (and the
     WebAssembly that PDF.js's worker compiles) and the inline scripts of page (an HTML page's bytes, as sent: the
     viewer's import map), each by its hash, no plugins, and no <base> that would move where the page's relative URLs
-    lead. Nothing else is restricted: the viewer sets styles inline. page is the checkout's own (never made from a
+    lead. Nothing else is restricted: the viewer sets styles inline. page is latex-workbench's own (never made from a
     request: its scripts would run), and its line ends are hashed as a browser reads them."""
     hashes = ""
     for m in INLINE_SCRIPT_RE.finditer(page):

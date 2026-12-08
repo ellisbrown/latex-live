@@ -110,8 +110,8 @@ notes runs again after it, and the view updates a little later.
   word you double-clicked when that word is in the line (else at the line's
   start).
   An entry of the bibliography opens its entry in the `.bib` file.
-- **Source to PDF:** the forward-search key in VS Code (setup step 5), `python3
-  forward.py FILE LINE`, or Show in PDF in the source pane scrolls the viewer
+- **Source to PDF:** the forward-search key in VS Code (setup step 5),
+  `latex-workbench forward FILE LINE`, or Show in PDF in the source pane scrolls the viewer
   to the line and highlights it.
 - **Landscape pages** (`pdflscape`'s `landscape` environment) show upright, and
   both directions work on them, as do the margin notes, the change highlights
