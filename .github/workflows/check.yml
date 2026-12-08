@@ -34,6 +34,10 @@ jobs:
           node-version: 22
       - uses: astral-sh/setup-uv@v10.4.2
       - run: python3 check.py static units install
+      - name: The package's metadata, as publish.yml uploads it
+        if: runner.os == 'Linux'
+        shell: bash
+        run: uv build -q -o "$RUNNER_TEMP/dist" && uvx twine check --strict "$RUNNER_TEMP"/dist/*
       - name: Install with the oldest Python (3.9), and run the command
         shell: bash
         run: |

@@ -80,7 +80,7 @@ def via_proxy(user, path, method="GET", body=None, origin=PUBLIC, headers=()):
 
 def with_token(token, path, method="GET", body=None, host=None, origin=None, port=SHARED_PORT):
     """A request with a token's cookie, on a loopback Host (127.0.0.1:port) unless host says otherwise."""
-    sent = ([("Host", host)] if host else []) + [("Cookie", f"latex_live={token}")] + ([("Origin", origin)] if origin else [])
+    sent = ([("Host", host)] if host else []) + [("Cookie", f"latex_workbench={token}")] + ([("Origin", origin)] if origin else [])
     return send(method, path, sent, body, port=port)
 
 
@@ -116,7 +116,7 @@ def as_editor(path):
 
 def shared_status(sh):
     """The shared document's status, as its owner gets it (GET status), or {} while there is no answer."""
-    r = send("GET", "/status/main.pdf", [("Cookie", f"latex_live={sh['token']}")], port=sh.get("port", SHARED_PORT), quiet=True)
+    r = send("GET", "/status/main.pdf", [("Cookie", f"latex_workbench={sh['token']}")], port=sh.get("port", SHARED_PORT), quiet=True)
     return _quiet(lambda: json.loads(r[2])) or {} if r and r[0] == 200 else {}
 
 
@@ -163,8 +163,8 @@ def note_ok(sh, uid, req, what):
 
 
 def commit_user(root, sha):
-    """The user whose edits a commit holds, from its Latex-Live-Shared trailer (None without exactly one)."""
-    trailer = re.findall(r"^Latex-Live-Shared: *(\S+) *$", git_out(root, "show", "-s", "--format=%B", sha), re.M)
+    """The user whose edits a commit holds, from its Latex-Workbench-Shared trailer (None without exactly one)."""
+    trailer = re.findall(r"^Latex-Workbench-Shared: *(\S+) *$", git_out(root, "show", "-s", "--format=%B", sha), re.M)
     return trailer[0] if len(trailer) == 1 else None
 
 

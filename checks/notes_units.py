@@ -81,8 +81,8 @@ def note_definition_checks():
 
 
 def declared_checks():
-    """The note macros a paper declares ("% latex-workbench: notes \\ab \\cd", or "% latex-live: notes ..." as before 0.5.0),
-    in any file it reads: names of letters only,
+    """The note macros a paper declares ("% latex-workbench: notes \\ab \\cd"; not "% latex-live: notes ...", its form
+    before 0.5.0), in any file it reads: names of letters only,
     at most MAX_DECLARED (the rest, and other words, are rejected); those it defines with one argument are note macros,
     labelled by their bold or tagged "XX:", beside \\todotxt's (whose labels stay as they were); the notes-free build
     blanks them (only them, by name) and todonotes' boxes, and has_notes counts them, but not todonotes alone. The Notes
@@ -93,7 +93,7 @@ def declared_checks():
     names, rejected = latex_report.declared_notes([DECLARED_MACROS, "%latex-workbench: notes \\TODO\n  %  latex-workbench:notes \\kl % \\mn\n"
                                                    "\\section{x} % latex-workbench: notes \\op\n% latex-workbench: notesx \\qr\n"
                                                    "% latex-live: notes \\st\n% latex-livex: notes \\uv\n"])
-    if names != ["ab", "cd", "ef", "gh", "TODO", "ij", "nope", "kl", "st"] or rejected != ["\\x1", "\\ab}\\input{x}"]:
+    if names != ["ab", "cd", "ef", "gh", "TODO", "ij", "nope", "kl"] or rejected != ["\\x1", "\\ab}\\input{x}"]:
         fail(f"declared_notes: {names}, rejected {rejected}")
     many = latex_report.declared_notes(["% latex-workbench: notes " + " ".join(f"\\m{chr(97 + i // 26)}{chr(97 + i % 26)}" for i in range(70))
                                         + " \\todotxt"])

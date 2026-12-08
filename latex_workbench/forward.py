@@ -1,5 +1,5 @@
 """Forward search: show a source line in the browser viewer (SyncTeX). `latex-workbench forward FILE LINE`, which the
-"LaTeX: show line in PDF" VS Code task runs (from a checkout: forward.py FILE LINE).
+"LaTeX: show line in PDF" VS Code task runs.
 
 Finds the paper root (nearest ancestor of FILE with build/*-live.synctex.gz),
 maps FILE:LINE to boxes in the most recently built job that contains it, and

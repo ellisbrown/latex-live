@@ -8,7 +8,7 @@ preview on one port. It is built on `latexmk -pvc`, SyncTeX and PDF.js, builds
 in a TeX Live 2024 image close to Overleaf's, and needs no editor extension and
 nothing beyond Python's standard library.
 
-![latex-workbench in its light and dark themes: a two-column paper with coauthors' notes in margin bubbles and in the sidebar](docs/preview.png)
+![latex-workbench in its light and dark themes: a two-column paper with coauthors' notes in margin bubbles and in the sidebar](https://raw.githubusercontent.com/ellisbrown/latex-workbench/main/docs/preview.png)
 
 ## Features
 
@@ -37,59 +37,60 @@ nothing beyond Python's standard library.
 ## Quick start
 
 On Linux, with Python 3.9+, latexmk, poppler-utils, git and rootless podman (on
-macOS, MacTeX instead of podman: [setup](docs/setup.md#1-check-the-prerequisites)):
+macOS, MacTeX instead of podman: [setup](https://github.com/ellisbrown/latex-workbench/blob/main/docs/setup.md#1-check-the-prerequisites)):
 
 ```bash
-uv tool install git+https://github.com/ellisbrown/latex-live   # or: pipx install git+https://github.com/ellisbrown/latex-live
-podman pull docker.io/minidocks/texlive:2024-full               # once: 4.6 GB, about 8 GB on disk
+uv tool install latex-workbench                    # or: pipx install latex-workbench
+podman pull docker.io/minidocks/texlive:2024-full  # once: 4.6 GB, about 8 GB on disk
 cd <paper> && latex-workbench --no-open
 ```
 
 Open the `http://localhost:44100/p/...?t=...` URL that it prints (on a remote
 machine, forward port 44100 first). `latex-workbench init` in the paper's folder
 writes the VS Code tasks that start the preview when you open the folder, and
-the key that shows the editor's line in the PDF. [docs/setup.md](docs/setup.md)
+the key that shows the editor's line in the PDF. [docs/setup.md](https://github.com/ellisbrown/latex-workbench/blob/main/docs/setup.md)
 has the full steps, for a person or a coding agent: prerequisites, the VS Code
 tasks, port forwarding, and troubleshooting.
 
-To run it from a checkout instead (to change it, or to follow `main`):
-`git clone https://github.com/ellisbrown/latex-live ~/.local/share/latex-workbench`,
-then `python3 ~/.local/share/latex-workbench/live.py --no-open` (and `live.py init`).
+To follow `main` instead, or to change it: `git clone
+https://github.com/ellisbrown/latex-workbench`, then `uv tool install -e
+./latex-workbench` (a `git pull` then updates the command).
 
-latex-workbench was called latex-live before 0.5.0. An existing setup (its
-checkout, VS Code tasks, `LATEX_LIVE_*` settings and state folder) keeps
-working as it is: see [From latex-live](docs/setup.md#from-latex-live-before-050).
+latex-workbench was called latex-live before 0.5.0, and 0.5.0 reads nothing
+under the old names: to move a setup from before (the state folder,
+`LATEX_LIVE_*` settings, VS Code tasks), see
+[From latex-live](https://github.com/ellisbrown/latex-workbench/blob/main/docs/setup.md#from-latex-live-before-050).
 
 ## Documentation
 
-- [Setup](docs/setup.md): installing, the VS Code tasks, ports and the token,
+- [Setup](https://github.com/ellisbrown/latex-workbench/blob/main/docs/setup.md): installing, the VS Code tasks, ports and the token,
   options and environment variables, updating, keeping the TeX image, and
-  [troubleshooting](docs/setup.md#troubleshooting).
-- [The viewer](docs/viewer.md): the layout, the bars and ⋯ menus, notes and the
+  [troubleshooting](https://github.com/ellisbrown/latex-workbench/blob/main/docs/setup.md#troubleshooting).
+- [The viewer](https://github.com/ellisbrown/latex-workbench/blob/main/docs/viewer.md): the layout, the bars and ⋯ menus, notes and the
   notes-free view, the source pane, change highlights and comparing, downloads
   and the review copy, the sidebar, page limits and checks, and keyboard
   shortcuts.
-- [Agent plugins](docs/agent-plugins.md): polishing a selection with a model of
+- [Agent plugins](https://github.com/ellisbrown/latex-workbench/blob/main/docs/agent-plugins.md): polishing a selection with a model of
   your choice, and how to write the plugin (or have your coding agent write it).
-- [Shared mode](docs/shared-mode.md): roles and what each sees, setting it up
+- [Shared mode](https://github.com/ellisbrown/latex-workbench/blob/main/docs/shared-mode.md): roles and what each sees, setting it up
   behind a reverse proxy or with personal links, the security model, and
   running it as a service.
-- [Contributing](CONTRIBUTING.md): the workflow, how the pieces fit together,
+- [Contributing](https://github.com/ellisbrown/latex-workbench/blob/main/CONTRIBUTING.md): the workflow, how the pieces fit together,
   and the rules for changing latex-workbench.
 
 ## Status
 
 latex-workbench is at 0.x (`latex-workbench --version`): no stability promise
-yet. Releases are tagged `v<VERSION>`; track `main` to follow development.
+yet. Releases are tagged `v<VERSION>` and published on PyPI; track `main` to follow development.
 Previews work on Linux and on macOS with MacTeX on the host; shared mode needs rootless podman
 (and Linux for trusted-proxy identity headers). Known limits:
 
 - Notes are the paper's one-argument note macros: those that go through `\todotxt`,
-  and those it [declares](docs/viewer.md#notes) in a comment.
-- Page limits are built in for [fifteen venues](docs/viewer.md#page-limit-and-space);
+  and those it [declares](https://github.com/ellisbrown/latex-workbench/blob/main/docs/viewer.md#notes) in a comment.
+- Page limits are built in for [fifteen venues](https://github.com/ellisbrown/latex-workbench/blob/main/docs/viewer.md#page-limit-and-space);
   pass `--page-limit` for others.
 
-Planned work is in the [issues](https://github.com/ellisbrown/latex-live/issues).
+Planned work is in the [issues](https://github.com/ellisbrown/latex-workbench/issues).
 
 latex-workbench is under the MIT License (`LICENSE`). PDF.js (Apache-2.0, in
 `latex_workbench/pdfjs/`) and CodeMirror 6 (MIT, in `latex_workbench/codemirror/`) are vendored as published;

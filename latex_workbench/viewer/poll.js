@@ -210,7 +210,7 @@ export async function poll() {
     $("texImage").hidden = !info.texImage; // builds fall back to the host's TeX; SyncTeX may not work
     $("texImage").title = info.texImage || "";
     $("texImage").textContent = info.texImage?.startsWith("no synctex") ? "⚠ no SyncTeX" : "⚠ TeX image missing";
-    const running = info.latexWorkbench || info.latexLive; // (latexLive: a preview from before 0.5.0, still running after an update)
+    const running = info.latexWorkbench;
     $("updated").hidden = !running?.updated || isCollaborator(); // (only the owner can restart the preview)
     $("versionInfo").textContent = running ? `latex-workbench ${running.version}` : "";
     if (info.building) liveStatus(isDiff ? "building diff…" : "building…", "busy");

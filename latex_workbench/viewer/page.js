@@ -8,7 +8,7 @@ export const $ = (id) => document.getElementById(id);
 // Under the hub (one port for every preview): "/p/<paper id>/". Settings tied to a paper are kept
 // per paper then, since every paper shares the hub's origin.
 export const hubBase = location.pathname.match(/^\/p\/[^/]+\//)?.[0] || "";
-// Someone new to latex-workbench in this browser: nothing remembered yet, under either name (storage.js).
+// Someone new to latex-workbench in this browser: nothing remembered yet (storage.js).
 export const firstVisit = !remembered;
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export const IS_MAC = /^Mac|^iP/.test(navigator.platform); // (Cmd there, Ctrl elsewhere)

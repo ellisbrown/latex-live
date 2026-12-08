@@ -104,7 +104,7 @@ def landscape_run(tmp):
     def ask(path, method="GET"):  # (this preview's own port; with the token as the cookie, a POST needs no Origin)
         conn = http.client.HTTPConnection("127.0.0.1", LANDSCAPE_PORT + 1, timeout=60)
         conn.request(method, path, "{}" if method == "POST" else None,
-                     {"Cookie": f"latex_live={token}", **({"Content-Type": "application/json"} if method == "POST" else {})})
+                     {"Cookie": f"latex_workbench={token}", **({"Content-Type": "application/json"} if method == "POST" else {})})
         r = conn.getresponse()
         data = r.read()
         conn.close()

@@ -218,7 +218,7 @@ def standby_run(tmp):
 
         def lookup(path):  # (this preview's own port)
             conn = http.client.HTTPConnection("127.0.0.1", own, timeout=30)
-            conn.request("GET", path, headers={"Cookie": f"latex_live={token}"})
+            conn.request("GET", path, headers={"Cookie": f"latex_workbench={token}"})
             data = conn.getresponse().read()
             conn.close()
             return json.loads(data)
@@ -349,7 +349,7 @@ def timing_check(log, port, token):
             or [int(ms) for _, ms in events] != sorted(int(ms) for _, ms in events) or int(events[0][1]) < 0:
         fail(f"the timing line of a build of two passes from the warm standby: {line}")
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
-    conn.request("GET", "/status/main.pdf", headers={"Cookie": f"latex_live={token}"})
+    conn.request("GET", "/status/main.pdf", headers={"Cookie": f"latex_workbench={token}"})
     now = json.loads(conn.getresponse().read()).get("timing", {}).get("now")
     conn.close()
     if not isinstance(now, float) or abs(now - time.time()) > 5:

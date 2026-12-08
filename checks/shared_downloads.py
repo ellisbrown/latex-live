@@ -76,7 +76,7 @@ def review_shared_checks(sh):
     pass loads no package that the paper's TeX wrote, and the host's TeX never runs."""
     root = sh["root"]
     wait_for("the shared copy's build to settle", lambda: settled(sh), timeout=120)
-    proxy, owner = [("Host", PROXY_HOST), ("X-Test-User", "vw")], [("Cookie", f"latex_live={sh['token']}")]
+    proxy, owner = [("Host", PROXY_HOST), ("X-Test-User", "vw")], [("Cookie", f"latex_workbench={sh['token']}")]
     for path in ("/review", "/export"):  # (a GET through the proxy with neither header: all another site's page sends over http)
         for headers, what in ((proxy, "through the proxy"), (proxy + [("Sec-Fetch-Site", "same-origin")], "Sec-Fetch-Site: same-origin"),
                               (owner, "with the owner's token")):

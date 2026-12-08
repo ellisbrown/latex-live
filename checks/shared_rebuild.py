@@ -15,7 +15,7 @@ import sys
 import threading
 import time
 
-from .base import DECOY_PORT, ENV, HERE, PACKAGE, fail, ok, prints_token, wait_for
+from .base import DECOY_PORT, ENV, PACKAGE, fail, ok, prints_token, wait_for
 from .helpers import editor_calls, mtime_ns, patched, put, put_bytes, read_bytes, read_text, stop, texlive_image
 from .shared_helpers import expect, instance_containers, quiet_log, settled, shared_status, with_token
 from .shared_setup import BIBDATA_NAME
@@ -273,7 +273,7 @@ def lock_spoof_checks(sh):
             f.truncate()
             f.write(json.dumps({"port": DECOY_PORT, "pid": sh["proc"].pid}))
         try:
-            again = subprocess.run([sys.executable, os.path.join(HERE, "live.py"), "main.tex", "--no-build", "--no-open", "--port",
+            again = subprocess.run([sys.executable, os.path.join(PACKAGE, "live.py"), "main.tex", "--no-build", "--no-open", "--port",
                                     str(sh["port"])], cwd=sh["root"], env=sh["env"], capture_output=True, text=True, timeout=60)
         finally:
             with open(path, "r+") as f:
@@ -284,7 +284,7 @@ def lock_spoof_checks(sh):
     out = again.stdout + again.stderr
     if not got:
         fail(f"a second instance never asked the port in the forged lock file whether it answers (so this check proves nothing):\n{out}")
-    if any(prints_token(text) or "latex_live=" in text for text in got):
+    if any(prints_token(text) or "latex_workbench=" in text for text in got):
         fail("a second instance sent a token to the port in a forged lock file")
     if prints_token(out):
         fail("a second instance that found a forged lock file printed a token")

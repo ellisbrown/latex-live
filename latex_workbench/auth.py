@@ -19,8 +19,7 @@ from . import config
 
 def load_token():
     """Stable per-user secret, so the viewer URL can be bookmarked. All checkouts share it: the
-    browser keeps one cookie per host, whatever the port. A token from before (./token next to
-    live.py) carries over, so its URLs and cookies keep working."""
+    browser keeps one cookie per host, whatever the port."""
     token = (config.read_text(config.TOKEN_FILE) or "").strip()
     if token:
         return token
@@ -30,10 +29,7 @@ def load_token():
             return token
         sys.exit(f"latex-workbench: {config.TOKEN_FILE} is empty; delete it and start again")
     os.makedirs(config.STATE, mode=0o700, exist_ok=True)
-    # (a checkout from before 0.1.1 kept it next to live.py, above this package; installed, nothing is)
-    root = os.path.dirname(config.HERE)
-    old = config.read_text(os.path.join(root, "token")) if os.path.isfile(os.path.join(root, "live.py")) else None
-    token = (old or "").strip() or secrets.token_urlsafe(16)
+    token = secrets.token_urlsafe(16)
     # Written whole to a file of its own, then linked into place: another instance starting at the
     # same time reads either no token or all of it, and whichever links first wins.
     fd, tmp = tempfile.mkstemp(dir=config.STATE, prefix=".token-")
@@ -96,8 +92,7 @@ def unb64(text):
 
 def session_mac(key, payload):
     """The signature of a session cookie's payload, an HMAC keyed with the token it was issued for."""
-    # (named as before 0.5.0: a session must work with previews of either version, which take over the hub from each other)
-    digest = hmac.new(key.encode("utf-8", "surrogatepass"), b"latex-live session\0" + payload.encode(), hashlib.sha256).digest()
+    digest = hmac.new(key.encode("utf-8", "surrogatepass"), b"latex-workbench session\0" + payload.encode(), hashlib.sha256).digest()
     return b64(digest[:24])
 
 

@@ -97,7 +97,7 @@ def templates_run(tmp):
         conn = http.client.HTTPConnection("127.0.0.1", TEMPLATES_PORT + 1, timeout=60)
         try:
             conn.request("GET" if body is None else "POST", path, None if body is None else json.dumps(body),
-                         {"Cookie": f"latex_live={token}", **({} if body is None else {"Content-Type": "application/json"})})
+                         {"Cookie": f"latex_workbench={token}", **({} if body is None else {"Content-Type": "application/json"})})
             r = conn.getresponse()
             data = r.read()
         except OSError:  # (not listening yet)

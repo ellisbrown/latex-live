@@ -43,8 +43,8 @@ def enabled():
 
 def plugin_env():
     """The plugin's environment: BASE_ENV and the names in LATEX_WORKBENCH_AGENT_ENV, of those set; never a setting of
-    latex-workbench's, under either name (the token's folder, the users file)."""
-    names = [*BASE_ENV, *(n for n in config.AGENT_ENV if not n.startswith((config.PREFIX, config.OLD_PREFIX)))]
+    latex-workbench's (the token's folder, the users file)."""
+    names = [*BASE_ENV, *(n for n in config.AGENT_ENV if not n.startswith(config.PREFIX))]
     return {n: os.environ[n] for n in names if n in os.environ}
 
 

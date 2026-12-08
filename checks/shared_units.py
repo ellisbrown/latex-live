@@ -762,8 +762,7 @@ def shutdown_tool_checks():
         standby.stop_tex(QuickProc(), {"host": False, "env": {"LATEX_WORKBENCH_RUN": "sb-1"}})
     if removed != [("latex-workbench.run=sb-1",)]:
         fail(f"stop_tex skipped remove_containers after a clean proc.wait: {removed}")
-    # (cid1 carries both names of the label, as tex-exec gives them since 0.5.0; cid2 only the name from before then)
-    ps_answers = {"label=latex-workbench.instance=test": ["cid1\n", "cid1\n", ""], "label=latex-live.instance=test": ["cid1\ncid2\n"]}
+    ps_answers = {"label=latex-workbench.instance=test": ["cid1\ncid2\n", "cid1\n", ""]}
     rm_calls = []
 
     def fake_run(argv, **kw):
@@ -777,10 +776,5 @@ def shutdown_tool_checks():
             patched(standby.subprocess, run=fake_run), patched(standby.time, sleep=lambda _: None):
         standby.remove_containers("latex-workbench.instance=test")
     if len(rm_calls) != 2 or not all("--ignore" in argv and "cid1" in argv for argv in rm_calls) or "cid2" not in rm_calls[0]:
-        fail(f"remove_containers did not retry with --ignore until the containers disappeared, under either name of the"
-             f" label: {rm_calls}")
-    families = [standby.label_families(labels) for labels in (("latex-workbench.run=a", "x=1"), ("latex-live.early=b",), ("x=1",))]
-    if families != [[("latex-workbench.run=a", "x=1"), ("latex-live.run=a", "x=1")],
-                    [("latex-live.early=b",), ("latex-workbench.early=b",)], [("x=1",)]]:
-        fail(f"a label's two names (latex-workbench.*, latex-live.*): {families}")
+        fail(f"remove_containers did not retry with --ignore until the containers disappeared: {rm_calls}")
     ok("shutdown stops active tool clients, refuses new ones while leaving git usable, and container cleanup retries with --ignore")

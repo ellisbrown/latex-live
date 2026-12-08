@@ -127,8 +127,8 @@ def browser_checks(url, editor=True, answer=None, who="the viewer", cites=False)
           " when a key is not in the bibliography, and opens the entry in the Refs tab, from the card and from the palette,"
           " legible in both themes" if cites else "")
        + ("; where to cut fails quietly when drawing a page is cancelled, and two looks at once mark each spot once; what"
-          " a browser remembered before 0.5.0 (latex-live:*) carries over once, and a preview from before then still shows"
-          " its version and \"restart to update\"" if not answer else ""))
+          " the browser remembers is under latex-workbench:* only (latex-live:* keys are ignored), and the viewer shows the"
+          " preview's version and \"restart to update\"" if not answer else ""))
 
 
 def declared_note_checks(url, shots=None):
@@ -235,64 +235,56 @@ def cut_checks(page, url, errors):
 
 
 def storage_checks(open_page, url, errors):
-    """What a browser remembered for the viewer before 0.5.0 (latex-live:* keys): on its first load, the viewer copies
-    each key whose new name (latex-workbench:*) has nothing yet, keeps the old ones, and uses them (the theme, the welcome
-    guide's state); it reads a key's old name when the new one has nothing (an older viewer, still open, writes there),
-    but not once it removed the key. And against a preview from before 0.5.0 (whose /status says latexLive), it still
-    shows the version and "restart to update"."""
+    """What a browser remembers for the viewer is under latex-workbench:* only: keys named latex-live:* (from before
+    0.5.0) are neither read nor copied, and a key the viewer removes (storage.js unstore) is gone on the next load. And
+    the viewer shows the version of the preview that answers /status, and "restart to update" when it says so."""
     # (these pages don't list themselves as present: the owner has at most four pages listed, which the other checks take)
     absent = lambda route: route.fulfill(status=200, content_type="application/json", body="{}")
     page = open_page()
     page.route("**/presence", absent)
     seed = """if (!sessionStorage.getItem("check:seeded")) {
       sessionStorage.setItem("check:seeded", "1");
-      localStorage.setItem("latex-live:theme", "dark"); localStorage.setItem("latex-live:welcome", "hidden");
-      localStorage.setItem("latex-live:tint", "paper"); localStorage.setItem("latex-workbench:tint", "sage");
+      localStorage.setItem("latex-live:theme", "dark"); localStorage.setItem("latex-workbench:tint", "sage");
     }"""
     look = "[document.documentElement.dataset.theme, document.documentElement.dataset.tint, " \
-           "...['latex-workbench:theme', 'latex-live:theme', 'latex-workbench:tint', 'latex-live:tint', 'latex-workbench:migrated']" \
-           ".map((k) => localStorage.getItem(k)), !document.getElementById('welcome') || document.getElementById('welcome').hidden]"
+           "...['latex-workbench:theme', 'latex-live:theme', 'latex-workbench:tint']" \
+           ".map((k) => localStorage.getItem(k)), Object.keys(localStorage).filter((k) => k.startsWith('latex-workbench:')).length]"
     try:
         page.add_init_script(seed)
         page.goto(url)
         page.wait_for_selector(".page canvas", timeout=30_000)
         first = page.evaluate(look)
-        if first != ["dark", "sage", "dark", "dark", "sage", "paper", "1", True]:
-            errors.append(f"the viewer's first load with what a browser remembered before 0.5.0 (theme, tint, their keys"
-                          f" new and old, migrated, welcome hidden): {first}")
-        # What an older viewer, still open, writes under the old name only, is read (the new name first).
-        page.evaluate("localStorage.removeItem('latex-workbench:theme'); localStorage.setItem('latex-live:theme', 'dark')")
+        if first[:5] != ["light", "sage", None, "dark", "sage"]:
+            errors.append(f"the viewer's first load with a latex-live:theme key and latex-workbench:tint (theme, tint, the keys"
+                          f" latex-workbench:theme, latex-live:theme, latex-workbench:tint): {first}")
+        page.evaluate("localStorage.setItem('latex-workbench:theme', 'dark')")
         page.reload()
         page.wait_for_selector(".page canvas", timeout=30_000)
-        again = page.evaluate(look)
-        if again[0] != "dark" or again[2] is not None:
-            errors.append(f"the viewer doesn't read a key under its name before 0.5.0 when the new one has nothing: {again}")
-        # A key the viewer removes (storage.js unstore) stays removed, though its old name keeps its value.
+        if (again := page.evaluate(look))[0] != "dark":
+            errors.append(f"the viewer doesn't use latex-workbench:theme: {again}")
         page.evaluate("import(new URL('viewer/storage.js', document.baseURI)).then((s) => s.unstore('theme'))")
         page.reload()
         page.wait_for_selector(".page canvas", timeout=30_000)
-        last = page.evaluate(look)
-        if last[0] != "light" or last[3] != "dark":
-            errors.append(f"a key the viewer removed came back from its name before 0.5.0 on the next load: {last}")
+        if (last := page.evaluate(look))[0] != "light" or last[2] is not None:
+            errors.append(f"a key the viewer removed (unstore) is still there on the next load: {last}")
     finally:
         page.close()
     page = open_page()
     page.route("**/presence", absent)
     try:
-        def older_status(route):
+        def newer_status(route):
             r = route.fetch()
             body = json.loads(r.body())
-            running = body.pop("latexWorkbench", None)
-            if running is not None:
-                body["latexLive"] = {**running, "version": "0.4.51", "updated": True}
+            if body.get("latexWorkbench") is not None:
+                body["latexWorkbench"] = {**body["latexWorkbench"], "version": "9.9.9", "updated": True}
             route.fulfill(response=r, body=json.dumps(body))
-        page.route("**/status/**", older_status)
+        page.route("**/status/**", newer_status)
         page.goto(url)
         page.wait_for_selector(".page canvas", timeout=30_000)
-        page.wait_for_function("document.getElementById('versionInfo').textContent === 'latex-workbench 0.4.51'", timeout=10_000)
+        page.wait_for_function("document.getElementById('versionInfo').textContent === 'latex-workbench 9.9.9'", timeout=10_000)
         if page.evaluate("document.getElementById('updated').hidden"):
-            errors.append("against a preview from before 0.5.0 (/status with latexLive), the viewer doesn't show \"restart to update\"")
-        page.unroute("**/status/**", older_status)
+            errors.append("with /status saying the code was updated, the viewer doesn't show \"restart to update\"")
+        page.unroute("**/status/**", newer_status)
         page.goto("about:blank")  # (stops the polling: no route handler is left waiting when the page closes)
     finally:
         page.close()

@@ -12,7 +12,7 @@ import socket
 import subprocess
 import sys
 
-from .base import ENV, HERE, PACKAGE, REBUILD_PORT, SECRETS, SHARED_PORT, fail, ok, prints_token, wait_for
+from .base import ENV, PACKAGE, REBUILD_PORT, SECRETS, SHARED_PORT, fail, ok, prints_token, wait_for
 from .helpers import agent_example, editor_stub, git, git_out, make_state, put, read_json_file, start, stop, texlive_image, write_text
 from .shared_helpers import (
     PROXY_HOST, PUBLIC, commit_user, expect, expect_dict, recorded, send, shared_status, with_token, write_users)
@@ -185,8 +185,8 @@ def tex_exec_check(tmp):
         fail(f"tex-exec without the image no longer falls back to the host's tool: {fallback.stderr}")
     if not required.returncode or not required.stderr.strip():
         fail(f"tex-exec with LATEX_WORKBENCH_REQUIRE_IMAGE=1 and no image ran the host's tool or said nothing (exit {required.returncode})")
-    if not subprocess.run(cmd, cwd=tmp, env={**ENV, "LATEX_LIVE_REQUIRE_IMAGE": "1"}, capture_output=True, timeout=60).returncode:
-        fail("tex-exec with LATEX_LIVE_REQUIRE_IMAGE=1 (its name before 0.5.0) and no image ran the host's tool")
+    if subprocess.run(cmd, cwd=tmp, env={**ENV, "LATEX_LIVE_REQUIRE_IMAGE": "1"}, capture_output=True, timeout=60).returncode:
+        fail("tex-exec reads LATEX_LIVE_REQUIRE_IMAGE (the setting's name before 0.5.0): without the image, it refused the host's tool")
     stub = os.path.join(tmp, "podman-stub")
     os.makedirs(stub)
     with open(os.path.join(stub, "podman"), "w") as f:  # (the image exists; a run prints its arguments, one per line)
@@ -199,7 +199,7 @@ def tex_exec_check(tmp):
     os.makedirs(os.path.join(root, "sub", "deeper", ".private"))
     sandbox = {"SANDBOX": "1", "BUILD": "out", "INSTANCE": "check-1", "RUN": "main-7", "TIMEOUT": "60"}
 
-    def confine(prefix):  # (the settings by their names, or by those before 0.5.0: a preview started then runs it too)
+    def confine(prefix):  # (the settings by their names; by those before 0.5.0, LATEX_LIVE_*, they are not read)
         return subprocess.run([os.path.join(PACKAGE, "tex-exec"), "localhost/latex-workbench-check:none", root, "pdflatex", "x.tex"], cwd=root,
                               env={**ENV, **{prefix + k: v for k, v in sandbox.items()}, "PATH": stub + os.pathsep + ENV.get("PATH", os.defpath)},
                               capture_output=True, text=True, timeout=60)
@@ -212,7 +212,7 @@ def tex_exec_check(tmp):
             "/tmp:rw,size=512m,mode=1777", "HOME=/tmp", "TEXMFVAR=/tmp/texmf-var", "--memory-swap=4g",
             "--cap-drop=all", "--security-opt=no-new-privileges", "--pids-limit=512", "--memory=4g", "--cpus=2",
             "fsize=1073741824:1073741824", "--timeout=60", "latex-workbench.instance=check-1", "latex-workbench.run=main-7",
-            "latex-workbench.kind=main", "latex-live.instance=check-1", "latex-live.run=main-7", "latex-live.kind=main",
+            "latex-workbench.kind=main",
             f"{root}:{root}:ro", f"{root}/out:{root}/out", "openin_any=p", "openout_any=p", "shell_escape=f")
     hidden = {f"{root}/.git", f"{root}/.env", f"{root}/sub/.secret.bib", f"{root}/sub/deeper/.private"}  # (podman's mask)
     args = confined.stdout.splitlines()
@@ -220,17 +220,17 @@ def tex_exec_check(tmp):
     if masks != [hidden]:
         fail(f"tex-exec with LATEX_WORKBENCH_SANDBOX=1 masks {masks}, not the paper's dot entries {hidden}")
     if (confined.returncode or not all(w in args for w in want) or f"{root}:{root}" in args
-            or any("seccomp" in a or a == "--privileged" for a in args)
+            or any("seccomp" in a or a == "--privileged" or a.startswith("latex-live.") for a in args)
             or args[-3:] != ["localhost/latex-workbench-check:none", "pdflatex", "x.tex"]):
         fail(f"tex-exec with LATEX_WORKBENCH_SANDBOX=1 runs podman with {args} (exit {confined.returncode}), not with all of {want}"
              " (and the paper only read-only, and seccomp left on)")
-    if confined_before.stdout != confined.stdout or confined_before.returncode:
-        fail(f"tex-exec given the settings by their names before 0.5.0 (LATEX_LIVE_*) runs podman with {confined_before.stdout.split()}")
+    if confined_before.returncode or "--read-only" in confined_before.stdout.split() or "latex-workbench.instance=check-1" in confined_before.stdout:
+        fail(f"tex-exec reads the settings by their names before 0.5.0 (LATEX_LIVE_*): it runs podman with {confined_before.stdout.split()}")
     if started[:1] != [os.path.join(PACKAGE, "tex-exec")]:
         fail(f"tools.container_argv in shared mode is {started}, not through tex-exec")
     ok("tex-exec refuses the host's TeX when shared mode requires the image, and confines the container there (the owner's"
-       " uid, the paper and the root file system read-only, limits, labels under both their names, 10 minutes at most),"
-       " also given its settings by their names before 0.5.0")
+       " uid, the paper and the root file system read-only, limits, latex-workbench.* labels, 10 minutes at most), and"
+       " reads none of its settings by their names before 0.5.0 (LATEX_LIVE_*)")
 
 
 def refusal_checks(sh):
@@ -240,25 +240,25 @@ def refusal_checks(sh):
     no_state = {k: v for k, v in sh["env"].items() if k != "LATEX_WORKBENCH_STATE"}
     no_uid = {k: v for k, v in sh["env"].items() if k != "LATEX_WORKBENCH_PROXY_UID"}
     cases = [({**no_state, "XDG_CONFIG_HOME": config}, "LATEX_WORKBENCH_STATE", "the default state folder"),
-             ({**no_state, "XDG_CONFIG_HOME": config, "LATEX_LIVE_STATE": os.path.join(config, "latex-live")}, "LATEX_WORKBENCH_STATE",
-              "the default state folder from before 0.5.0 (latex-live), named by LATEX_LIVE_STATE")]
+             ({**no_state, "XDG_CONFIG_HOME": config, "LATEX_LIVE_STATE": os.path.join(config, "elsewhere")}, "LATEX_WORKBENCH_STATE",
+              "the default state folder, though LATEX_LIVE_STATE (its setting's name before 0.5.0, not read) names another")]
     if sys.platform.startswith("linux"):
         cases.append((no_uid, "LATEX_WORKBENCH_PROXY_UID", "the identity header without LATEX_WORKBENCH_PROXY_UID"))
     for env, word, what in cases:
-        r = subprocess.run([sys.executable, os.path.join(HERE, "live.py"), "main.tex", "--no-build", "--no-open", "--port",
+        r = subprocess.run([sys.executable, os.path.join(PACKAGE, "live.py"), "main.tex", "--no-build", "--no-open", "--port",
                             str(SHARED_PORT)], cwd=sh["root"], env=env, capture_output=True, text=True, timeout=60)
         if not r.returncode or word not in r.stdout + r.stderr:
             fail(f"a shared instance with {what} exited {r.returncode} without refusing (naming {word}):\n{r.stdout + r.stderr}")
-    if os.path.exists(os.path.join(config, "latex-workbench")) or os.path.exists(os.path.join(config, "latex-live")):
+    if os.path.exists(os.path.join(config, "latex-workbench")) or os.path.exists(os.path.join(config, "elsewhere")):
         fail("a shared instance refused for the default state folder still wrote there")
-    ok("a shared instance refuses the default state folder (also latex-live's, from before 0.5.0)"
+    ok("a shared instance refuses the default state folder (whatever LATEX_LIVE_STATE, not read, says)"
        + (", and the identity header without LATEX_WORKBENCH_PROXY_UID" if len(cases) > 2 else ""))
 
 
 def host_tex_check(sh):
     """Shared mode refuses --host-tex: collaborators' LaTeX must not run in the host's TeX, which can read
     the owner's files."""
-    proc = subprocess.Popen([sys.executable, os.path.join(HERE, "live.py"), "appendix.tex", "--host-tex", "--no-open", "--port",
+    proc = subprocess.Popen([sys.executable, os.path.join(PACKAGE, "live.py"), "appendix.tex", "--host-tex", "--no-open", "--port",
                              str(SHARED_PORT)], cwd=sh["root"], env=sh["env"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, start_new_session=True)
     try:
@@ -291,7 +291,7 @@ def shared_start_checks(sh, own, hub_token):
     """The shared-mode instance's build and start: hardened, alone on exactly its port (none other when it
     is taken), loopback peers only, its public URL printed and no token anywhere (nor when another instance
     finds it running), no part in the hub, and the edits it found uncommitted committed as the owner's."""
-    root, cookie = sh["root"], [("Cookie", f"latex_live={sh['token']}")]
+    root, cookie = sh["root"], [("Cookie", f"latex_workbench={sh['token']}")]
 
     def published():
         if sh["proc"].poll() is not None:  # (e.g. its port is taken, perhaps as another program's ephemeral port)
@@ -351,14 +351,14 @@ def shared_start_checks(sh, own, hub_token):
     owner = "Owner Example <owner@example.org>"
     if (len(found) != 1 or found[0][0][:2] != [owner, owner] or "people.tex" not in found[0][0][2]
             or found[0][1:] != ("unattributed", ["people.tex"])):
-        fail(f"the edit found uncommitted at the start is not one commit of people.tex, as the owner's (Latex-Live-Shared:"
+        fail(f"the edit found uncommitted at the start is not one commit of people.tex, as the owner's (Latex-Workbench-Shared:"
              f" unattributed): {found}")
     sh["base"] = shas[0]  # (the users' commits come after it: commit_checks)
     with open(os.path.join(root, "refs.bib"), "a") as f:
         f.write(LATER_CHANGE)
     ok("the edit found uncommitted at the start is committed then, as the owner's, alone")
 
-    second = subprocess.Popen([sys.executable, os.path.join(HERE, "live.py"), "appendix.tex", "--no-build", "--no-open", "--port",
+    second = subprocess.Popen([sys.executable, os.path.join(PACKAGE, "live.py"), "appendix.tex", "--no-build", "--no-open", "--port",
                                str(SHARED_PORT)], cwd=root, env=sh["env"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                               start_new_session=True)
     try:
@@ -371,13 +371,13 @@ def shared_start_checks(sh, own, hub_token):
     if f"{second.pid}.json" in recorded(sh["state"]):
         fail("the instance that found its port taken is still listed")
     ok("a shared-mode instance whose port is taken says so and exits")
-    portless = subprocess.run([sys.executable, os.path.join(HERE, "live.py"), "appendix.tex", "--no-build", "--no-open"],
+    portless = subprocess.run([sys.executable, os.path.join(PACKAGE, "live.py"), "appendix.tex", "--no-build", "--no-open"],
                               cwd=root, env=sh["env"], capture_output=True, text=True, timeout=60)
     if not portless.returncode or "--port" not in portless.stdout + portless.stderr:
         fail(f"a shared-mode instance without --port exited {portless.returncode} without asking for it:\n"
              f"{portless.stdout + portless.stderr}")
     ok("a shared-mode instance needs --port (it never takes the hub's)")
-    again = subprocess.run([sys.executable, os.path.join(HERE, "live.py"), "main.tex", "--no-build", "--no-open", "--port",
+    again = subprocess.run([sys.executable, os.path.join(PACKAGE, "live.py"), "main.tex", "--no-build", "--no-open", "--port",
                             str(SHARED_PORT)], cwd=root, env=sh["env"], capture_output=True, text=True, timeout=60)
     out = again.stdout + again.stderr
     if again.returncode or "already running" not in out or PUBLIC not in out or prints_token(out):
@@ -389,7 +389,7 @@ def shared_start_checks(sh, own, hub_token):
     address = outside_address()
     if not address:
         return print("skip: no network address here, so the loopback-only check is not made", flush=True)
-    control = send("GET", "/docs", [("Host", f"localhost:{own}"), ("Cookie", f"latex_live={hub_token}")], port=own, addr=address,
+    control = send("GET", "/docs", [("Host", f"localhost:{own}"), ("Cookie", f"latex_workbench={hub_token}")], port=own, addr=address,
                    timeout=5, quiet=True)
     answer = send("GET", "/me", [("Host", f"localhost:{SHARED_PORT}")] + cookie, addr=address, timeout=5, quiet=True)
     if answer is not None:

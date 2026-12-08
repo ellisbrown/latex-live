@@ -13,7 +13,7 @@ from .latex import brace_group, parsed_file, project_macros, read_tex, strip_com
 from .synctex import synctex_boxes
 
 
-LAYOUT_RE = re.compile(r"^latex-(?:workbench|live) layout: (.+)$", re.M)  # (latex-live: in a log from before 0.5.0)
+LAYOUT_RE = re.compile(r"^latex-workbench layout: (.+)$", re.M)
 
 
 def layout(paper_root, pdf_name, cache={}):

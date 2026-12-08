@@ -87,7 +87,6 @@ def status(server, pdf_name):
     info["push"] = base_status(server, pdf_name, "push", build=False)
     info["texImage"] = image_problem(server)
     info["latexWorkbench"] = {"version": config.VERSION, "updated": code_updated()}
-    info["latexLive"] = info["latexWorkbench"]  # (its name before 0.5.0, for a page loaded from a version before)
     if config.TIMING:  # (the viewer logs how long each new PDF took to reach the screen: this clock tells it when it was published)
         info["timing"] = {"now": time.time()}
     return info

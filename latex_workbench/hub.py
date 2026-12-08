@@ -137,7 +137,7 @@ class HubHandler(BaseHandler):
 
     def forward(self, method, id_, doc, path):
         """Send the request on to the preview of doc in paper id_, and its answer back. The
-        preview checks that it is that paper (X-Latex-Live-Paper): a port that its preview gave
+        preview checks that it is that paper (X-Latex-Workbench-Paper): a port that its preview gave
         up and another paper's took since the last look answers 421, and the hub looks again."""
         target_path = urllib.parse.unquote(urllib.parse.urlsplit(path).path)
         length, error = content_length(self.headers, POST_LIMITS.get(target_path, POST_LIMIT))  # (the previews' own limits)
@@ -148,11 +148,10 @@ class HubHandler(BaseHandler):
         headers = {k: v for k, v in self.headers.items()
                    if k.lower() in ("content-type", "range", "if-range", "host", "origin",
                                     "sec-fetch-site", "sec-fetch-mode", "sec-fetch-dest")}
-        # (these headers and the cookie keep their names from before 0.5.0: a preview of either version may be behind the hub)
-        headers["X-Latex-Live-Paper"] = id_
-        headers["X-Latex-Live-Local"] = "1" if config.LOCAL else "0"
+        headers["X-Latex-Workbench-Paper"] = id_
+        headers["X-Latex-Workbench-Local"] = "1" if config.LOCAL else "0"
         if not config.LOCAL:
-            headers["Cookie"] = f"latex_live={self.server.token}"
+            headers["Cookie"] = f"latex_workbench={self.server.token}"
         for fresh in (False, True):  # (fresh: after a 421 or a refused connection, look again now)
             target = self.server.find(id_, doc, fresh)
             if not target:

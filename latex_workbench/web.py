@@ -320,7 +320,7 @@ class BaseHandler(http.server.SimpleHTTPRequestHandler):
             return owner_principal("local")
         if config.SHARED and config.IDENTITY_HEADER and self.headers.get_all(config.IDENTITY_HEADER) is not None:
             return self.proxy_user()  # (never by token or cookie: they stay out of the proxy's traffic)
-        cookie = http.cookies.SimpleCookie(self.headers.get("Cookie", "")).get("latex_live")  # (its name before 0.5.0 too: hub.py)
+        cookie = http.cookies.SimpleCookie(self.headers.get("Cookie", "")).get("latex_workbench")  # (also the hub's: hub.py)
         cookie = cookie.value if cookie else ""
         presented = self.token_user(query.get("t", [""])[0])  # (a link: always a new session, whatever the cookie)
         if presented:
@@ -334,7 +334,7 @@ class BaseHandler(http.server.SimpleHTTPRequestHandler):
             return user
         if presented := self.token_user(cookie):  # (the token itself as the cookie: from before sessions, or from the hub)
             user, key, subject = presented
-            if not self.headers.get("X-Latex-Live-Paper"):  # (the hub keeps its own cookie, and drops a preview's)
+            if not self.headers.get("X-Latex-Workbench-Paper"):  # (the hub keeps its own cookie, and drops a preview's)
                 self.set_cookie = new_session(key, subject)
             return user
         return None
@@ -432,7 +432,7 @@ class BaseHandler(http.server.SimpleHTTPRequestHandler):
         if getattr(self, "set_cookie", None) is not None:  # (Secure where the browser reaches it over https: shared mode's public URL)
             secure = "; Secure" if config.SHARED and (config.PUBLIC_ORIGIN or "").startswith("https:") and "loopback" not in getattr(self, "hosts", ()) else ""
             age = config.SESSION_AGE if self.set_cookie else 0  # ("": the logout's, which expires at once)
-            self.send_header("Set-Cookie", f"latex_live={self.set_cookie}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}{secure}")
+            self.send_header("Set-Cookie", f"latex_workbench={self.set_cookie}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}{secure}")
         if self.path.startswith(("/viewer.html", "/viewer/")):  # revalidate, so an update shows on the next reload
             self.send_header("Cache-Control", "no-cache")
         # No other site may frame the viewer, read its resources (CORP), nor learn its URL (frame_policy), and its

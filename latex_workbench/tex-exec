@@ -36,17 +36,14 @@
 # An early notes-free pass (latex_report.py run_early) sets LATEX_WORKBENCH_EARLY_LABEL: its container gets that label, so
 # that stopping the pass stops its TeX run too (stopping the podman client alone may leave it running).
 #
-# Each setting is read by its name, else by its name before 0.5.0 (LATEX_LIVE_*: a preview started before then runs
-# this file after an update). Each label is given under both names, latex-workbench.* and latex-live.* (before 0.5.0),
-# so that both such previews and newer ones find the containers to stop.
-sandbox=${LATEX_WORKBENCH_SANDBOX-$LATEX_LIVE_SANDBOX}
-require_image=${LATEX_WORKBENCH_REQUIRE_IMAGE-$LATEX_LIVE_REQUIRE_IMAGE}
-build_dir=${LATEX_WORKBENCH_BUILD-$LATEX_LIVE_BUILD}
-run_label=${LATEX_WORKBENCH_RUN-$LATEX_LIVE_RUN}
-timeout_setting=${LATEX_WORKBENCH_TIMEOUT-$LATEX_LIVE_TIMEOUT}
-instance=${LATEX_WORKBENCH_INSTANCE-$LATEX_LIVE_INSTANCE}
-early_label=${LATEX_WORKBENCH_EARLY_LABEL-$LATEX_LIVE_EARLY_LABEL}
-standby_label=${LATEX_WORKBENCH_STANDBY_LABEL-$LATEX_LIVE_STANDBY_LABEL}
+sandbox=$LATEX_WORKBENCH_SANDBOX
+require_image=$LATEX_WORKBENCH_REQUIRE_IMAGE
+build_dir=$LATEX_WORKBENCH_BUILD
+run_label=$LATEX_WORKBENCH_RUN
+timeout_setting=$LATEX_WORKBENCH_TIMEOUT
+instance=$LATEX_WORKBENCH_INSTANCE
+early_label=$LATEX_WORKBENCH_EARLY_LABEL
+standby_label=$LATEX_WORKBENCH_STANDBY_LABEL
 image=$1 root=$2
 shift 2
 if podman image exists "$image"; then
@@ -86,21 +83,19 @@ if podman image exists "$image"; then
             --cap-drop=all --security-opt=no-new-privileges --pids-limit=512 --memory=4g --memory-swap=4g --cpus=2 \
             --ulimit fsize=1073741824:1073741824 --timeout="$timeout" --entrypoint= \
             --label "latex-workbench.instance=$instance" --label "latex-workbench.run=$run" \
-            --label "latex-workbench.kind=$kind" --label "latex-live.instance=$instance" --label "latex-live.run=$run" \
-            --label "latex-live.kind=$kind" \
+            --label "latex-workbench.kind=$kind" \
             -v "$root:$root:ro" -v "$build:$build" -e openin_any=p -e openout_any=p -e shell_escape=f "$@"
     else
         set -- -v "$root:$root" "$image" "$@"
         if [ -n "$early_label" ]; then
-            set -- --label "latex-workbench.early=$early_label" --label "latex-live.early=$early_label" "$@"
+            set -- --label "latex-workbench.early=$early_label" "$@"
         fi
         if [ -n "$standby_label" ]; then
             timeout=${timeout_setting:-3600}
             case $timeout in ''|*[!0-9]*) timeout=3600 ;; esac
             if [ "$timeout" -gt 7200 ] || [ "$timeout" -lt 1 ]; then timeout=3600; fi
             set -- --timeout="$timeout" --label "latex-workbench.standby=$standby_label" \
-                --label "latex-workbench.run=${run_label:-standby}" --label "latex-live.standby=$standby_label" \
-                --label "latex-live.run=${run_label:-standby}" "$@"
+                --label "latex-workbench.run=${run_label:-standby}" "$@"
         fi
     fi
     exec podman run --rm --init --pull=never --network=none --security-opt label=disable \

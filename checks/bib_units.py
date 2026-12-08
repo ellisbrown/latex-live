@@ -211,7 +211,7 @@ def lookups_off_checks():
     if asked:
         fail(f"requests went out with lookups off: {asked}")
     probe = "import sys; sys.path.insert(0, '.'); from latex_workbench import config; print(config.LOOKUPS)"
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("LATEX_WORKBENCH_", "LATEX_LIVE_"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("LATEX_WORKBENCH_")}
     with tempfile.TemporaryDirectory() as tmp:
         users = os.path.join(tmp, "users.json")
         put(users, "{}")

@@ -7,8 +7,10 @@ describes what it does and indexes the user docs in [docs/](docs/):
 
 ## Workflow
 
-- `main` stays usable: people run their previews straight from a checkout of
-  it. Work on a branch, in its own worktree
+- `main` stays usable: people run their previews from a checkout of it,
+  installed as the command with `uv tool install -e <checkout>` (so a `git pull`
+  updates it). To run your branch's code, `python3 <worktree>/latex_workbench/live.py`
+  takes the command's arguments. Work on a branch, in its own worktree
   (`git worktree add ../latex-workbench-<topic> -b <topic> origin/main`), and
   remove the worktree once the branch is merged.
 - One pull request per change. Before you open it and again before you merge,
@@ -27,14 +29,14 @@ describes what it does and indexes the user docs in [docs/](docs/):
 - Merge with a rebase (`gh pr merge <n> --rebase`), which keeps the history
   linear. Then delete the branch, after checking that no open pull request is
   based on it.
-- Pushing to `main` updates everyone who tracks it (a checkout, or an install
-  from git once upgraded). A running preview keeps its version, and its viewer
+- Pushing to `main` updates everyone who tracks it (a checkout installed with
+  `-e`, once pulled, or an install from git once upgraded). A running preview keeps its version, and its viewer
   shows "restart to update" until its task restarts.
 
 ## Versions and releases
 
 - `latex_workbench/VERSION` holds the version (0.x for now: no stability
-  promise; `VERSION` at the top is a link to it). `latex-workbench --version`
+  promise). `latex-workbench --version`
   prints it, the viewer's ⋯ menu shows it, and `pyproject.toml` reads it for the
   package's version.
 - To release, bump `latex_workbench/VERSION` in its own commit on `main`, then run
@@ -42,10 +44,23 @@ describes what it does and indexes the user docs in [docs/](docs/):
   `gh release create v<VERSION> --generate-notes`. Edit the notes into a few
   user-facing lines. Release when a batch of changes is worth announcing, not
   for every merge.
-- To publish a release on PyPI as `latex-workbench`, from a clean checkout of
-  its tag: `rm -rf dist && uv build` (an sdist and a wheel in `dist/`; check that
-  `check.py install` passes), then `uv publish` (a PyPI token in
-  `UV_PUBLISH_TOKEN`, or a trusted publisher). A version can't be uploaded twice.
+- Publishing the release (`gh release create`, or Publish on GitHub's releases
+  page) puts it on PyPI as `latex-workbench`: `.github/workflows/publish.yml`
+  builds the sdist and the wheel from the tag, checks that their version is the
+  tag's, and uploads them with PyPI's trusted publishing (no token anywhere: PyPI
+  trusts this workflow, in the `pypi` environment, of this repository). A
+  version can't be uploaded twice, so bump `VERSION` before the release, never
+  after. If the upload failed, rerun it from the Actions tab (Run workflow, on
+  the tag) or with `gh run rerun <run id>`.
+- Trusted publishing is set up once, on PyPI: for the first upload, under
+  [Publishing](https://pypi.org/manage/account/publishing/), a pending
+  publisher with PyPI project name `latex-workbench`, owner `ellisbrown`,
+  repository `latex-workbench`, workflow `publish.yml` and environment `pypi`;
+  after that, the project's own publishing settings. Renaming the repository,
+  the workflow file or the environment needs the same change there.
+- To check what would be uploaded, build it as the workflow does: `rm -rf dist
+  && uv build && uvx twine check --strict dist/*` (an sdist and a wheel in
+  `dist/`, which git ignores).
 - Bump the minor version for new features or changed behavior, and the patch
   version for fixes. People pin a version by installing or checking out its tag.
 
@@ -60,9 +75,7 @@ describes what it does and indexes the user docs in [docs/](docs/):
 | `latex_workbench/viewer.html` | The viewer's page: its elements, the import map, and the module script `viewer/main.js` (PDF.js from `pdfjs/`, and the browser editor's CodeMirror from `codemirror/`). Every page is sent with a policy that runs only the server's own scripts, and this one's import map by its hash (`web.page_policy`): no other inline script, no `on…=` attribute, no `eval`. |
 | `latex_workbench/viewer/` | The viewer's style (`viewer.css`) and script: plain ES modules, one for each part of the viewer, each saying at its top what it is for. `main.js` imports the rest and starts; `page.js`, `net.js`, `role.js` and `pdfview.js` are what the others stand on (the [shared helpers](#shared-helpers) name theirs), and `poll.js` polls `/status` four times a second (twice for a coauthor in shared mode; the owner's every 50 ms while a new PDF is on its way) and loads each new PDF. Each module imports only from modules below it (no cycles), and only the module that declares a binding assigns it: the others call a function of its (`setTab`, `showDocument`, …). Module paths are relative to the importing module, `fetch` URLs relative to the page (so both work under the hub's `/p/<paper>/<doc>/`). |
 | `latex_workbench/codemirror/`, `pdfjs/` | CodeMirror 6 for the browser editor and PDF.js: each package's published files, unmodified (`codemirror/` the ES modules, which the viewer loads through the import map in `viewer.html`). Their `VERSION` files list the versions. Update them by replacing the files with newer published ones (`npm pack`), and keep the import map in step (`check.py` checks it). |
-| `pyproject.toml` | The package `latex-workbench` (build backend: hatchling, at build time only; no dependencies): the wheel is `latex_workbench/`, the commands `latex-workbench` and `latex-live` (`cli`), the version `latex_workbench/VERSION`'s. |
-| `live.py`, `forward.py` | Running from a checkout, by their paths or through a link to the checkout (as VS Code tasks set up before 0.5.0 do): they put the checkout on Python's path and run `cli.main` (`live.py init`, `live.py forward` too) and `forward.main`. |
-| `viewer.html`, `viewer`, `pdfjs`, `codemirror`, `latexmkrc`, `latex_report.py`, `tex-exec`, `VERSION`; `latexlive/` | Links into `latex_workbench/`, at the paths these files had before 0.5.0, for previews started then ([compatibility](#compatibility-with-latex-live-before-050)). Not in the package. |
+| `pyproject.toml` | The package `latex-workbench` (build backend: hatchling, at build time only; no dependencies): the wheel is `latex_workbench/`, the command `latex-workbench` (`cli`), the version `latex_workbench/VERSION`'s. |
 | `examples/` | Agent plugins to start from ([docs/agent-plugins.md](docs/agent-plugins.md)). Not in the package. |
 | `check.py` | The smoke test's entry point: it puts `checks/` (next to its real path) on Python's path and runs `checks.main`, everything or the parts given (`python3 check.py units`). |
 | `checks/` | The smoke test, a package of modules as `latex_workbench/` is: [the checks' map](#the-checks-checks) below. |
@@ -87,7 +100,7 @@ update".
 
 ### The server (`latex_workbench/`)
 
-`cli` (the `latex-workbench` command, and a checkout's `live.py`) runs `main`. Each module imports only from those above it
+`cli` (the `latex-workbench` command, and `live.py` run by its path) runs `main`. Each module imports only from those above it
 in this table (the order of the list in `latex_workbench/__init__.py`), and says at
 its top what it is for.
 
@@ -114,7 +127,7 @@ its top what it is for.
 | | `bib` | The Refs panel (`/bib/*`): index, adding entries, the only outgoing requests (`LATEX_WORKBENCH_LOOKUPS`) |
 | | `agent` | The agent plugin hook (`POST /agent/revise`; never in shared mode) |
 | The owner's previews | `navigation` | Forward and inverse search, and opening a line in the owner's editor |
-| | `forward` | `latex-workbench forward FILE LINE` (a checkout's `forward.py`): the line's spot in the PDF, for the viewer to show |
+| | `forward` | `latex-workbench forward FILE LINE`: the line's spot in the PDF, for the viewer to show |
 | | `instances` | One instance per document (`build/<doc>-live.lock`), the running instances' list, stopping one |
 | | `build` | `latexmk -pvc`, started on the main thread; rebuilds and document switches |
 | | `baselines` | The change highlights' baselines (HEAD, last push) and the latexdiff |
@@ -135,8 +148,8 @@ its top what it is for.
 | | `handler` | An instance's requests: GETs, and the actions (`POSTS`), each as the role allows, with shared mode's per-user caps |
 | | `main` | A preview's command line, the checks before shared mode starts, the main loop |
 | The command line | `vscode` | `latex-workbench init`: the VS Code tasks (in `.vscode/tasks.json`, which git is told to ignore) and the forward-search key |
-| | `cli` | The `latex-workbench` command (and `latex-live`, its name before 0.5.0): a preview, `forward`, `init`; a preview runs as `live.py`, in place of the command |
-| | `live` | A preview as a script, so that its process is `python .../live.py`, as previews of every version tell one (`instances.is_live_argv`) |
+| | `cli` | The `latex-workbench` command: a preview, `forward`, `init`; a preview runs as `live.py`, in place of the command |
+| | `live` | A preview as a script, so that its process is `python .../live.py`, however it was started, which previews tell one by (`instances.is_live_argv`); also the command from a checkout without installing it (`python3 latex_workbench/live.py`) |
 
 How the pieces meet:
 
@@ -228,52 +241,15 @@ information between latex-workbench's own processes:
 `check.py`'s `static` part checks that every `LATEX_WORKBENCH_*` name in the code is
 in the user docs or in this list.
 
-### Compatibility with latex-live (before 0.5.0)
+### The name before 0.5.0
 
-latex-workbench was latex-live before 0.5.0. Keep what was set up under the old
-names working ([what users rely on](docs/setup.md#from-latex-live-before-050)),
-and keep a preview started before then working after an update, until its task
-restarts (its server serves the viewer from the checkout, its latexmk runs the
-checkout's hooks with the `LATEX_LIVE_*` settings it started with, and it shares
-the state folder with newer previews):
-
-- **Settings** are read by their name, else by their name before 0.5.0
-  (`LATEX_LIVE_*`), the new name winning whenever it is set: `config.setting`
-  (and `drop_setting`), its copies in `latex_report.py` and `standby.py`
-  (`setting`, with the same arguments), `$setting` in latexmkrc, and `${LATEX_WORKBENCH_X-$LATEX_LIVE_X}`
-  in tex-exec. Processes set the new names; a standby's record keeps both
-  (`standby.both_names`), for an older server that reads it. `static` checks
-  that a file names a setting by its old name only beside its new one.
-- **Files by path:** the checkout's `viewer.html`, `viewer`, `pdfjs`,
-  `codemirror`, `latexmkrc`, `latex_report.py`, `tex-exec` and `VERSION`, and
-  `latexlive/standby.py` and `latexlive/parent_watch.py`, are links into
-  `latex_workbench/`, which an older server serves and runs, with its latexmk,
-  by those paths (`static` checks them); latexmkrc finds `latex_workbench/`
-  through the link, and `latex_report.py` its `standby.py` beside its real path.
-  `live.py` and `forward.py` stay, as small files, for the tasks that run them,
-  and `latexlive/agent.py` keeps `python3 -m latexlive.agent --test`. A preview
-  started by the command runs as `python .../latex_workbench/live.py` (`cli`),
-  which older previews recognise as a preview (they drop the instance records
-  of other processes).
-- **Containers** get every label under both names (`latex-workbench.*` and
-  `latex-live.*`), and `standby.remove_containers` removes those with either.
-- **The state folder** is `~/.config/latex-live` while `~/.config/latex-workbench`
-  doesn't exist or holds no token (`config.state_folder`), and what is in it keeps its form, so that previews of
-  both versions share the hub, the instance list and the token. So do the names
-  between the hub and a preview, which may be of the other version: the
-  `latex_live` cookie, the `X-Latex-Live-*` headers, and a preview's process
-  (`python .../live.py`) and its document lock (`build/<doc>-live.lock`).
-- **What a preview writes or reads** under the old names too: the page layout
-  line in the log (`latex-live layout:` for an older server), `latexLive` beside
-  `latexWorkbench` in `/status` (the viewer reads either), and a paper's
-  `% latex-live: notes` declaration; `build/latex-live-doc` and shared mode's
-  `Latex-Live-Shared:` commit trailer keep their names. A preview drops the old
-  names of the internal settings it inherited (`config.INTERNAL`).
-- **The browser:** `viewer/storage.js` copies what was remembered under
-  `latex-live:*` once, `stored` reads a key's old name when its new one has
-  nothing, and the viewer's unsaved edits are read under either name; the
-  windows' `BroadcastChannel` and the session cookie's signature keep their old
-  names, so that windows and hubs of both versions work together.
+latex-workbench was latex-live before 0.5.0, and 0.5.0 dropped every way of
+working under that name (users move their setup: [From
+latex-live](docs/setup.md#from-latex-live-before-050)). Nothing in
+`latex_workbench/` reads or writes it, but `main`'s warning about leftover
+`LATEX_LIVE_*` settings; `static` checks that (`old_name_problems`), and the
+`units` and `install` checks that the old settings, state folder and command
+are not used.
 
 ### The checks (`checks/`)
 
@@ -285,7 +261,7 @@ its top what it checks; each `ok` line says what passed.
 |---|---|
 | Foundation | `base` (where the checks run: the checkout, 30 ports, the instances' environment; `ok`, `fail`, `wait_for`, `in_thread`), `helpers` (files, git, instances and requests to them, `fake_server`, `patched`, stand-ins, the image probe), `papers` (the scratch paper) |
 | Building blocks | `access` (who reaches the owner's preview), `browser` (the viewer in headless Chromium, with Playwright) |
-| The checkout as it is | `static` (the checkout as it is: its links into `latex_workbench/`; the Python compiles, also with 3.9; the import map; the viewer's modules parse and link, through `link.mjs` in Node; every setting documented) |
+| The checkout as it is | `static` (the checkout as it is: nothing in `latex_workbench/` under its name before 0.5.0; the Python compiles, also with 3.9; the import map; the viewer's modules parse and link, through `link.mjs` in Node; every setting documented) |
 | The server's parts | `shared_units`, `perf_units`, `bib_units`, `files_units`, `history_units`, `agent_units`, `notes_units`, and `units`, which runs them (the server's parts without an instance; also that every route has a role case, `CAPS` is complete, and no unit check writes in the state folder every check sees, which would be the user's) |
 | Installing | `install` (the package built from the checkout, installed as a command three ways: its files, `--version`, a preview and forward search with it, `init`) |
 | Threads beside the instance checks | `standby`, `early`, `clean_standby`, `landscape`, `templates` (the page badge on a plain article and on stand-ins for a single-column and two two-column venue styles) |

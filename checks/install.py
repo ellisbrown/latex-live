@@ -1,10 +1,10 @@
 """Installing latex-workbench as a command (python3 check.py install): the wheel built from the checkout is
-latex_workbench/ as it is (every file of it in git, tex-exec executable) and nothing else of the checkout (its links
-to latex_workbench/, checks/, docs/); installed in a virtual environment of its own, with uv tool and with pipx (from the
-checkout, into folders of their own), `latex-workbench --version` answers, and `latex-live --version` too, with one line
-that the name changed. The installed command runs a preview on a scratch paper as `python .../live.py`, which previews
-of every version recognise, that builds with the installed latexmkrc and serves the installed viewer, and answers
-forward search; `latex-workbench init` (and a checkout's `live.py init`) writes the VS Code tasks, has git ignore them,
+latex_workbench/ as it is (every file of it in git, tex-exec executable) and nothing else of the checkout (checks/,
+docs/), with one command, latex-workbench; installed in a virtual environment of its own, with uv tool and with pipx
+(from the checkout, into folders of their own), `latex-workbench --version` answers. The installed command runs a
+preview on a scratch paper as `python .../live.py`, which previews recognise, that builds with the installed latexmkrc
+and serves the installed viewer, and answers forward search; `latex-workbench init` (and, without installing,
+`python3 latex_workbench/live.py init`) writes the VS Code tasks, has git ignore them,
 adds the forward-search key to keybindings.json (keeping its comments), asks before replacing anything, and says what
 it did. Without uv or pipx, latexmk or TeX, what needs them is skipped, and says so."""
 
@@ -67,23 +67,22 @@ def wheel_checks(wheel):
     if missing or others or not mode & 0o111 or any("__pycache__" in n for n in names):
         fail(f"the wheel lacks {missing[:10]}, or holds more than latex_workbench/ ({others[:10]}), or tex-exec isn't"
              f" executable in it (mode {oct(mode)})")
-    if not re.search(r"^latex-workbench = latex_workbench\.cli:main$", entry_points, re.M) \
-            or not re.search(r"^latex-live = latex_workbench\.cli:old_main$", entry_points, re.M):
+    scripts = entry_points.split("[console_scripts]", 1)[-1].split("\n[", 1)[0].split("\n")
+    if [line.strip() for line in scripts if line.strip()] != ["latex-workbench = latex_workbench.cli:main"]:
         fail(f"the wheel's commands: {entry_points}")
     ok(f"the wheel built from the checkout is latex_workbench/ as it is ({len(package)} files: every one in git, tex-exec"
-       " executable), with the commands latex-workbench and latex-live, and nothing else of the checkout")
+       " executable), with one command, latex-workbench, and nothing else of the checkout")
 
 
 def command_checks(bin_dir, how, package_dir=None):
-    """bin_dir's latex-workbench and latex-live answer --version (the second with one line about its name)."""
+    """bin_dir's latex-workbench answers --version, and there is no latex-live (its name before 0.5.0) beside it."""
     env = {**ENV, "PATH": bin_dir + os.pathsep + ENV.get("PATH", "")}
     new = run([os.path.join(bin_dir, "latex-workbench"), "--version"], env=env, timeout=60)
-    old = run([os.path.join(bin_dir, "latex-live"), "--version"], env=env, timeout=60)
     want = f"latex-workbench {version()}"
     if new.returncode or new.stdout.strip() != want or new.stderr.strip():
         fail(f"{how}: latex-workbench --version: {new.returncode} {new.stdout!r} {new.stderr!r}, not {want!r}")
-    if old.returncode or old.stdout.strip() != want or len(old.stderr.strip().splitlines()) != 1 or "latex-workbench" not in old.stderr:
-        fail(f"{how}: latex-live --version: {old.returncode} {old.stdout!r} {old.stderr!r}")
+    if os.path.lexists(os.path.join(bin_dir, "latex-live")):
+        fail(f"{how}: installed a latex-live command beside latex-workbench")
     if package_dir and not os.access(os.path.join(package_dir, "tex-exec"), os.X_OK):
         fail(f"{how}: the installed tex-exec is not executable")
 
@@ -188,8 +187,7 @@ def preview_checks(tmp, venv, package):
         except subprocess.TimeoutExpired:
             os.killpg(proc.pid, signal.SIGKILL)
         log.close()
-    ok("the installed command runs a preview as python .../latex_workbench/live.py (which previews of every version"
-       " recognise), building with the installed latexmkrc and serving the installed viewer, and latex-workbench forward"
+    ok("the installed command runs a preview as python .../latex_workbench/live.py (which previews recognise), building with the installed latexmkrc and serving the installed viewer, and latex-workbench forward"
        " shows a line in it")
 
 
@@ -201,7 +199,7 @@ KEYS = """// my keys
 
 
 def init_checks(tmp, venv):
-    """latex-workbench init (and live.py init from the checkout): the tasks, git told to ignore them, the key."""
+    """latex-workbench init (and latex_workbench/live.py init from the checkout): the tasks, git told to ignore them, the key."""
     from latex_workbench import vscode
     for text, want in (("", True), ("[]", True), ("[\n  {\"key\": \"a\", \"command\": \"b\"},\n]\n", True), (KEYS, True),
                        ("{\"not\": \"a list\"}", False), ("[ // open", False)):
@@ -253,13 +251,13 @@ def init_checks(tmp, venv):
     # Over tasks from before (a checkout's live.py, settings, another task): the settings kept, the other task named,
     # the first backup kept
     put(tasks_path, '{ "version": "2.0.0", "tasks": [\n  { "label": "LaTeX: live preview", "type": "shell", "isBackground": true,'
-                    ' "command": "/usr/bin/python3 ${env:HOME}/.local/share/latex-live/live.py --no-open --replace",'
-                    ' "options": { "env": { "LATEX_LIVE_PRIVATE_TERMS": "(?i)projectx" } } }, // mine too\n'
+                    ' "command": "/usr/bin/python3 ${env:HOME}/src/latex-workbench/latex_workbench/live.py --no-open --replace",'
+                    ' "options": { "env": { "LATEX_WORKBENCH_ANON_TERMS": "(?i)projectx" } } }, // mine too\n'
                     '  { "label": "LaTeX: live preview (current file)", "type": "shell", "command": "x" } ] }\n')
     again = init("--force")
     preview = vscode.preview_task(vscode.old_tasks(read_text(tasks_path)))
-    if again.returncode or (preview or {}).get("options") != {"env": {"LATEX_LIVE_PRIVATE_TERMS": "(?i)projectx"}} \
-            or "LATEX_LIVE_PRIVATE_TERMS" not in again.stdout or "(current file)" not in again.stdout \
+    if again.returncode or (preview or {}).get("options") != {"env": {"LATEX_WORKBENCH_ANON_TERMS": "(?i)projectx"}} \
+            or "LATEX_WORKBENCH_ANON_TERMS" not in again.stdout or "(current file)" not in again.stdout \
             or "// mine too" not in read_text(tasks_path + ".bak2") or "// mine" not in read_text(tasks_path + ".bak") \
             or not preview.get("command", "").startswith(command) or init().stdout.count("already") != 3:
         fail(f"latex-workbench init --force over tasks from before: {again.returncode}\n{again.stdout}\n{read_text(tasks_path)}")
@@ -278,14 +276,15 @@ def init_checks(tmp, venv):
              f" tasks.json in git: {in_git.returncode} {in_git.stdout}")
     elsewhere = os.path.join(tmp, "not-git")
     os.makedirs(elsewhere)
-    checkout = run([sys.executable, os.path.join(HERE, "live.py"), "init", elsewhere, "--no-key"], env=env, timeout=60)
+    live = os.path.join(PACKAGE, "live.py")
+    checkout = run([sys.executable, live, "init", elsewhere, "--no-key"], env=env, timeout=60)
     tasks = vscode.plain_json(read_text(os.path.join(elsewhere, ".vscode", "tasks.json")) or "{}")
     forward = (tasks.get("tasks") or [{}, {}])[1]
-    if checkout.returncode or "not in a git checkout" not in checkout.stdout or "live.py" not in tasks["tasks"][0]["command"] \
-            or forward.get("args", [""])[0] != os.path.join(HERE, "forward.py").replace(os.path.expanduser("~"), "${env:HOME}", 1) \
-            and forward.get("args", [""])[0] != os.path.join(HERE, "forward.py"):
-        fail(f"live.py init from the checkout, outside git: {checkout.returncode}\n{checkout.stdout}{checkout.stderr}\n{tasks}")
-    ok("latex-workbench init writes the VS Code tasks (the installed command's; live.py's from a checkout), has git ignore"
+    if checkout.returncode or "not in a git checkout" not in checkout.stdout or "latex_workbench/live.py" not in tasks["tasks"][0]["command"] \
+            or forward.get("args", [""])[0] not in (live, live.replace(os.path.expanduser("~"), "${env:HOME}", 1)) \
+            or forward.get("args", ["", ""])[1] != "forward":
+        fail(f"latex_workbench/live.py init from the checkout, outside git: {checkout.returncode}\n{checkout.stdout}{checkout.stderr}\n{tasks}")
+    ok("latex-workbench init writes the VS Code tasks (the installed command's; latex_workbench/live.py's from a checkout), has git ignore"
        " them (in a worktree's folder named with wildcards too), adds the forward-search key to keybindings.json keeping its"
        " comments and a link to it (asking first: not at a terminal, only with --force), replaces another tasks.json only"
        " with --force (keeping it, and each backup, ignored too, and the old preview task's settings, naming its other"
@@ -293,14 +292,14 @@ def init_checks(tmp, venv):
 
 
 def command_line_units():
-    """Which processes are previews (instances.is_live_argv): python running a checkout's live.py, the package's (which
-    the command runs in its place), or the command itself, but not their forward or init; and what the VS Code tasks
-    run (cli.launcher) from a checkout, installed, and as python -m."""
+    """Which processes are previews (instances.is_live_argv): python running the package's live.py (which the command
+    runs in its place), or the command itself, but not their forward or init, nor the command's name before 0.5.0
+    (latex-live); and what the VS Code tasks run (cli.launcher): installed, the command; else the package's live.py."""
     from latex_workbench import cli, config, instances
-    cases = {("/usr/bin/python3", "/x/latex-live/live.py", "--no-open"): True,
+    cases = {("/usr/bin/python3", "/x/checkout/latex_workbench/live.py", "--no-open"): True,
              ("/v/bin/python", "/v/lib/python3.12/site-packages/latex_workbench/live.py", "main.tex"): True,
              ("/v/bin/python3.12", "-u", "/home/u/.local/bin/latex-workbench", "--no-open"): True,
-             ("/v/bin/python", "/home/u/.local/bin/latex-live"): True,
+             ("/v/bin/python", "/home/u/.local/bin/latex-live"): False,
              ("/usr/bin/python3", "/x/live.py", "init"): False, ("/v/bin/python", "/b/latex-workbench", "forward", "a.tex", "3"): False,
              ("/usr/bin/python3", "-m", "latex_workbench"): False, ("/usr/bin/vim", "/x/live.py"): False}
     wrong = {argv: want for argv, want in cases.items() if instances.is_live_argv(list(argv)) != want}
@@ -311,21 +310,21 @@ def command_line_units():
     wrong.update({command: want for command, want in joined.items() if instances.is_live_command(command) != want})
     if wrong:
         fail(f"instances.is_live_argv (or is_live_command, for macOS's ps) is wrong for {wrong}")
-    with patched(sys, argv=["/c/live.py", "init"], executable="/usr/bin/python3"):
-        checkout = cli.launcher("live.py", True)
-    with patched(sys, argv=["/v/bin/latex-live", "init"], executable="/v/bin/python"):
-        installed = cli.launcher("latex-workbench", False)
+    with patched(sys, argv=["/c/latex_workbench/live.py", "init"], executable="/usr/bin/python3"):
+        with patched(config, HERE="/c/latex_workbench"):
+            checkout = cli.launcher()
+    with patched(sys, argv=["/v/bin/latex-workbench", "init"], executable="/v/bin/python"):
+        installed = cli.launcher()
     with patched(sys, argv=["/v/lib/latex_workbench/__main__.py", "init"], executable="/v/bin/python"):
         with patched(config, HERE="/v/lib/python3.12/site-packages/latex_workbench"):
-            module = cli.launcher("latex-workbench", False)
-        in_checkout = cli.launcher("latex-workbench", False)  # (python -m in this checkout)
-    if checkout != (["/usr/bin/python3", "/c/live.py"], ["/usr/bin/python3", "/c/forward.py"]) \
-            or installed != (["/v/bin/latex-live"], ["/v/bin/latex-live", "forward"]) \
-            or module != (["/v/bin/python", "-m", "latex_workbench"], ["/v/bin/python", "-m", "latex_workbench", "forward"]) \
-            or in_checkout != (["/v/bin/python", os.path.join(HERE, "live.py")], ["/v/bin/python", os.path.join(HERE, "forward.py")]):
-        fail(f"what latex-workbench init has the tasks run: {checkout}, {installed}, {module}, {in_checkout}")
-    ok("a preview's process is python running live.py (a checkout's or the package's) or the command, not its forward or"
-       " init; and init has the tasks run the checkout's live.py and forward.py, the installed command, or python -m")
+            module = cli.launcher()
+    live = "/v/lib/python3.12/site-packages/latex_workbench/live.py"
+    if checkout != (["/usr/bin/python3", "/c/latex_workbench/live.py"], ["/usr/bin/python3", "/c/latex_workbench/live.py", "forward"]) \
+            or installed != (["/v/bin/latex-workbench"], ["/v/bin/latex-workbench", "forward"]) \
+            or module != (["/v/bin/python", live], ["/v/bin/python", live, "forward"]):
+        fail(f"what latex-workbench init has the tasks run: {checkout}, {installed}, {module}")
+    ok("a preview's process is python running the package's live.py or the command (not latex-live, its name before"
+       " 0.5.0), not its forward or init; and init has the tasks run the installed command, else the package's live.py")
 
 
 def install_checks(tmp):
@@ -343,6 +342,6 @@ def install_checks(tmp):
     command_checks(os.path.join(venv, "bin"), "the wheel in a virtual environment", package)
     tools = tool_checks(tmp)
     ok(f"installed ({', '.join(['from the wheel in a virtual environment', *tools])}), latex-workbench --version answers"
-       f" {version()}, latex-live --version too (with one line that the name changed), and tex-exec is executable")
+       f" {version()} (and no latex-live command is installed), and tex-exec is executable")
     init_checks(tmp, venv)
     preview_checks(tmp, venv, package)

@@ -143,8 +143,7 @@ styles.
   \newcommand{\TODO}[1]{\textbf{\color{red}[TODO: #1]}}
   ```
 
-  A declaration written before 0.5.0, `% latex-live: notes ...`, works the
-  same. A wrapper of todonotes' `\todo` works too, e.g.
+  (Before 0.5.0 it was `% latex-live: notes ...`, which is no longer read.) A wrapper of todonotes' `\todo` works too, e.g.
   `\newcommand{\todoAB}[1]{\todo[color=green!40]{AB: #1}}`. When the paper
   has no note macros but defines some that look like notes, the Notes tab shows
   editors the line to add. Nothing becomes a note unless it is declared: a

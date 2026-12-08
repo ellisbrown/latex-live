@@ -14,7 +14,7 @@ import subprocess
 import sys
 import time
 
-from .base import ENV, HERE, LOCAL_PORT, PORT, fail, hub, ok, wait_for
+from .base import ENV, LOCAL_PORT, PACKAGE, PORT, fail, hub, ok, wait_for
 from .helpers import post_length, put, read_json_file, start, stop
 
 
@@ -59,21 +59,20 @@ def raw(port, method, path, headers, body=None):
 def session(token, issued, subject="o"):
     """A session cookie as live.py signs one (auth.new_session), issued at a given time."""
     payload = f"s1.{int(issued)}.checknonce.{subject}"
-    # (named as before 0.5.0, as auth.session_mac signs: sessions work with previews of both versions)
-    mac = hmac.new(token.encode(), b"latex-live session\0" + payload.encode(), hashlib.sha256).digest()[:24]
+    mac = hmac.new(token.encode(), b"latex-workbench session\0" + payload.encode(), hashlib.sha256).digest()[:24]
     return f"{payload}.{base64.urlsafe_b64encode(mac).rstrip(b'=').decode()}"
 
 
 def cookie_of(headers):
-    """The latex_live cookie's value in a Set-Cookie header, or None."""
-    m = re.match(r"latex_live=([^;]*)", headers.get("set-cookie", ""))
+    """The latex_workbench cookie's value in a Set-Cookie header, or None."""
+    m = re.match(r"latex_workbench=([^;]*)", headers.get("set-cookie", ""))
     return m and m.group(1)
 
 
 def access_checks(token, own, state, log):
     """The owner's preview (own: its port) and the hub (PORT), as a browser reaches them."""
     base, probe = hub["base"], {"path": "body.tex", "base": "0" * 20, "text": "x\n"}  # (a save on a version never seen: 409)
-    cookie = ("Cookie", f"latex_live={token}")
+    cookie = ("Cookie", f"latex_workbench={token}")
 
     # Host: loopback names on the instance's and the hub's ports (or none), LATEX_WORKBENCH_HOST's name on those ports,
     # LATEX_WORKBENCH_ALLOWED_HOSTS' name on the port it names; nothing else, on either.
@@ -142,7 +141,7 @@ def access_checks(token, own, state, log):
     # preview alike; one older than a day is renewed; a forged, expired or other instance's one is refused.
     host = [("Host", f"localhost:{PORT}")]
     first = raw(PORT, "GET", f"{base}main/me?t={token}", host)
-    second = raw(PORT, "GET", f"{base}main/me?t={token}", host + [("Cookie", f"latex_live={cookie_of(first[1])}")])
+    second = raw(PORT, "GET", f"{base}main/me?t={token}", host + [("Cookie", f"latex_workbench={cookie_of(first[1])}")])
     sessions = [cookie_of(r[1]) for r in (first, second)]
     attrs = first[1].get("set-cookie", "").lower()
     if (not all(s and s.startswith("s1.") and token not in s for s in sessions) or sessions[0] == sessions[1]
@@ -151,14 +150,14 @@ def access_checks(token, own, state, log):
              " signed session each time, never the token, HttpOnly, SameSite=Strict, for a year, not Secure (http)")
     for value in sessions:
         for port, path in ((PORT, f"{base}main/me"), (own, "/me")):
-            r = raw(port, "GET", path, [("Host", f"localhost:{port}"), ("Cookie", f"latex_live={value}")])
+            r = raw(port, "GET", path, [("Host", f"localhost:{port}"), ("Cookie", f"latex_workbench={value}")])
             if r[0] != 200 or "set-cookie" in r[1]:
                 fail(f"a session cookie on port {port}: {r[0]} (want 200, and no new cookie for a fresh one)")
     legacy = raw(PORT, "GET", f"{base}main/me", host + [cookie])
     if legacy[0] != 200 or not (cookie_of(legacy[1]) or "").startswith("s1."):
         fail(f"a cookie from before sessions (the token): {legacy[0]}, not 200 with a session cookie in its place")
     old = session(token, time.time() - 2 * 86400)
-    renewed = raw(own, "GET", "/me", [("Host", f"localhost:{own}"), ("Cookie", f"latex_live={old}")])
+    renewed = raw(own, "GET", "/me", [("Host", f"localhost:{own}"), ("Cookie", f"latex_workbench={old}")])
     if renewed[0] != 200 or not (cookie_of(renewed[1]) or "").startswith("s1.") or cookie_of(renewed[1]) == old:
         fail(f"a session two days old: {renewed[0]}, not 200 with a new session cookie")
     good = sessions[0]
@@ -169,9 +168,9 @@ def access_checks(token, own, state, log):
                         (good.replace("s1.", "s1.1", 1), "a session with its time changed"),
                         (session(token, time.time(), "u" + base64.urlsafe_b64encode(b"owner").decode().rstrip("=")),
                          "a user's session, outside shared mode")):
-        if raw(PORT, "GET", f"{base}main/me", host + [("Cookie", f"latex_live={value}")])[0] != 403:
+        if raw(PORT, "GET", f"{base}main/me", host + [("Cookie", f"latex_workbench={value}")])[0] != 403:
             fail(f"{what} is accepted")
-    me = json.loads(raw(PORT, "GET", f"{base}main/me", host + [("Cookie", f"latex_live={good}")])[2])
+    me = json.loads(raw(PORT, "GET", f"{base}main/me", host + [("Cookie", f"latex_workbench={good}")])[2])
     if me.get("can", {}).get("signOut") is not True:
         fail(f"GET me for the owner signed in with a token does not offer to sign out: {me.get('can')}")
     ok("a link's token becomes a signed session cookie (a new one each time, never the token) that the hub and the previews"
@@ -181,9 +180,9 @@ def access_checks(token, own, state, log):
     # Signing out: a POST from the viewer's page, through the hub or on the preview's own port, expires the cookie;
     # the page then says so.
     for port, path in ((PORT, f"{base}main/logout"), (own, "/logout")):
-        refused = raw(port, "POST", path, [("Host", f"localhost:{port}"), ("Cookie", f"latex_live={good}"),
+        refused = raw(port, "POST", path, [("Host", f"localhost:{port}"), ("Cookie", f"latex_workbench={good}"),
                                            ("Origin", "http://evil.example")], {})
-        out = raw(port, "POST", path, [("Host", f"localhost:{port}"), ("Cookie", f"latex_live={good}"),
+        out = raw(port, "POST", path, [("Host", f"localhost:{port}"), ("Cookie", f"latex_workbench={good}"),
                                        ("Origin", f"http://localhost:{port}")], {})
         if refused[0] != 403 or "set-cookie" in refused[1]:
             fail(f"a sign-out from another site's page on port {port}: {refused[0]}")
@@ -221,7 +220,7 @@ def local_access_checks(tmp):
             ({"LATEX_WORKBENCH_USERS": users_file}, ["--local", "--port", str(LOCAL_PORT)], "--local with LATEX_WORKBENCH_USERS"),
             ({"LATEX_WORKBENCH_USERS": users_file, "LATEX_WORKBENCH_LOCAL": "1"}, ["--port", str(LOCAL_PORT)], "LATEX_WORKBENCH_LOCAL=1 with LATEX_WORKBENCH_USERS"),
             ({"LATEX_WORKBENCH_HOST": BRIDGE}, ["--local", "--port", str(LOCAL_PORT)], "--local with LATEX_WORKBENCH_HOST")):
-        r = subprocess.run([sys.executable, os.path.join(HERE, "live.py"), "main.tex", "--no-open", "--no-build", *extra_args],
+        r = subprocess.run([sys.executable, os.path.join(PACKAGE, "live.py"), "main.tex", "--no-open", "--no-build", *extra_args],
                            cwd=paper, env={**base_env, **extra_env}, capture_output=True, text=True, timeout=30)
         if r.returncode == 0 or "local mode" not in (r.stdout + r.stderr).lower():
             fail(f"{label} did not refuse to start: rc={r.returncode} {r.stdout}{r.stderr}")
@@ -321,18 +320,18 @@ def local_access_checks(tmp):
         inst_list = json.loads(raw(LOCAL_PORT, "GET", f"{base}main/instances", [("Host", f"localhost:{LOCAL_PORT}")])[2])["instances"]
         if any(e.get("pid") == p_tok.pid for e in inst_list):
             fail("local /instances listed a token-mode preview")
-        if raw(own, "GET", "/me", [("Host", f"localhost:{own}"), ("X-Latex-Live-Local", "0")])[0] != 421:
-            fail("a local preview did not refuse a mismatched X-Latex-Live-Local hub header with 421")
+        if raw(own, "GET", "/me", [("Host", f"localhost:{own}"), ("X-Latex-Workbench-Local", "0")])[0] != 421:
+            fail("a local preview did not refuse a mismatched X-Latex-Workbench-Local hub header with 421")
         local_id = base.strip("/").split("/")[-1]
-        if raw(own, "GET", "/me", [("Host", f"localhost:{own}"), ("X-Latex-Live-Paper", local_id)])[0] != 421:
-            fail("a local preview did not refuse a pre-local-mode hub (X-Latex-Live-Paper without X-Latex-Live-Local) with 421")
+        if raw(own, "GET", "/me", [("Host", f"localhost:{own}"), ("X-Latex-Workbench-Paper", local_id)])[0] != 421:
+            fail("a local preview did not refuse a hub request that doesn't say its mode (X-Latex-Workbench-Paper without X-Latex-Workbench-Local) with 421")
         if raw(own_tok, "GET", "/me", [("Host", f"localhost:{own_tok}")])[0] != 403:
             fail("the token-mode preview answered without a token")
         token = open(token_path).read().strip()
-        if raw(own_tok, "GET", "/me", [("Host", f"localhost:{own_tok}"), ("Cookie", f"latex_live={token}"),
-                                       ("X-Latex-Live-Local", "1")])[0] != 421:
-            fail("a token preview did not refuse a mismatched X-Latex-Live-Local hub header with 421")
-        if raw(own_tok, "GET", "/me", [("Host", f"localhost:{own_tok}"), ("Cookie", f"latex_live={token}")])[0] != 200:
+        if raw(own_tok, "GET", "/me", [("Host", f"localhost:{own_tok}"), ("Cookie", f"latex_workbench={token}"),
+                                       ("X-Latex-Workbench-Local", "1")])[0] != 421:
+            fail("a token preview did not refuse a mismatched X-Latex-Workbench-Local hub header with 421")
+        if raw(own_tok, "GET", "/me", [("Host", f"localhost:{own_tok}"), ("Cookie", f"latex_workbench={token}")])[0] != 200:
             fail("the token-mode preview refused its own token on its own port")
         stop(p_tok)
         stop(p_local)
@@ -348,7 +347,7 @@ def local_access_checks(tmp):
         own_loc2 = wait_for("the second local preview's lock", lambda: (read_json_file(lock_app) or {}).get("port"), timeout=20)
         wait_for("mode-mismatch message on local preview",
                  lambda: "refusing to join it" in open(p_loc2.log, errors="replace").read(), timeout=10)
-        if raw(LOCAL_PORT, "GET", f"{other_base}appendix/me", [("Host", f"localhost:{LOCAL_PORT}"), ("Cookie", f"latex_live={token}")])[0] != 404:
+        if raw(LOCAL_PORT, "GET", f"{other_base}appendix/me", [("Host", f"localhost:{LOCAL_PORT}"), ("Cookie", f"latex_workbench={token}")])[0] != 404:
             fail("the token hub forwarded to a local-mode preview")
         if raw(own_loc2, "GET", "/me", [("Host", f"localhost:{own_loc2}")])[0] != 200:
             fail("the local-mode preview did not answer on its own port without a token")
