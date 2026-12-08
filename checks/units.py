@@ -186,7 +186,50 @@ def parent_watch_checks():
         finally:
             if srv_paused.latexmk is not None:
                 build.stop_latexmk(srv_paused)
-        # 5. Missing latexmk fails up front on both platforms.
+        # 5. Leader exits on SIGTERM while a descendant ignores SIGTERM: SIGKILL still stops the descendant
+        #    (both via parent_watch.py and via stop_group with kq=None, as if a signal arrived before kq armed).
+        from latex_workbench import parent_watch
+        desc_ignore = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)"
+        for label, use_stop_group in (("parent_watch", False), ("stop_group(kq=None)", True)):
+            pf = os.path.join(tmp, f"pids-ign-{int(use_stop_group)}")
+            leader_code = (
+                "import os, subprocess, sys, time\n"
+                f"g = subprocess.Popen([sys.executable, '-c', {desc_ignore!r}])\n"
+                f"open({pf!r}, 'w').write(f'{{os.getpid()}} {{g.pid}}')\n"
+                "time.sleep(60)\n"
+            )
+            if use_stop_group:
+                ch = subprocess.Popen([sys.executable, "-c", leader_code], start_new_session=True)
+                try:
+                    gpids = wait_for(f"{label} pids", lambda: [int(p) for p in read_text(pf).split()]
+                                     if os.path.isfile(pf) and len(read_text(pf).split()) == 2 else None, timeout=10, step=0.05)
+                    parent_watch.stop_group(ch, None, -1, -1, False, False, grace=2)
+                    wait_for(f"{label} SIGTERM-ignoring descendant to stop",
+                             lambda: all(not alive(p) for p in gpids), timeout=10, step=0.05)
+                finally:
+                    with contextlib.suppress(OSError):
+                        os.killpg(ch.pid, signal.SIGKILL)
+                    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+                        ch.wait(2)
+            else:
+                r_fd, w_fd = os.pipe()
+                try:
+                    w = subprocess.Popen([sys.executable, "-I", script, str(r_fd), sys.executable, "-c", leader_code],
+                                         pass_fds=(r_fd,), start_new_session=True)
+                    os.close(r_fd)
+                    r_fd = None
+                    gpids = wait_for(f"{label} pids", lambda: [int(p) for p in read_text(pf).split()]
+                                     if os.path.isfile(pf) and len(read_text(pf).split()) == 2 else None, timeout=10, step=0.05)
+                    os.close(w_fd)
+                    w_fd = None
+                    w.wait(10)
+                    wait_for(f"{label} SIGTERM-ignoring descendant to stop",
+                             lambda: all(not alive(p) for p in gpids), timeout=10, step=0.05)
+                finally:
+                    for fd in (r_fd, w_fd):
+                        if fd is not None:
+                            os.close(fd)
+        # 6. Missing latexmk fails up front on both platforms.
         server = fake_server(tmp)
         server.no_build, server.env = False, {}
         with patched(build.shutil, which=lambda name: None):
@@ -195,8 +238,8 @@ def parent_watch_checks():
                 fail("start_latexmk did not fail up front when latexmk is missing")
             except FileNotFoundError:
                 pass
-    ok("parent_watch stops the child and its process group after SIGKILL, repeated SIGTERM, or SIGSTOP+stop_latexmk,"
-       " propagates exit status, and start_latexmk checks for latexmk up front")
+    ok("parent_watch stops the child and its process group (including a SIGTERM-ignoring descendant, with or without kq)"
+       " after SIGKILL, repeated SIGTERM, or SIGSTOP+stop_latexmk, propagates exit status, and checks for latexmk up front")
 
 
 def local_mode_checks():
