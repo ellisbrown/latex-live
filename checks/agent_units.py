@@ -233,7 +233,8 @@ def test_checks():
         fail(f"python3 -m latex_workbench.agent --test on the example plugin:\n{good.stdout}{good.stderr}")
     if relative.returncode or "We use a novel method" not in relative.stdout or "absolute paths" not in relative.stdout:
         fail(f"python3 -m latex_workbench.agent --test on the example plugin by a relative path:\n{relative.stdout}{relative.stderr}")
-    if before.returncode or before.stdout != good.stdout:
+    untimed = lambda out: re.sub(r"^answer \(\d+\.\d s\)", "answer (… s)", out, flags=re.M)  # (each run takes its own time)
+    if before.returncode or untimed(before.stdout) != untimed(good.stdout):
         fail(f"python3 -m latexlive.agent --test (as before 0.5.0) on the example plugin:\n{before.stdout}{before.stderr}")
     if broken.returncode != 1 or "not valid" not in broken.stderr:
         fail(f"python3 -m latex_workbench.agent --test on a missing plugin: {broken.returncode}\n{broken.stdout}{broken.stderr}")
