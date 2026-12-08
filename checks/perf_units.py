@@ -22,7 +22,7 @@ from .helpers import fake_server, git, patched, put, put_bytes
 
 def perf_checks():
     for check in (bib_span_checks, bib_merge_checks, inverse_cache_checks, synctex_text_checks, cache_race_checks,
-                  ref_stamp_checks, margin_points_checks, anon_terms_checks, poppler_limit_checks, bounded_cache_checks,
+                  vanishing_file_checks, ref_stamp_checks, margin_points_checks, anon_terms_checks, poppler_limit_checks, bounded_cache_checks,
                   stop_notes_free_checks, group_alive_checks):
         check()
 
@@ -325,6 +325,45 @@ def cache_race_checks():
     if errors:
         fail(f"the shared caches failed requests while others changed them: {errors[:3]} ({len(errors)} in all)")
     ok("the caches that request threads share answer every request while others replace and drop entries")
+
+
+def vanishing_file_checks():
+    """The status poll's look at the SyncTeX file on show (files.mtime, through synctex.refs_start) answers while a pass
+    removes and writes the file again, as TeX does at the start of each pass: once, checking that the file existed
+    before reading its time, it failed the poll with FileNotFoundError when the file went in between (shared mode)."""
+    from latex_workbench import files, synctex
+    with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp, patched(synctex, BIB_SPANS={}):
+        own = os.path.join(tmp, "build", "main-live.synctex.gz")
+        kept = os.path.join(tmp, "build", "shown", "main-live.synctex.gz")
+        os.makedirs(os.path.dirname(kept))
+        errors, churned, done, interval = [], [0], threading.Event(), sys.getswitchinterval()
+
+        def churn():
+            while not done.is_set():
+                for path in (own, kept):
+                    put(path, "")
+                    os.remove(path)
+                churned[0] += 1
+        sys.setswitchinterval(1e-6)
+        thread = threading.Thread(target=churn, daemon=True)
+        try:
+            thread.start()
+            looks, end = 0, time.monotonic() + 10
+            while (looks < 20000 or churned[0] < 1000) and time.monotonic() < end:
+                looks += 1
+                try:
+                    files.mtime(own)
+                    if synctex.refs_start(tmp, "main.pdf", wait=False) is not None:  # (no .bbl: nothing to look up)
+                        errors.append("refs_start found a bibliography")
+                except Exception as e:
+                    errors.append(repr(e))
+        finally:
+            done.set()
+            thread.join(10)
+            sys.setswitchinterval(interval)
+    if errors:
+        fail(f"the status poll's look at the SyncTeX file failed while a pass removed it: {errors[:3]} ({len(errors)} in all)")
+    ok("the status poll's look at the SyncTeX file on show answers while a pass removes and writes it again")
 
 
 def ref_stamp_checks():

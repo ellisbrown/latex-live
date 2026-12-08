@@ -5,6 +5,7 @@ import hashlib
 import os
 import re
 import secrets
+import stat
 import time
 
 from . import config
@@ -32,6 +33,15 @@ def forward_asked(found):
     return {**target, **({"clean": clean} if len(clean) == 5 else {})}
 
 
+def stat_or_none(path):
+    """path's stat, or None if it is not a regular file (or is gone by now: a build replaces the files polled here)."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st if stat.S_ISREG(st.st_mode) else None
+
+
 def with_refs(info, refs):
     """info with where the main text ends (refs), or refsPending while that is being looked up (refs_start
     without wait: the viewer shows a new PDF at once, and measures its main text once refs come)."""
@@ -47,7 +57,8 @@ def status(server, pdf_name):
     build/, where the paper's TeX writes."""
     root = server.paper_root
     pdf = pdf_path(root, pdf_name)
-    version = str(mtime(pdf)) if os.path.isfile(pdf) else None
+    shown = stat_or_none(pdf)
+    version = str(shown.st_mtime_ns) if shown else None
     if pdf_name.endswith("-diff.pdf"):  # a latexdiff PDF (start_diff)
         d = server.diff
         return {"version": version, "building": d.get("state") == "running", "forward": None, "pageLimit": None,
@@ -66,13 +77,12 @@ def status(server, pdf_name):
     info = with_refs(info, refs_start(root, pdf_name, wait=False))  # where the main text ends (page badge, space hints)
     info["cleanBuild"] = build_status(server, pdf_name, clean=True)  # (the notes-free pass)
     published = server.shared["published"] if config.SHARED else read_json(job_file(root, pdf_name, ".published.json"))  # (what was published last)
-    if published and os.path.isfile(pdf):
-        st = os.stat(pdf)
-        if [st.st_mtime_ns, st.st_size] != [published.get("mtime"), published.get("size")]:
-            info["overwritten"] = time.strftime("%H:%M:%S", time.localtime(st.st_mtime))
+    st = published and stat_or_none(pdf)
+    if st and [st.st_mtime_ns, st.st_size] != [published.get("mtime"), published.get("size")]:
+        info["overwritten"] = time.strftime("%H:%M:%S", time.localtime(st.st_mtime))
     clean_pdf = pdf_path(root, pdf_name[:-4] + "-clean.pdf")
-    if os.path.isfile(clean_pdf):
-        info["clean"] = with_refs({"version": str(mtime(clean_pdf))}, refs_start(root, pdf_name, clean=True, wait=False))
+    if clean_shown := stat_or_none(clean_pdf):
+        info["clean"] = with_refs({"version": str(clean_shown.st_mtime_ns)}, refs_start(root, pdf_name, clean=True, wait=False))
     info["head"] = base_status(server, pdf_name, "head", build=False)
     info["push"] = base_status(server, pdf_name, "push", build=False)
     info["texImage"] = image_problem(server)
