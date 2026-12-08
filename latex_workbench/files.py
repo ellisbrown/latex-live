@@ -163,7 +163,12 @@ def read_json(path):
 
 
 def mtime(path):
-    return os.stat(path).st_mtime_ns if os.path.exists(path) else 0
+    """A file's mtime in ns, or 0 if there is none. In one stat: a TeX pass removes its job's files (the .synctex.gz
+    at its start) while requests read them, so a file that exists at one moment can be gone at the next."""
+    try:
+        return os.stat(path).st_mtime_ns
+    except (OSError, ValueError):  # (as os.path.exists: a path with a NUL byte is no file either)
+        return 0
 
 
 def child_aux(folder, name):
