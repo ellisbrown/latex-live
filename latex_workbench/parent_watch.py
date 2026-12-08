@@ -38,41 +38,50 @@ def stop_group(child, kq, r_fd, wake_r, exited, reaped, grace=8):
         os.killpg(pgid, signal.SIGTERM)
     with contextlib.suppress(OSError):  # (resume any stopped member so it handles SIGTERM)
         os.killpg(pgid, signal.SIGCONT)
-    if not exited:
-        end = time.monotonic() + grace
-        if kq is not None:
-            for fd in (r_fd, wake_r):
+    temp_kq = None
+    try:
+        if not exited:
+            end = time.monotonic() + grace
+            if kq is None and hasattr(select, "kqueue") and hasattr(select, "KQ_FILTER_PROC") and hasattr(select, "KQ_NOTE_EXIT"):
                 with contextlib.suppress(OSError):
-                    kq.control([select.kevent(fd, filter=select.KQ_FILTER_READ, flags=select.KQ_EV_DELETE)], 0, 0)
-            try:  # (re-arm in case KQ_NOTE_EXIT was already consumed; ESRCH means already exited)
-                kq.control([select.kevent(pgid, filter=select.KQ_FILTER_PROC, flags=select.KQ_EV_ADD, fflags=select.KQ_NOTE_EXIT)], 0, 0)
-            except OSError as e:
-                if e.errno == errno.ESRCH:
-                    exited = True
-            while not exited and (remaining := end - time.monotonic()) > 0:
-                try:
-                    fired = kq.control(None, 2, remaining)
-                except OSError:
-                    break
-                if any(ev.filter == select.KQ_FILTER_PROC for ev in fired):
-                    exited = True
-                    break
-        elif hasattr(os, "waitid") and hasattr(os, "WNOWAIT"):
-            while time.monotonic() < end:
-                if _child_exited_unreaped(pgid):
-                    exited = True
-                    break
-                time.sleep(0.02)
-        else:
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                child.wait(grace)
-                exited = reaped = True
-    # child is still unreaped here (unless fallback wait reaped it), so pgid cannot have been reused.
-    if not reaped:
-        with contextlib.suppress(OSError):
-            os.killpg(pgid, signal.SIGKILL)
-        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
-            child.wait(2)
+                    temp_kq = select.kqueue()
+            use_kq = kq if kq is not None else temp_kq
+            if use_kq is not None:
+                for fd in (r_fd, wake_r):
+                    if fd is not None and fd >= 0:
+                        with contextlib.suppress(OSError):
+                            use_kq.control([select.kevent(fd, filter=select.KQ_FILTER_READ, flags=select.KQ_EV_DELETE)], 0, 0)
+                try:  # (re-arm in case KQ_NOTE_EXIT was already consumed; ESRCH means already exited)
+                    use_kq.control([select.kevent(pgid, filter=select.KQ_FILTER_PROC, flags=select.KQ_EV_ADD, fflags=select.KQ_NOTE_EXIT)], 0, 0)
+                except OSError as e:
+                    if e.errno == errno.ESRCH:
+                        exited = True
+                while not exited and (remaining := end - time.monotonic()) > 0:
+                    try:
+                        fired = use_kq.control(None, 2, remaining)
+                    except OSError:
+                        break
+                    if any(ev.filter == select.KQ_FILTER_PROC for ev in fired):
+                        exited = True
+                        break
+            elif hasattr(os, "waitid") and hasattr(os, "WNOWAIT"):
+                while time.monotonic() < end:
+                    if _child_exited_unreaped(pgid):
+                        exited = True
+                        break
+                    time.sleep(0.02)
+            else:
+                # Neither kqueue nor waitid(WNOWAIT): wait briefly without reaping so SIGKILL still precedes wait().
+                time.sleep(min(grace, 1.0))
+    finally:
+        if temp_kq is not None:
+            with contextlib.suppress(OSError):
+                temp_kq.close()
+    # child is still unreaped here, so pgid cannot have been reused.
+    with contextlib.suppress(OSError):
+        os.killpg(pgid, signal.SIGKILL)
+    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+        child.wait(2)
 
 
 def main():
@@ -93,21 +102,22 @@ def main():
 
     try:
         if not state["stopping"] and not select.select([r_fd], [], [], 0)[0]:
+            # Create kqueue before Popen so teardown always has it even if a stop signal arrives during Popen.
+            kq = select.kqueue() if hasattr(select, "kqueue") else None
+            if kq is not None:
+                try:
+                    kq.control([
+                        select.kevent(r_fd, filter=select.KQ_FILTER_READ, flags=select.KQ_EV_ADD),
+                        select.kevent(wake_r, filter=select.KQ_FILTER_READ, flags=select.KQ_EV_ADD),
+                    ], 0, 0)
+                except OSError:
+                    with contextlib.suppress(OSError):
+                        kq.close()
+                    kq = None
             child = subprocess.Popen(cmd, start_new_session=True)
             if state["stopping"]:
                 state["teardown"] = True
             else:
-                kq = select.kqueue() if hasattr(select, "kqueue") else None
-                if kq is not None:
-                    try:
-                        kq.control([
-                            select.kevent(r_fd, filter=select.KQ_FILTER_READ, flags=select.KQ_EV_ADD),
-                            select.kevent(wake_r, filter=select.KQ_FILTER_READ, flags=select.KQ_EV_ADD),
-                        ], 0, 0)
-                    except OSError:
-                        with contextlib.suppress(OSError):
-                            kq.close()
-                        kq = None
                 if kq is not None and hasattr(select, "KQ_FILTER_PROC") and hasattr(select, "KQ_NOTE_EXIT"):
                     try:
                         kq.control([select.kevent(child.pid, filter=select.KQ_FILTER_PROC, flags=select.KQ_EV_ADD,
@@ -124,9 +134,9 @@ def main():
                         fired = kq.control(None, 3, 1.0)
                         if any(ev.filter == select.KQ_FILTER_PROC for ev in fired):
                             state["exited"] = True
-                            break
                         if any(ev.filter == select.KQ_FILTER_READ for ev in fired):
                             state["teardown"] = True
+                        if state["exited"] or state["teardown"]:
                             break
                     else:
                         if _child_exited_unreaped(child.pid):
