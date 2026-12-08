@@ -323,7 +323,7 @@ def build_base(server, kind, sha, pdf_name):
     out = os.path.join(root, config.BUILD, kind, doc)
     src = os.path.join(out, "src")
     job = f"{doc}-{kind}"
-    import latex_report
+    from . import latex_report
 
     def tex(jobname, source):
         code, _ = run_tool(tex_argv(server, "pdflatex", "-interaction=batchmode", f"-output-directory={out}", f"-jobname={jobname}",

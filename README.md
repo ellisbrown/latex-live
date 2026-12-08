@@ -36,19 +36,25 @@ nothing beyond Python's standard library.
 
 ## Quick start
 
-On Linux, with Python 3.9+, latexmk, poppler-utils, git and rootless podman:
+On Linux, with Python 3.9+, latexmk, poppler-utils, git and rootless podman (on
+macOS, MacTeX instead of podman: [setup](docs/setup.md#1-check-the-prerequisites)):
 
 ```bash
-git clone https://github.com/ellisbrown/latex-live ~/.local/share/latex-workbench
-podman pull docker.io/minidocks/texlive:2024-full    # once: 4.6 GB, about 8 GB on disk
-cd <paper> && python3 ~/.local/share/latex-workbench/live.py --no-open
+uv tool install git+https://github.com/ellisbrown/latex-live   # or: pipx install git+https://github.com/ellisbrown/latex-live
+podman pull docker.io/minidocks/texlive:2024-full               # once: 4.6 GB, about 8 GB on disk
+cd <paper> && latex-workbench --no-open
 ```
 
 Open the `http://localhost:44100/p/...?t=...` URL that it prints (on a remote
-machine, forward port 44100 first). [docs/setup.md](docs/setup.md) has the
-full steps, for a person or a coding agent: prerequisites (macOS too), the VS
-Code task that starts the preview when you open the paper, port forwarding,
-and troubleshooting.
+machine, forward port 44100 first). `latex-workbench init` in the paper's folder
+writes the VS Code tasks that start the preview when you open the folder, and
+the key that shows the editor's line in the PDF. [docs/setup.md](docs/setup.md)
+has the full steps, for a person or a coding agent: prerequisites, the VS Code
+tasks, port forwarding, and troubleshooting.
+
+To run it from a checkout instead (to change it, or to follow `main`):
+`git clone https://github.com/ellisbrown/latex-live ~/.local/share/latex-workbench`,
+then `python3 ~/.local/share/latex-workbench/live.py --no-open` (and `live.py init`).
 
 latex-workbench was called latex-live before 0.5.0. An existing setup (its
 checkout, VS Code tasks, `LATEX_LIVE_*` settings and state folder) keeps
@@ -73,9 +79,9 @@ working as it is: see [From latex-live](docs/setup.md#from-latex-live-before-050
 
 ## Status
 
-latex-workbench is at 0.x (see `VERSION`): no stability promise yet. Releases are
-tagged `v<VERSION>`; track `main` to follow development. Previews work on
-Linux and on macOS with MacTeX on the host; shared mode needs rootless podman
+latex-workbench is at 0.x (`latex-workbench --version`): no stability promise
+yet. Releases are tagged `v<VERSION>`; track `main` to follow development.
+Previews work on Linux and on macOS with MacTeX on the host; shared mode needs rootless podman
 (and Linux for trusted-proxy identity headers). Known limits:
 
 - Notes are the paper's one-argument note macros: those that go through `\todotxt`,
@@ -86,5 +92,5 @@ Linux and on macOS with MacTeX on the host; shared mode needs rootless podman
 Planned work is in the [issues](https://github.com/ellisbrown/latex-live/issues).
 
 latex-workbench is under the MIT License (`LICENSE`). PDF.js (Apache-2.0, in
-`pdfjs/`) and CodeMirror 6 (MIT, in `codemirror/`) are vendored as published;
+`latex_workbench/pdfjs/`) and CodeMirror 6 (MIT, in `latex_workbench/codemirror/`) are vendored as published;
 see their `LICENSE` and `VERSION` files.

@@ -59,15 +59,21 @@ def is_live_instance(pid):
     try:  # Linux: the exact argument list
         with open(f"/proc/{pid}/cmdline", "rb") as f:
             argv = f.read().decode(errors="replace").split("\0")[:-1]
-    except OSError:  # macOS: ps prints it joined, unquoted (a path may have spaces)
-        command = command_line(pid).strip()
-        return bool(re.match(r"(?i)\S*python[0-9.]*\s+(-(?![cm]\b)\S+\s+)*(?!-)((?!\.py\s).)*?(^|/)live\.py(\s|$)", command))
+    except OSError:  # macOS: ps prints it joined
+        return is_live_command(command_line(pid))
     return is_live_argv(argv)
+
+
+def is_live_command(command):
+    """is_live_argv for an argument list as macOS's ps prints it: joined, unquoted (a path may have spaces)."""
+    return bool(re.match(r"(?i)(\S*|/.*?/)python[0-9.]*\s+(-(?![cm]\b)\S+\s+)*(?!-)((?!\.py\s).)*?(^|/)(live\.py|latex-workbench|latex-live)"
+                         r"(\s(?!(forward|init)(\s|$))|$)", command.strip()))
 
 
 def is_live_argv(argv):
     """Whether argv is python running live.py as its script (not e.g. an editor on it, or python
-    -c with live.py among its arguments)."""
+    -c with live.py among its arguments): a checkout's, or the installed package's, which the
+    latex-workbench command runs in its place (cli), and the command itself while it does."""
     if not argv or not re.fullmatch(r"(?i)python[0-9.]*", os.path.basename(argv[0])):
         return False
     args = argv[1:]
@@ -75,7 +81,8 @@ def is_live_argv(argv):
         if args[0] in ("-c", "-m"):
             return False
         args = args[2:] if args[0] in ("-W", "-X") else args[1:]  # (options with a value)
-    return bool(args) and os.path.basename(args[0]) == "live.py"
+    return (bool(args) and os.path.basename(args[0]) in ("live.py", "latex-workbench", "latex-live")
+            and args[1:2] not in (["forward"], ["init"]))  # (cli's other commands)
 
 
 def runs_here(pid, root):

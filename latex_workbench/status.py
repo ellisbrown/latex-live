@@ -142,11 +142,10 @@ def presence(server, user):
 
 
 def server_files():
-    """The files of latex-workbench this process runs: live.py, VERSION, the modules in latex_workbench/, and latex_report.py,
-    which they import too (the downloads, the baselines, the checks and shared mode's builder)."""
-    package = os.path.join(config.HERE, "latex_workbench")
-    return [os.path.join(config.HERE, name) for name in ("live.py", "VERSION", "latex_report.py")] + sorted(
-        os.path.join(package, name) for name in os.listdir(package) if name.endswith(".py"))
+    """The files of latex-workbench this process runs: VERSION and the package's modules (latex_report.py among them, which
+    they import too: the downloads, the baselines, the checks and shared mode's builder)."""
+    return [os.path.join(config.HERE, "VERSION")] + sorted(
+        os.path.join(config.HERE, name) for name in os.listdir(config.HERE) if name.endswith(".py"))
 
 
 def code_hash(path):

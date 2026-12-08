@@ -12,7 +12,7 @@ import socket
 import subprocess
 import sys
 
-from .base import ENV, HERE, REBUILD_PORT, SECRETS, SHARED_PORT, fail, ok, prints_token, wait_for
+from .base import ENV, HERE, PACKAGE, REBUILD_PORT, SECRETS, SHARED_PORT, fail, ok, prints_token, wait_for
 from .helpers import agent_example, editor_stub, git, git_out, make_state, put, read_json_file, start, stop, texlive_image, write_text
 from .shared_helpers import (
     PROXY_HOST, PUBLIC, commit_user, expect, expect_dict, recorded, send, shared_status, with_token, write_users)
@@ -178,7 +178,7 @@ def tex_exec_check(tmp):
     10 minutes), labels that name the instance, the run and its kind (for stopping it), the paper read-only
     (its dot entries at any depth, .git among them, hidden) and only build/ writable, no shell escape, and TeX's files
     only below its folder; tools.container_argv in shared mode goes through tex-exec too."""
-    cmd = [os.path.join(HERE, "tex-exec"), "localhost/latex-workbench-check-missing:none", tmp, "true"]
+    cmd = [os.path.join(PACKAGE, "tex-exec"), "localhost/latex-workbench-check-missing:none", tmp, "true"]
     fallback = subprocess.run(cmd, cwd=tmp, env=ENV, capture_output=True, text=True, timeout=60)
     required = subprocess.run(cmd, cwd=tmp, env={**ENV, "LATEX_WORKBENCH_REQUIRE_IMAGE": "1"}, capture_output=True, text=True, timeout=60)
     if fallback.returncode:
@@ -200,7 +200,7 @@ def tex_exec_check(tmp):
     sandbox = {"SANDBOX": "1", "BUILD": "out", "INSTANCE": "check-1", "RUN": "main-7", "TIMEOUT": "60"}
 
     def confine(prefix):  # (the settings by their names, or by those before 0.5.0: a preview started then runs it too)
-        return subprocess.run([os.path.join(HERE, "tex-exec"), "localhost/latex-workbench-check:none", root, "pdflatex", "x.tex"], cwd=root,
+        return subprocess.run([os.path.join(PACKAGE, "tex-exec"), "localhost/latex-workbench-check:none", root, "pdflatex", "x.tex"], cwd=root,
                               env={**ENV, **{prefix + k: v for k, v in sandbox.items()}, "PATH": stub + os.pathsep + ENV.get("PATH", os.defpath)},
                               capture_output=True, text=True, timeout=60)
     confined, confined_before = confine("LATEX_WORKBENCH_"), confine("LATEX_LIVE_")
@@ -226,7 +226,7 @@ def tex_exec_check(tmp):
              " (and the paper only read-only, and seccomp left on)")
     if confined_before.stdout != confined.stdout or confined_before.returncode:
         fail(f"tex-exec given the settings by their names before 0.5.0 (LATEX_LIVE_*) runs podman with {confined_before.stdout.split()}")
-    if started[:1] != [os.path.join(HERE, "tex-exec")]:
+    if started[:1] != [os.path.join(PACKAGE, "tex-exec")]:
         fail(f"tools.container_argv in shared mode is {started}, not through tex-exec")
     ok("tex-exec refuses the host's TeX when shared mode requires the image, and confines the container there (the owner's"
        " uid, the paper and the root file system read-only, limits, labels under both their names, 10 minutes at most),"

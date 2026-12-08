@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 
-from .base import EARLY_PORT, ENV, HERE, _quiet, fail, ok, wait_for
+from .base import EARLY_PORT, ENV, HERE, PACKAGE, _quiet, fail, ok, wait_for
 from .helpers import (
     make_state, mtime_ns, pdf_pages_and_text, read_bytes, read_json_file, start, stop, texlive_image, write_text)
 from .papers import NOTE_PARAGRAPHS, PAPER, PEOPLE
@@ -64,11 +64,10 @@ def early_run(tmp):
             fail(f"the PDF of a kept early pass: status {status}, text {pdf_pages_and_text(clean_pdf)[1][:200]!r}")
         copy = f"{paper}-normal"
         shutil.copytree(paper, copy)
-        prefix = f"{os.path.join(HERE, 'tex-exec')} {texlive_image()[0]} {os.path.realpath(copy)}" if image else ""
-        subprocess.run([sys.executable, "-c", "import latex_report as r; r.seed_notes_free('main-live', 'main'); r.notes_free_pass('main-live', 'main')"],
+        prefix = f"{os.path.join(PACKAGE, 'tex-exec')} {texlive_image()[0]} {os.path.realpath(copy)}" if image else ""
+        subprocess.run([sys.executable, "-c", "from latex_workbench import latex_report as r; r.seed_notes_free('main-live', 'main'); r.notes_free_pass('main-live', 'main')"],
                        cwd=copy, env={**ENV, "PYTHONPATH": HERE, "LATEX_WORKBENCH_EXEC": prefix, "max_print_line": "10000"}, timeout=300, check=True)
-        sys.path.insert(0, os.path.join(HERE, "latex_workbench"))
-        import standby as standby_module  # (masked: a PDF's bytes without its dates and IDs)
+        from latex_workbench import standby as standby_module  # (masked: a PDF's bytes without its dates and IDs)
         synctex = lambda root: [line for line in gzip.decompress(read_bytes(os.path.join(root, "build", "clean", "main-clean.synctex.gz")))
                                 .replace(os.path.realpath(root).encode(), b"ROOT").splitlines()
                                 if not line.startswith(b"!")]  # (byte offsets, which the paper folder's name moves)

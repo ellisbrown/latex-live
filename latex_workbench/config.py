@@ -52,10 +52,9 @@ def drop_setting(name, env=None):
         env.pop(key, None)
 
 
-# The checkout (live.py, latexmkrc, tex-exec, the viewer), whatever path latex-workbench runs through (a symbolic link too).
-HERE = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-if HERE not in sys.path:  # (latex_report.py, which the downloads, the baselines, the checks and shared mode import)
-    sys.path.insert(0, HERE)
+# latex-workbench's own folder, this package's, with what it runs and serves besides its modules (latexmkrc, tex-exec,
+# latex_report.py, the viewer, VERSION): the same in a checkout and installed, whatever path it runs through.
+HERE = os.path.dirname(os.path.realpath(__file__))
 # The TeX Live image that TeX runs in (LATEX_WORKBENCH_IMAGE, e.g. a smaller one with what the papers use).
 DEFAULT_IMAGE = "docker.io/minidocks/texlive:2024-full"
 TEXLIVE_IMAGE = setting("LATEX_WORKBENCH_IMAGE").strip() or DEFAULT_IMAGE

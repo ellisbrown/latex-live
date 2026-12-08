@@ -204,7 +204,7 @@ def arxiv_source(paper_root, pdf_name):
         found["large"].append({"text": f"the package holds {total / 1e6:.0f} MB of files (arXiv's limit is 50 MB)"})
 
     # Comments, notes, and hidden blocks in the .tex files.
-    import latex_report
+    from . import latex_report
     declared = [*latex_report.declared_notes(texts[name] for name in tex)[0], *declared_notes(sources)]
     kinds = {**note_kinds((blanked[name] for name in tex), declared), **note_kinds((read_tex(p) for p in sources), declared),
              "todo": "todo"}
@@ -486,7 +486,7 @@ def make_package(server, pdf, step):
     root, doc = server.paper_root, pdf[:-4]
     out = os.path.join(root, config.BUILD, "arxiv", doc)
     job = f"{doc}-export"
-    import latex_report
+    from . import latex_report
 
     def keep(export):  # the export's PDF, file list, and the generated files the package holds
         build_folder(root, os.path.join("arxiv", doc), fresh=True)  # (never through a link in build/)

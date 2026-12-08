@@ -30,7 +30,10 @@ def load_token():
             return token
         sys.exit(f"latex-workbench: {config.TOKEN_FILE} is empty; delete it and start again")
     os.makedirs(config.STATE, mode=0o700, exist_ok=True)
-    token = (config.read_text(os.path.join(config.HERE, "token")) or "").strip() or secrets.token_urlsafe(16)
+    # (a checkout from before 0.1.1 kept it next to live.py, above this package; installed, nothing is)
+    root = os.path.dirname(config.HERE)
+    old = config.read_text(os.path.join(root, "token")) if os.path.isfile(os.path.join(root, "live.py")) else None
+    token = (old or "").strip() or secrets.token_urlsafe(16)
     # Written whole to a file of its own, then linked into place: another instance starting at the
     # same time reads either no token or all of it, and whichever links first wins.
     fd, tmp = tempfile.mkstemp(dir=config.STATE, prefix=".token-")

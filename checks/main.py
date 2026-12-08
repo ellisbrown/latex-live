@@ -9,6 +9,7 @@ from .base import ENV
 from .clean_standby import clean_standby_run
 from .early import early_run
 from .helpers import editor_stub
+from .install import install_checks
 from .landscape import landscape_run
 from .preview import live_checks
 from .standby import standby_run
@@ -33,13 +34,13 @@ def alone(run):
     return scratch(thread)
 
 
-# The parts, by module: a full run is static, units and preview (whose instance checks start the threads beside them:
-# shared mode, the warm standby, the early notes-free pass and its warm standby, turned pages, the template papers).
-# Those threads but shared mode, which reaches the owner's preview, also run alone.
-PARTS = {"static": static_checks, "units": unit_checks, "preview": scratch(live_checks), "standby": alone(standby_run),
-         "early": alone(early_run), "clean_standby": alone(clean_standby_run), "landscape": alone(landscape_run),
-         "templates": alone(templates_run)}
-FULL = ("static", "units", "preview")
+# The parts, by module: a full run is static, units, preview (whose instance checks start the threads beside them:
+# shared mode, the warm standby, the early notes-free pass and its warm standby, turned pages, the template papers) and
+# install. Those threads but shared mode, which reaches the owner's preview, also run alone.
+PARTS = {"static": static_checks, "units": unit_checks, "preview": scratch(live_checks), "install": scratch(install_checks),
+         "standby": alone(standby_run), "early": alone(early_run), "clean_standby": alone(clean_standby_run),
+         "landscape": alone(landscape_run), "templates": alone(templates_run)}
+FULL = ("static", "units", "preview", "install")
 
 
 def main():

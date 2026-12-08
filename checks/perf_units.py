@@ -16,7 +16,7 @@ import threading
 import time
 import types
 
-from .base import HERE, fail, ok, wait_for
+from .base import HERE, PACKAGE, fail, ok, wait_for
 from .helpers import fake_server, git, patched, put, put_bytes
 
 
@@ -450,7 +450,7 @@ def bounded_cache_checks():
         hashes, strings = len(files.file_hash.__defaults__[0]), len(arxiv.pdf_strings.__defaults__[0])
         files.file_hash.__defaults__[0].clear()
         arxiv.pdf_strings.__defaults__[0].clear()
-    package = os.path.join(HERE, "latex_workbench")
+    package = PACKAGE
     inserts = []
     for name in sorted(os.listdir(package)):
         if name.endswith(".py") and name not in ("config.py", "standby.py"):
@@ -466,9 +466,7 @@ def stop_notes_free_checks():
     runs in a session of its own, and was left to start a standby after them. Only that document's pass is stopped.
     An early pass that was kept while its TeX run goes on has that run's container removed too (as stop_early does:
     the podman client stopped may leave it), and one whose TeX runs have ended has none to remove."""
-    if HERE not in sys.path:
-        sys.path.insert(0, HERE)
-    import latex_report
+    from latex_workbench import latex_report
 
     def start(doc, how="--notes-free"):  # (as latex_report.py starts it: in a session of its own, its parent gone)
         spawn = ("import subprocess, sys; p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)',"
@@ -537,9 +535,7 @@ def group_alive_checks():
     """A process group counts as ended once its members are all zombies (latex_report.group_alive): a stopped notes-free
     pass's leader, whose parent is gone, stays one where nothing reaps orphans, and live.py's stop waited out both of
     its waits for it. A group with a member that runs counts until that member ends; without /proc, any member counts."""
-    if HERE not in sys.path:
-        sys.path.insert(0, HERE)
-    import latex_report
+    from latex_workbench import latex_report
 
     def state(pid):
         return (latex_report.process_fields(pid) or ["gone"])[0]

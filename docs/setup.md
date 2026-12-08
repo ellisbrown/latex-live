@@ -17,7 +17,7 @@ follow [shared-mode.md](shared-mode.md).
   the published `<doc>.pdf`, and into the sources only when the person adds,
   edits, or deletes a note from the viewer, or saves in the browser editor.
   Only the `.vscode/tasks.json` added in step 4 goes in the paper checkout, and
-  it stays out of git.
+  it stays out of git (`latex-workbench init` sees to both).
 - **Stop any instance you start for testing** before handing over. Only one
   instance runs per document, and the person's VS Code task (`--replace`)
   stops a leftover one and takes over.
@@ -44,16 +44,32 @@ git --version
   on macOS; shared mode needs rootless podman (and Linux for
   `LATEX_WORKBENCH_IDENTITY_HEADER`).
 
-## 2. Get the code and the TeX image
+## 2. Install latex-workbench and the TeX image
+
+```bash
+uv tool install git+https://github.com/ellisbrown/latex-live    # or: pipx install git+https://github.com/ellisbrown/latex-live
+podman pull docker.io/minidocks/texlive:2024-full                # Linux, once: a 4.6 GB download, about 8 GB on disk
+```
+
+This installs the `latex-workbench` command (into `~/.local/bin`, which should
+be on your `PATH`; `uv tool update-shell` or `pipx ensurepath` puts it there).
+It needs [uv](https://docs.astral.sh/uv/) or pipx; with neither, `python3 -m
+pip install --user git+https://github.com/ellisbrown/latex-live` works too. A
+release instead of the newest code: add its tag, e.g. `...latex-live@v0.5.0`.
+A folder with the code (a checkout, say) installs the same way, by its path.
+
+**Or run it from a checkout,** to change it or to follow `main` with
+`git pull`:
 
 ```bash
 git clone https://github.com/ellisbrown/latex-live ~/.local/share/latex-workbench
-podman pull docker.io/minidocks/texlive:2024-full    # Linux, once: a 4.6 GB download, about 8 GB on disk
 ```
 
-The path `~/.local/share/latex-workbench` matches the task file in step 4. Any
-other path works if the task file points to it, such as `~/.local/share/latex-live`
-for a checkout from before 0.5.0 (see [From latex-live](#from-latex-live-before-050)).
+Then, wherever this guide says `latex-workbench`, run
+`python3 ~/.local/share/latex-workbench/live.py` (e.g. `live.py --no-open`,
+`live.py init`); forward search is `forward.py FILE LINE` there. A checkout from
+before 0.5.0, such as `~/.local/share/latex-live`, works where it is (see [From
+latex-live](#from-latex-live-before-050)).
 
 pdflatex, bibtex and latexdiff run in that TeX Live 2024 image, which is close
 to Overleaf, and so does synctex unless the host has one; latexmk runs on the
@@ -68,12 +84,12 @@ host's TeX on purpose; its version may differ from Overleaf's.
 From the paper's root folder (the one with the main `.tex` file):
 
 ```bash
-python3 ~/.local/share/latex-workbench/live.py --no-open
+latex-workbench --no-open
 ```
 
 It builds the root `.tex` file (one with a `\documentclass`) whose sources
 were edited last; the viewer's top bar switches to another. To start with a
-given one, name it, e.g. `live.py main --no-open`. Without `--no-open`, local
+given one, name it, e.g. `latex-workbench main --no-open`. Without `--no-open`, local
 mode (the default on macOS) opens the viewer in your browser; in token mode, it
 opens the PDF in a VS Code editor tab.
 
@@ -103,8 +119,9 @@ TOKEN=$(cat ~/.config/latex-workbench/token 2>/dev/null || cat ~/.config/latex-l
 curl -s "http://127.0.0.1:$PORT/status/<doc>.pdf?t=$TOKEN" | python3 -m json.tool | grep '"ok"'   # "ok": true
 ```
 
-Then stop it with Ctrl+C, or `kill` the `live.py` process if you started it in
-the background.
+Then stop it with Ctrl+C, or `kill` its process if you started it in the
+background (a preview's process is `python .../live.py`, also when started as
+`latex-workbench`).
 
 The build goes into `build/`, and the PDF to `<doc>.pdf` beside the source.
 Keep both out of git, e.g. `printf 'build/\n<doc>.pdf\n' >> .git/info/exclude`
@@ -112,13 +129,25 @@ Keep both out of git, e.g. `printf 'build/\n<doc>.pdf\n' >> .git/info/exclude`
 
 ## 4. Add the VS Code tasks
 
-Create `<paper>/.vscode/tasks.json` and keep it out of git:
+From the folder you open in VS Code (the paper's):
 
 ```bash
-echo .vscode/tasks.json >> .git/info/exclude
+latex-workbench init
 ```
 
-Contents:
+It writes `.vscode/tasks.json` with two tasks, has git ignore it (in
+`.git/info/exclude`), and adds the forward-search key of step 5 to VS Code's
+`keybindings.json` when VS Code's settings are on this machine (on a remote
+machine they are on your laptop: it prints the line to add there). It says
+what it did; it replaces an existing `tasks.json` or adds the key only once you
+say yes (or with `--force`; the old `tasks.json` is kept as `tasks.json.bak`,
+its preview task's settings move to the new one, and it names the old file's
+other tasks), and a `tasks.json` that is in git only with `--force`.
+From a checkout, `python3 ~/.local/share/latex-workbench/live.py init` writes
+tasks that run the checkout's `live.py` and `forward.py`.
+
+The tasks, to write or adjust by hand (the commands are those of your install,
+which `init` puts in):
 
 ```jsonc
 {
@@ -130,7 +159,7 @@ Contents:
       "type": "shell",
       // --replace: take over an instance already running for this document (say, one left in
       // a terminal from before VS Code reconnected), instead of reporting "already running".
-      "command": "python3 ${env:HOME}/.local/share/latex-workbench/live.py --no-open --replace",
+      "command": "${env:HOME}/.local/bin/latex-workbench --no-open --replace",
       // Optional (regular expressions): affiliations the anonymity check should flag, and
       // codenames that must never reach the arXiv source.
       "options": { "env": { "LATEX_WORKBENCH_ANON_TERMS": "\\bExample University\\b", "LATEX_WORKBENCH_PRIVATE_TERMS": "(?i)projectx" } },
@@ -149,8 +178,8 @@ Contents:
     {
       "label": "LaTeX: show line in PDF",
       "type": "process",
-      "command": "python3",
-      "args": ["${env:HOME}/.local/share/latex-workbench/forward.py", "${file}", "${lineNumber}"],
+      "command": "${env:HOME}/.local/bin/latex-workbench",
+      "args": ["forward", "${file}", "${lineNumber}"],
       "presentation": { "reveal": "never", "echo": false, "focus": false, "panel": "shared", "showReuseMessage": false, "close": true },
       "problemMatcher": []
     }
@@ -158,16 +187,22 @@ Contents:
 }
 ```
 
+From a checkout, the first command is `python3 ${env:HOME}/.local/share/latex-workbench/live.py --no-open --replace`,
+and the second task runs `python3` with the args `["${env:HOME}/.local/share/latex-workbench/forward.py", "${file}", "${lineNumber}"]`.
+Use the Python itself (e.g. `/usr/bin/python3`) if your `python3` is a wrapper
+(see [Troubleshooting](#troubleshooting)).
+
 For a folder with several papers (say, a notes repository with each paper in a
 subfolder), add a copy of the first task whose command passes the current file,
-`live.py "${file}" --no-open --replace`, with a label such as `LaTeX: live preview
+`latex-workbench "${file}" --no-open --replace`, with a label such as `LaTeX: live preview
 (current file)` and without `runOn`. It previews the paper of the file in front
 of you (its folder, or the nearest one above with a root file), beside any
 other instance.
 
 The problem matcher sends LaTeX errors and warnings to the Problems panel. The
 [environment variables](#environment-variables) below describe the two in
-`options`; delete either (or the whole `options` line) if you don't need it.
+`options`; add them to the task that `init` writes, or leave them out if you
+don't need them.
 
 ## 5. In VS Code (the person)
 
@@ -197,8 +232,10 @@ The problem matcher sends LaTeX errors and warnings to the Problems panel. The
    - The token becomes a sign-in cookie, so later visits work without it, and
      `http://localhost:44100/` lists every running preview. *Sign out* in the ⋯
      menu forgets it.
-4. **Optional: a key for forward search.** Add this to your
-   `keybindings.json` (use `ctrl+alt+j` on Linux and Windows):
+4. **A key for forward search.** `latex-workbench init` adds it where VS Code's
+   settings are on the same machine. Otherwise (on a remote machine, they are on
+   your laptop) add this to your `keybindings.json` (*Preferences: Open Keyboard
+   Shortcuts (JSON)*; use `ctrl+alt+j` on Linux and Windows):
 
    ```json
    { "key": "cmd+alt+j", "command": "workbench.action.tasks.runTask", "args": "LaTeX: show line in PDF", "when": "resourceExtname == .tex" }
@@ -215,14 +252,20 @@ Check that:
 ## 6. Updating
 
 ```bash
-git -C ~/.local/share/latex-workbench pull
+uv tool upgrade latex-workbench     # or: pipx upgrade latex-workbench
+git -C ~/.local/share/latex-workbench pull    # from a checkout
 ```
 
 Then restart the task with Cmd+Shift+B; until then, the viewer shows "restart
-to update". Releases are tagged `v<VERSION>` (`live.py --version` prints the
-version, and the viewer's ⋯ menu shows it), with notes on the GitHub releases
-page. To stay on a release, check out its tag, e.g.
-`git -C ~/.local/share/latex-workbench checkout v0.4.1`. To propose a change, see
+to update". With the installed command, restart it right away: an upgrade
+replaces the installed files, which a preview still running reads as it builds
+(a checkout keeps the old paths working until the restart). Releases are tagged `v<VERSION>` (`latex-workbench --version` prints
+the version, and the viewer's ⋯ menu shows it), with notes on the GitHub
+releases page. To stay on a release, install its tag (e.g.
+`uv tool install --force git+https://github.com/ellisbrown/latex-live@v0.5.0`), or
+check it out (`git -C ~/.local/share/latex-workbench checkout v0.5.0`).
+`uv tool uninstall latex-workbench` (or `pipx uninstall latex-workbench`)
+removes the command; the state folder stays. To propose a change, see
 [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## From latex-live (before 0.5.0)
@@ -232,7 +275,12 @@ your setup: what you set up under the old names keeps working.
 
 - **The checkout and the VS Code tasks:** a checkout cloned as
   `~/.local/share/latex-live` stays where it is, and tasks that run its
-  `live.py` and `forward.py` work as before.
+  `live.py` and `forward.py` work as before. To move to the installed command,
+  install it (step 2) and run `latex-workbench init --force` in the paper's
+  folder, which replaces the tasks (keeping the old file as `tasks.json.bak`,
+  and the preview task's settings).
+- **The command:** `latex-live`, installed with the package, still runs
+  latex-workbench (with a line saying it is now called latex-workbench).
 - **Settings:** each [environment variable](#environment-variables) also works
   by its old name, `LATEX_LIVE_*` (e.g. `LATEX_LIVE_ANON_TERMS`); when both are
   set, the `LATEX_WORKBENCH_*` one wins.
@@ -328,8 +376,22 @@ A preview that runs while you update keeps running, and its viewer shows
 ## Options
 
 ```
-live.py [doc | PATH] [--port N] [--page-limit N] [--build-dir DIR] [--no-build] [--no-open] [--host-tex] [--local | --token] [--replace] [--version]
+latex-workbench [doc | PATH] [--port N] [--page-limit N] [--build-dir DIR] [--no-build] [--no-open] [--host-tex] [--local | --token] [--replace] [--version]
+latex-workbench forward FILE LINE
+latex-workbench init [FOLDER] [--force] [--no-key]
 ```
+
+From a checkout, `live.py` takes the same (and `forward.py FILE LINE` is
+forward search). A document named `forward` or `init` is given with its
+`.tex`.
+
+- **`forward FILE LINE`:** shows that line of the file in the viewer of its
+  paper (forward search; the VS Code task of step 4 runs it).
+- **`init [FOLDER]`:** writes the VS Code tasks into `FOLDER/.vscode/tasks.json`
+  (default: the current folder), has git ignore them, and adds the
+  forward-search key ([step 4](#4-add-the-vs-code-tasks)). `--force` replaces
+  an existing `tasks.json` (kept as `tasks.json.bak`) and adds the key without
+  asking; `--no-key` leaves `keybindings.json` alone.
 
 - **`doc`:** a root `.tex` file, with or without the extension. Without one,
   latex-workbench picks the root file whose sources were edited last; on a tie, the
@@ -382,7 +444,8 @@ instance refuses to start with one in `LATEX_WORKBENCH_COMMIT` or
   delete the marker. The browser editor doesn't guard it: whoever may edit can
   change it there like any other text.
 - `LATEX_WORKBENCH_AGENT_CMD`: an [agent plugin](agent-plugins.md) for the source
-  pane's "Polish with the agent", e.g. `/path/to/latex-workbench/examples/agent-claude.sh`.
+  pane's "Polish with the agent", e.g. `/path/to/agent-claude.sh` (a copy of the
+  repository's `examples/agent-claude.sh`, or the file in a checkout).
   Off by default, and never in shared mode. `LATEX_WORKBENCH_AGENT_ENV` names the
   variables it gets besides a minimal environment, separated by commas.
 - `LATEX_WORKBENCH_EDITOR`: the editor command that double-click opens the source

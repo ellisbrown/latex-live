@@ -81,7 +81,7 @@ def start_latexmk(server, force=False):
         r_fd, w_fd = os.pipe()
         try:
             server.latexmk = subprocess.Popen(
-                [sys.executable or "python3", "-I", os.path.join(config.HERE, "latex_workbench", "parent_watch.py"), str(r_fd), *cmd],
+                [sys.executable or "python3", "-I", os.path.join(config.HERE, "parent_watch.py"), str(r_fd), *cmd],
                 env=env,
                 pass_fds=(r_fd,),
                 start_new_session=True,
@@ -109,7 +109,7 @@ def retry_build(server):
     server.retried = time.monotonic()
     stop_latexmk(server)
     stop_doc_standbys(server)
-    import latex_report
+    from . import latex_report
     for ext in (*latex_report.AUX_EXTS, ".fdb_latexmk", ".fls", ".log", ".bbl", ".blg"):
         try:
             os.remove(job_file(server.paper_root, server.default_pdf, ext))
@@ -140,7 +140,7 @@ def stop_doc_standbys(server, doc=None):
     and remove what they left; first its notes-free pass, which runs on after latexmk and could start one after them
     (latex_report.stop_notes_free)."""
     if not config.SHARED:
-        import latex_report
+        from . import latex_report
         doc = doc or server.default_pdf[:-4]
         latex_report.stop_notes_free(doc)
         for job in ("live", "clean"):

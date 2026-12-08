@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import tempfile
 
-from .base import HERE, fail, ok
+from .base import PACKAGE, fail, ok
 from .helpers import fake_server, put, texlive_image
 
 
@@ -88,7 +88,7 @@ def declared_checks():
     blanks them (only them, by name) and todonotes' boxes, and has_notes counts them, but not todonotes alone. The Notes
     tab's hint suggests the declaration for note-like macros of a paper without note macros (not a macro that only
     colors), and names what a declaration names that is no note macro."""
-    import latex_report
+    from latex_workbench import latex_report
     from latex_workbench import config, notes
     names, rejected = latex_report.declared_notes([DECLARED_MACROS, "%latex-workbench: notes \\TODO\n  %  latex-workbench:notes \\kl % \\mn\n"
                                                    "\\section{x} % latex-workbench: notes \\op\n% latex-workbench: notesx \\qr\n"
@@ -190,7 +190,7 @@ def declared_shown_checks():
     stays hidden; with the host's pdflatex, shown_tex records just DECLARED_SHOWN (one robust macro, a document command,
     a \\def; none for a kill switch, \\iffalse, or a macro of two arguments) and changes neither the PDF's text nor the
     .aux, and the notes-free build drops every note."""
-    import latex_report
+    from latex_workbench import latex_report
     from latex_workbench import config, notes
     with tempfile.TemporaryDirectory(prefix="latex-workbench-check-") as tmp:
         root = os.path.join(tmp, "paper")
@@ -278,7 +278,7 @@ def todonotes_checks():
     \\todo builds under shown_tex and records its notes, in the margin and inline (its record goes into TikZ's node),
     and none with todonotes' disable option; the notes-free build drops todonotes' boxes, \\missingfigure and the
     \\todotxt note, and keeps the text."""
-    import latex_report
+    from latex_workbench import latex_report
     from latex_workbench import config, notes
     image, pulled = texlive_image()
     if not pulled:
@@ -291,7 +291,7 @@ def todonotes_checks():
         def run(job, options, pre):
             paper = TODONOTES_PAPER.replace("<OPTIONS>", options)
             put(os.path.join(root, "main.tex"), paper)
-            subprocess.run([os.path.join(HERE, "tex-exec"), image, root, "pdflatex", "-interaction=batchmode",
+            subprocess.run([os.path.join(PACKAGE, "tex-exec"), image, root, "pdflatex", "-interaction=batchmode",
                             f"-output-directory={build}", f"-jobname={job}", f"{pre}\\input{{main}}"], cwd=root,
                            env={**os.environ, "max_print_line": "10000"}, capture_output=True, timeout=300)
             with open(os.path.join(build, f"{job}.log"), errors="replace") as f:

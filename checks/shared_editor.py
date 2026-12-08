@@ -7,7 +7,7 @@ import os
 import time
 import urllib.parse
 
-from .base import HERE, fail, ok, wait_for
+from .base import PACKAGE, fail, ok, wait_for
 from .helpers import editor_calls, git, git_out, put, read_bytes, read_text
 from .shared_helpers import expect, expect_dict, note, note_ok, save, via_proxy, wait_commit, with_paragraph, with_token
 
@@ -138,7 +138,7 @@ def editor_checks(sh):
                         "editor": "tab-c-restored"}, 409, "the restored draft's save, under a new save name")
     if clash.get("conflict") is not True or read_text(path) != newer:
         fail(f"a restored draft overwrote the newer saved edits of the same line instead of conflicting: {str(clash)[:200]}")
-    page = "\n".join(read_text(p) for p in [os.path.join(HERE, "viewer.html"), *sorted(glob.glob(os.path.join(HERE, "viewer", "*.js")))])
+    page = "\n".join(read_text(p) for p in [os.path.join(PACKAGE, "viewer.html"), *sorted(glob.glob(os.path.join(PACKAGE, "viewer", "*.js")))])
     restore = page[page.index("async function restoreKept"):]
     restore = restore[:restore.index("\n}\n")]
     if "editor: saveId" not in page or "saveId = newSaveId()" not in restore:

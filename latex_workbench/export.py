@@ -92,7 +92,7 @@ def exact_export(server, pdf, keep=None):
     root, doc = server.paper_root, pdf[:-4]
     out = os.path.join(root, config.BUILD, "export", doc)  # (per document: another instance may export another)
     job = f"{doc}-export"
-    import latex_report
+    from . import latex_report
 
     def run(argv, cwd, env=None):
         code, _ = run_tool(tex_argv(server, *argv), cwd, kind="export", env={**os.environ, **(env or {})})

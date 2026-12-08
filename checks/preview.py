@@ -24,7 +24,7 @@ import zlib
 from latex_workbench.navigation import source_words  # (check.py puts the checkout on the path)
 
 from .access import BRIDGE, EXTRA, access_checks, local_access_checks
-from .base import ENV, HERE, PORT, TOKEN, _quiet, fail, hub, in_thread, ok, wait_for
+from .base import ENV, HERE, PACKAGE, PORT, TOKEN, _quiet, fail, hub, in_thread, ok, wait_for
 from .browser import CITE_FILES, browser_checks, declared_note_checks
 from .clean_standby import clean_standby_run
 from .early import early_run
@@ -187,7 +187,7 @@ def live_checks(tmp):
             fail(f"the History tab through the hub: {len(commits)} commits, {str(changed)[:200]}; a restore over another"
                  f" version: {status} {data[:200]!r}, not 409")
         ok("the History tab's commits, a commit's diff and a restore (refused here: over another version) work through the hub")
-        with open(os.path.join(HERE, "VERSION")) as f:
+        with open(os.path.join(PACKAGE, "VERSION")) as f:
             version = f.read().strip()
         reported = get("/status/main.pdf", token).get("latexWorkbench")
         if reported != {"version": version, "updated": False}:
@@ -539,7 +539,7 @@ def owner_checks(token, own, editor_log, paper):
         fail(f"GET me outside shared mode is not the owner with every capability: {me}")
     status, headers, data = request(f"{hub['base']}main/codemirror/view.js", token)
     kind = next((value for key, value in headers.items() if key.lower() == "content-type"), "")  # (static files send Content-type)
-    with open(os.path.join(HERE, "codemirror", "view.js"), "rb") as f:
+    with open(os.path.join(PACKAGE, "codemirror", "view.js"), "rb") as f:
         if status != 200 or data != f.read() or not JS_TYPE_RE.match(kind):
             fail(f"/codemirror/view.js through the hub: {status} {kind}")
     for name, kind_re in (("viewer/main.js", JS_TYPE_RE), ("viewer/viewer.css", re.compile(r"text/css\b"))):

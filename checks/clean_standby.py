@@ -12,7 +12,7 @@ import subprocess
 import sys
 import time
 
-from .base import CLEAN_PORT, ENV, HERE, _quiet, fail, ok, wait_for
+from .base import CLEAN_PORT, ENV, HERE, PACKAGE, _quiet, fail, ok, wait_for
 from .helpers import (
     make_state, mtime_ns, pdf_pages_and_text, read_bytes, read_json_file, read_text, start, stop, texlive_image,
     write_text)
@@ -82,8 +82,7 @@ def clean_standby_run(tmp):
     status_file, clean_status = os.path.join(build, "main-live.status.json"), os.path.join(build, "clean", "main-clean.status.json")
     clean_pdf, outcomes = os.path.join(build, "main-clean.pdf"), os.path.join(build, "clean-early", "outcomes.json")
     procs = [start(paper, "main", *extra, env=env, port=CLEAN_PORT)]
-    sys.path.insert(0, os.path.join(HERE, "latex_workbench"))
-    import standby as standby_module  # (masked: a PDF's bytes without its dates and IDs)
+    from latex_workbench import standby as standby_module  # (masked: a PDF's bytes without its dates and IDs)
 
     def passes():  # (how the notes-free pass's runs went: from a standby, verifying one, or normally)
         return _quiet(lambda: read_json_file(records).get("passes")) or {}
@@ -112,8 +111,8 @@ def clean_standby_run(tmp):
         (as without standbys) over a copy of the paper and its build."""
         copy = f"{paper}-normal-{time.time_ns()}"
         shutil.copytree(paper, copy, ignore=shutil.ignore_patterns("standby", "clean-early"))
-        prefix = f"{os.path.join(HERE, 'tex-exec')} {texlive_image()[0]} {os.path.realpath(copy)}" if image else ""
-        subprocess.run([sys.executable, "-c", "import latex_report as r; r.seed_notes_free('main-live', 'main'); r.notes_free_pass('main-live', 'main')"],
+        prefix = f"{os.path.join(PACKAGE, 'tex-exec')} {texlive_image()[0]} {os.path.realpath(copy)}" if image else ""
+        subprocess.run([sys.executable, "-c", "from latex_workbench import latex_report as r; r.seed_notes_free('main-live', 'main'); r.notes_free_pass('main-live', 'main')"],
                        cwd=copy, env={**ENV, "PYTHONPATH": HERE, "LATEX_WORKBENCH_EXEC": prefix, "max_print_line": "10000"}, timeout=300, check=True)
         theirs = os.path.join(copy, "build", "main-clean.pdf")
         if pdf_pages_and_text(clean_pdf) != pdf_pages_and_text(theirs):
