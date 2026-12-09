@@ -1,11 +1,11 @@
 // The top bar and the PDF's bar: their icons, the ⋯ menus with the controls that move into them when a bar runs out of
 // room, the look (the theme, the tint, inverting the PDF), the pop-out window, and the list of shortcuts.
 
-import { $, docFile, el, file, hubBase, IS_MAC, isDiff, isPopout, setStatus } from "./page.js";
+import { $, docFile, el, file, hubBase, IS_MAC, isDiff, isPopout, rovingTabs, setStatus, tabKeys } from "./page.js";
 import { sendJSON } from "./net.js";
 import { canComment, editorAllowed, me, opensSources, openWhere } from "./role.js";
 import { icon } from "./icons.js";
-import { onThemeChange, pdfInvert, setPdfInvert, setTheme, setTint, theme, tint, TINTS } from "./theme.js";
+import { chooseTheme, onThemeChange, pdfInvert, setPdfInvert, setTint, systemTheme, theme, themeChoice, THEMES, tint, TINTS } from "./theme.js";
 
 // The chrome's icons: [button, icon] (into a button's .ic-slot, before its text, when it has one).
 for (const [id, name, size] of [["toggleSide", "panelLeft", 16], ["back", "back", 14], ["forward", "forward", 14],
@@ -15,22 +15,44 @@ for (const [id, name, size] of [["toggleSide", "panelLeft", 16], ["back", "back"
   ($(id).querySelector(".ic-slot") || $(id)).replaceChildren(icon(name, size));
 }
 
-// The look: the theme (the top bar's sun or moon, or the ⋯ menu), the tint of the surfaces, and the PDF's colors.
+// The look: the theme (Auto, Light or Dark in the ⋯ menu; the top bar's button flips it), the tint of the surfaces,
+// and the PDF's colors in the theme shown.
+$("themePick").replaceChildren(...THEMES.map((t) => {
+  const b = el("button", { textContent: t.label, title: t.title, dataset: { choice: t.id }, onclick: () => chooseTheme(t.id) });
+  b.setAttribute("role", "radio");
+  return b;
+}));
+tabKeys($("themePick"));
 $("tintRow").replaceChildren(...TINTS.map((t) => el("button", { className: "tint", textContent: t.label, title: `${t.label} surfaces`,
                                                              dataset: { tint: t.id }, onclick: () => setTint(t.id) })));
+// The top bar's button, in one click: the other theme, or Auto when the other theme is the system's (so that the
+// viewer follows the system again, rather than keep to a choice that is the system's for now).
+function flipped() {
+  const other = theme === "dark" ? "light" : "dark";
+  return other === systemTheme() ? "auto" : other;
+}
 function showLook() {
-  const dark = theme === "dark";
-  $("themeToggle").replaceChildren(icon(dark ? "sun" : "moon", 15));
-  $("themeToggle").title = dark ? "Light theme" : "Dark theme";
-  $("dark").classList.toggle("on", dark);
+  const dark = theme === "dark", chosen = THEMES.find((t) => t.id === themeChoice), auto = themeChoice === "auto";
+  $("themeToggle").replaceChildren(icon(chosen.icon, 15));
+  $("themeToggle").title = `Theme: ${chosen.label}${auto ? `, following the system (${theme} now)` : ""}. Click for` +
+    ` ${dark ? "light" : "dark"}${flipped() === "auto" ? ", following the system again" : ""}`;
+  $("themeToggle").setAttribute("aria-label", `Theme: ${chosen.label}${auto ? ` (${theme})` : ""}`);
+  for (const b of $("themePick").children) {
+    b.classList.toggle("on", b.dataset.choice === themeChoice);
+    b.setAttribute("aria-checked", String(b.dataset.choice === themeChoice));
+  }
+  rovingTabs($("themePick"));
+  $("pdfInvert").textContent = `Invert PDF colors (in ${theme} theme)`;
+  $("pdfInvert").title = `Invert the PDF's colors in the ${theme} theme, for reading it dark (each theme keeps its own setting)`;
   $("pdfInvert").classList.toggle("on", pdfInvert);
+  $("pdfInvert").setAttribute("aria-pressed", String(pdfInvert));
   for (const b of $("tintRow").children) {
     const t = TINTS.find((x) => x.id === b.dataset.tint);
     b.classList.toggle("on", t.id === tint);
     b.style.background = dark ? t.darkSwatch : t.swatch;
   }
 }
-$("themeToggle").onclick = $("dark").onclick = () => setTheme(theme === "dark" ? "light" : "dark");
+$("themeToggle").onclick = () => chooseTheme(flipped());
 $("pdfInvert").onclick = () => setPdfInvert(!pdfInvert);
 onThemeChange(showLook);
 showLook();

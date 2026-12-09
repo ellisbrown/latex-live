@@ -22,7 +22,7 @@ nothing beyond Python's standard library.
 - An editor in the browser, beside the PDF or alone (the PDF in a window of its own, for a second
   screen), that merges with changes saved elsewhere: tabs, folding, completion of labels, citations
   and figures, search across files, a Files tab (new files, figure uploads, renames), and a Cmd/Ctrl+K palette.
-  Light and dark themes.
+  Light and dark themes, following the system's by default.
 - A bibliography panel: citation counts, one-click `\cite`, and adding entries by arXiv ID, DOI or BibTeX.
 - Change highlights against the last push, commit or build, latexdiff against any commit, and a
   History tab of commits with their diffs, to restore a file from.

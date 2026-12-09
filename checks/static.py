@@ -1,6 +1,6 @@
 """The checks of the checkout as it is, before anything runs: the Python compiles without warnings (and with
 Python 3.9, if there is one), the viewer's import map and modules are valid (and parse and link, with Node, if
-there is one: every name a module imports is one its module exports), every element that they look up by id is in viewer.html, instances starting at once agree on one token, and the docs keep up with the code (docs_checks)."""
+there is one: every name a module imports is one its module exports), every element that they look up by id is in viewer.html, viewer.css's look before theme.js runs on a dark system is its dark theme's, instances starting at once agree on one token, and the docs keep up with the code (docs_checks)."""
 
 import ast
 import glob
@@ -114,6 +114,10 @@ def static_checks():
     if missing:
         fail(f"the viewer's modules look up elements that viewer.html doesn't have: {missing}")
     ok(f"every element that the viewer's modules look up by id is in viewer.html ({len(ids)} ids)")
+    problems = first_paint_problems(read_text(os.path.join(PACKAGE, "viewer", "viewer.css")))
+    if problems:
+        fail(f"viewer.css's look before theme.js runs on a dark system is not its dark theme's: {problems}")
+    ok("viewer.css shows its dark theme before theme.js runs on a dark system, the same tokens as with data-theme=dark")
     node = shutil.which("node")
     if not node:
         print("skip: no node, so whether the viewer's modules parse and link is not checked", flush=True)
@@ -236,6 +240,23 @@ def settings_problems(docs=None, contributing=None, code=None):
                  for name in sorted((internal | documented) - used)]
     problems += [f"{name} is in CONTRIBUTING.md's internal settings, but docs/ document it for users" for name in sorted(internal & documented)]
     return problems
+
+
+def first_paint_problems(css):
+    """What differs between viewer.css's dark theme (:root[data-theme="dark"]) and what it shows on a dark system
+    until theme.js has set data-theme (:root:not([data-theme]), under prefers-color-scheme: dark): the tokens that
+    one has and the other doesn't, or has otherwise."""
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    dark = re.search(r':root\[data-theme="dark"\]\s*\{([^{}]*)\}', css)
+    early = re.search(r"@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root:not\(\[data-theme\]\)\s*\{([^{}]*)\}", css)
+    if not dark or not early:
+        return [f"no {'dark theme' if not dark else 'look for a dark system before theme.js runs'}"]
+    def tokens(block):
+        pairs = (d.split(":", 1) for d in block.split(";") if d.strip())
+        return {name.strip(): " ".join(value.split()) for name, value in pairs}
+    dark, early = tokens(dark.group(1)), tokens(early.group(1))
+    return [f"{name}: {dark.get(name)!r} with data-theme=dark, {early.get(name)!r} before" for name in sorted(dark.keys() | early.keys())
+            if dark.get(name) != early.get(name)]
 
 
 def viewer_scripts(page):

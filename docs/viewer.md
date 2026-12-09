@@ -35,10 +35,14 @@ of the source pane to resize it.
   that is open, else in VS Code; with neither, it opens a main window at that
   line. With the PDF popped out, **Source** gives the LaTeX the whole main
   window; without a pop-out, Show in PDF brings the PDF back beside it.
-- **Look** (⋯ menu, and the sun or moon in the top bar): a light or dark theme,
-  four surface tints (Graphite, Paper, Sage, Mist), and **Invert PDF colors**,
-  for reading the pages dark in either theme. Every window of the viewer
-  follows.
+- **Look** (⋯ menu, and the theme button in the top bar): the theme, **Auto**,
+  **Light** or **Dark**. Auto, the default, follows your system's light or dark
+  appearance, and switches as soon as the system does (e.g. at sunset); Light
+  and Dark keep to theirs whatever the system's. Four surface tints (Graphite,
+  Paper, Sage, Mist), and **Invert PDF colors**, for reading the pages dark:
+  each theme remembers it for itself, on in the dark theme and off in the light
+  one until you change it (the menu says which theme you are changing it for).
+  Every window of the viewer follows, the pop-out PDF too.
 
 ## The top bar
 
@@ -61,7 +65,7 @@ From left to right:
 | ⟳ restart to update | latex-workbench changed on disk since this preview started; restart its task, then reload. |
 | ↻ | Rebuilds from scratch, e.g. after another build (`make`) replaced the PDF and SyncTeX no longer matches it. |
 | Pages, status | The [page badge](#page-limit-and-space) and the build's status. |
-| Sun or moon | The light or dark theme. |
+| Theme | The theme in use: a screen for Auto (the system's), a sun for Light, a moon for Dark. A click shows the other theme: Light or Dark, or Auto when the other theme is your system's, so that the viewer follows the system again. Auto, Light and Dark are all in the ⋯ menu. |
 | ⋯ | The look ([layout](#the-layout)), Compare with an earlier version, Keyboard shortcuts, the Welcome guide, Sign out (in token and personal-link modes: the browser forgets its sign-in, for every preview at that address, until you open the link with `?t=` again; hidden in local mode and behind a trusted proxy), and the version, which links to the repository. On a narrow window, the top bar stays one row: the controls that don't fit move into this menu, least used first. |
 
 ## The PDF's bar
@@ -445,9 +449,9 @@ The Checks tab of the sidebar lists, each as ok, info, warning or failure:
 ## The palette
 
 Cmd/Ctrl+K (or Go to… in the top bar) opens a box that goes to a source file,
-a heading of the outline, or a command (the theme, the layout, the sidebar and
-its tabs, the change highlights, Notes on or off, the downloads, Compare,
-rebuilding, citing or adding a reference…);
+a heading of the outline, or a command (the theme: Auto, Light or Dark; the
+PDF's colors; the layout, the sidebar and its tabs, the change highlights, Notes
+on or off, the downloads, Compare, rebuilding, citing or adding a reference…);
 type to narrow it down, or start with `>` for the commands alone. Editors also
 search the text of every source file in it (Cmd/Ctrl+Shift+F, or Search): each
 match opens its file at that spot. Aa matches case, and `.*` takes the text as
@@ -458,9 +462,10 @@ typed).
 
 `?` in the viewer lists the ones your role can use. The tabs of the sidebar,
 the source pane and the build log are one stop for Tab each: the arrow keys
-move along them, and Enter opens one (Delete closes a file's tab). Rows of the
-Files tab and the build log open with Enter, and a file's row shows its
-buttons while it has the focus.
+move along them, and Enter opens one (Delete closes a file's tab). So are the
+theme's Auto, Light and Dark in the ⋯ menu, where the arrow keys choose one.
+Rows of the Files tab and the build log open with Enter, and a file's row shows
+its buttons while it has the focus.
 
 | Key | Does |
 | --- | --- |
