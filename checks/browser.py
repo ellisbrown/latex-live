@@ -14,6 +14,7 @@ Chromium's path). Only the checks use Playwright: latex-workbench itself needs n
 
 import json
 import os
+import time
 import urllib.parse
 
 from .base import check_setting, fail, ok
@@ -36,8 +37,13 @@ def browser_checks(url, editor=True, answer=None, who="the viewer", cites=False)
         except Error as e:
             return print(f"skip: no Chromium for playwright ({str(e).strip().splitlines()[0]}), so the viewer is not checked in a"
                          " browser (playwright install chromium, or LATEX_WORKBENCH_CHECK_CHROMIUM)", flush=True)
-        def open_page():
-            page = browser.new_page(viewport={"width": 1400, "height": 900})
+        def open_page(watch=True, window_of=None, **options):
+            """A page in a browser context of its own (options: the context's, e.g. color_scheme, the system's appearance),
+            or another window beside window_of, in its context. watch: its errors are the check's."""
+            context = window_of.context if window_of else browser.new_context(viewport={"width": 1400, "height": 900}, **options)
+            page = context.new_page()
+            if not watch:
+                return page
             if answer:
                 origin = "/".join(url.split("/", 3)[:3])
                 page.route("**/*", lambda route: fulfil(route, answer, origin))
@@ -110,6 +116,7 @@ def browser_checks(url, editor=True, answer=None, who="the viewer", cites=False)
             if not answer:  # (the owner's preview: the same code as a coauthor's)
                 cut_checks(open_page(), url, errors)
                 storage_checks(open_page, url, errors)
+                look_checks(open_page, url, errors)
                 dblclick_checks(open_page, url, errors)
                 baseline_checks(open_page, url, errors)
         except Error as e:
@@ -128,7 +135,10 @@ def browser_checks(url, editor=True, answer=None, who="the viewer", cites=False)
           " legible in both themes" if cites else "")
        + ("; where to cut fails quietly when drawing a page is cancelled, and two looks at once mark each spot once; what"
           " the browser remembers is under latex-workbench:* only (latex-live:* keys are ignored), and the viewer shows the"
-          " preview's version and \"restart to update\"" if not answer else ""))
+          " preview's version and \"restart to update\"; the theme is Auto by default, the system's as it changes, with the"
+          " PDF inverted in the dark theme only, each theme's PDF colors remembered apart, Light or Dark (the ⋯ menu, its"
+          " arrow keys, the top bar's button) remembered over the system's, a second window following, and the first paint"
+          " in the theme to show" if not answer else ""))
 
 
 def declared_note_checks(url, shots=None):
@@ -240,7 +250,7 @@ def storage_checks(open_page, url, errors):
     the viewer shows the version of the preview that answers /status, and "restart to update" when it says so."""
     # (these pages don't list themselves as present: the owner has at most four pages listed, which the other checks take)
     absent = lambda route: route.fulfill(status=200, content_type="application/json", body="{}")
-    page = open_page()
+    page = open_page(color_scheme="light")  # (Auto, the theme by default, shows the system's)
     page.route("**/presence", absent)
     seed = """if (!sessionStorage.getItem("check:seeded")) {
       sessionStorage.setItem("check:seeded", "1");
@@ -288,6 +298,148 @@ def storage_checks(open_page, url, errors):
         page.goto("about:blank")  # (stops the polling: no route handler is left waiting when the page closes)
     finally:
         page.close()
+
+
+# The look as the page shows it: [data-theme (the theme shown), the choice the ⋯ menu marks, whether the PDF is inverted].
+LOOK = """[document.documentElement.dataset.theme, document.querySelector("#themePick [aria-checked=true]")?.dataset.choice,
+          document.body.classList.contains("pdf-invert")]"""
+# The first frames that the page draws (from the first with a body), each [data-theme, the body's background].
+FIRST_FRAMES = """(() => {
+  const frames = window.checkFrames = [];
+  const look = () => {
+    if (document.body) frames.push([document.documentElement.dataset.theme ?? null, getComputedStyle(document.body).backgroundColor]);
+    if (frames.length < 2) requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+})();"""
+
+
+def look_checks(open_page, url, errors):
+    """The look (theme.js) on a system whose appearance is dark or light (Playwright's color_scheme): by default the
+    theme is Auto, the system's, and follows it as it changes, with the PDF inverted in the dark theme and not in the
+    light one; turning the PDF's colors off in the dark theme keeps them off there (after a reload too) and leaves the
+    light theme's as they are, which an OS change under Auto then shows; Light or Dark, chosen in the ⋯ menu (also with
+    its arrow keys, one stop for Tab), holds whatever the system's and after a reload; the top bar's button shows the
+    other theme, and from there goes back to Auto; a second window (a pop-out) follows each change; and the first paint
+    is in the theme to show: the system's before theme.js runs, and the remembered one where the browser holds the paint
+    for theme.js."""
+    absent = lambda route: route.fulfill(status=200, content_type="application/json", body="{}")
+
+    def load(page, target=url):
+        page.goto(target)
+        page.wait_for_selector(".page canvas", timeout=30_000)
+
+    def expect(page, want, what):
+        for _ in range(50):  # (another window hears of a change through a storage event, an OS change through matchMedia)
+            if (got := page.evaluate(LOOK)) == want:
+                return True
+            page.wait_for_timeout(100)
+        errors.append(f"the look {what} (theme, choice, PDF inverted): {got}, not {want}")
+        return False
+
+    def menu(page, selector):  # (a control in the top bar's ⋯ menu, which a click elsewhere closes)
+        if page.locator("#moreMenu").is_hidden():
+            page.click("#more")
+        page.click(selector)
+
+    page = open_page(color_scheme="dark")
+    page.route("**/presence", absent)
+    try:
+        load(page)
+        expect(page, ["dark", "auto", True], "on a first load on a dark system")
+        stored = page.evaluate("Object.fromEntries(Object.keys(localStorage).filter((k) => /:(theme|pdfInvert)/.test(k))"
+                               ".map((k) => [k, localStorage.getItem(k)]))")
+        choice = page.evaluate("import(new URL('viewer/theme.js', document.baseURI).href).then((t) => [t.themeChoice, t.theme])")
+        if stored or choice != ["auto", "dark"]:
+            errors.append(f"a first load remembers the look ({stored}), or theme.js says it is {choice}, not Auto showing dark")
+        page.emulate_media(color_scheme="light")
+        if expect(page, ["light", "auto", False], "under Auto, once the system turned light"):
+            told = page.evaluate("[document.getElementById('themeToggle').title, document.getElementById('pdfInvert').textContent]")
+            if "light now" not in told[0] or "light theme" not in told[1]:
+                errors.append(f"the top bar's button and the ⋯ menu don't follow an OS change under Auto: {told}")
+        page.emulate_media(color_scheme="dark")
+        expect(page, ["dark", "auto", True], "under Auto, once the system turned dark again")
+        # The PDF's colors, for each theme apart.
+        menu(page, "#pdfInvert")
+        expect(page, ["dark", "auto", False], "with Invert PDF colors turned off in the dark theme")
+        page.emulate_media(color_scheme="light")
+        expect(page, ["light", "auto", False], "in the light theme, after the dark theme's PDF colors were turned off")
+        menu(page, "#pdfInvert")
+        expect(page, ["light", "auto", True], "with Invert PDF colors turned on in the light theme")
+        page.emulate_media(color_scheme="dark")
+        expect(page, ["dark", "auto", False], "back in the dark theme under Auto (its own PDF colors: off)")
+        load(page)
+        expect(page, ["dark", "auto", False], "in the dark theme after a reload (its PDF colors turned off)")
+        page.emulate_media(color_scheme="light")
+        expect(page, ["light", "auto", True], "in the light theme after a reload (its PDF colors turned on)")
+        menu(page, "#pdfInvert")
+        page.emulate_media(color_scheme="dark")
+        # Light or Dark, chosen in the ⋯ menu, over the system's.
+        menu(page, '#themePick [data-choice="light"]')
+        expect(page, ["light", "light", False], "with Light chosen on a dark system")
+        load(page)
+        expect(page, ["light", "light", False], "with Light chosen, after a reload on a dark system")
+        page.emulate_media(color_scheme="light")
+        page.emulate_media(color_scheme="dark")
+        expect(page, ["light", "light", False], "with Light chosen, after the system turned light and dark again")
+        page.click("#more")
+        stops = page.eval_on_selector_all("#themePick [role=radio]", "bs => bs.map((b) => b.tabIndex)")
+        if stops != [-1, 0, -1]:
+            errors.append(f"the ⋯ menu's Auto, Light and Dark are not one stop for Tab, the chosen one's: {stops}")
+        page.focus('#themePick [data-choice="light"]')
+        page.keyboard.press("ArrowRight")
+        expect(page, ["dark", "dark", False], "after ArrowRight from Light in the ⋯ menu")
+        if page.evaluate("document.activeElement.dataset.choice") != "dark":
+            errors.append("ArrowRight in the ⋯ menu's Auto, Light and Dark doesn't move the focus to Dark")
+        page.keyboard.press("Home")
+        expect(page, ["dark", "auto", False], "after Home in the ⋯ menu (Auto, on a dark system)")
+        # The top bar's button: the other theme, and from there back to Auto.
+        page.keyboard.press("Escape")
+        page.click("#themeToggle")
+        expect(page, ["light", "light", False], "after the top bar's button, from Auto on a dark system")
+        page.click("#themeToggle")
+        expect(page, ["dark", "auto", False], "after the top bar's button again (back to Auto, the system's)")
+        if page.get_attribute("#themeToggle", "aria-label") != "Theme: Auto (dark)":
+            errors.append(f"the top bar's button is named {page.get_attribute('#themeToggle', 'aria-label')!r} under Auto")
+        # A second window, a pop-out, follows each change.
+        second = open_page(window_of=page)
+        second.route("**/presence", absent)
+        load(second, page.url + ("&" if "?" in page.url else "?") + "mode=pdf")
+        expect(second, ["dark", "auto", False], "in a pop-out window")
+        menu(page, '#themePick [data-choice="light"]')
+        expect(second, ["light", "light", False], "in a pop-out, after Light was chosen in the main window")
+        menu(page, '#themePick [data-choice="auto"]')
+        expect(second, ["dark", "auto", False], "in a pop-out, after Auto was chosen in the main window")
+        menu(page, "#pdfInvert")
+        expect(second, ["dark", "auto", True], "in a pop-out, after the main window inverted the dark theme's PDF colors")
+    finally:
+        page.context.close()
+    # The first paint: before theme.js runs (no script at all here), the system's theme, as data-theme shows it.
+    for scheme in ("dark", "light"):
+        page = open_page(watch=False, color_scheme=scheme)
+        try:
+            page.route("**/viewer/*.js", lambda route: route.abort())
+            page.goto(url)
+            page.wait_for_load_state("load")
+            got = page.evaluate(f"""[document.documentElement.dataset.theme ?? null, getComputedStyle(document.body).backgroundColor,
+                                     (document.documentElement.dataset.theme = "{scheme}", getComputedStyle(document.body).backgroundColor)]""")
+            if got[0] is not None or got[1] != got[2]:
+                errors.append(f"before theme.js runs on a {scheme} system, the page is {got[1]}, not the {scheme} theme's {got[2]}")
+        finally:
+            page.context.close()
+    # And where the browser holds the first paint for theme.js (blocking=render), the theme remembered, though it is not
+    # the system's and theme.js comes late.
+    page = open_page(color_scheme="dark")
+    page.route("**/presence", absent)
+    try:
+        page.add_init_script("try { localStorage.setItem('latex-workbench:theme', 'light'); } catch {}" + FIRST_FRAMES)
+        page.route("**/viewer/theme.js", lambda route: (time.sleep(1), route.continue_()))
+        load(page)
+        frames = page.evaluate("window.checkFrames")
+        if page.evaluate("'blocking' in HTMLScriptElement.prototype") and (not frames or frames[0][0] != "light"):
+            errors.append(f"with Light chosen on a dark system, the first frames drawn are {frames}, not in the light theme")
+    finally:
+        page.context.close()
 
 
 def dblclick_checks(open_page, url, errors):

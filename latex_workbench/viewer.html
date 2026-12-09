@@ -5,9 +5,11 @@
      Figures, Refs, Files and History. Also: the build's status and errors, with its log under the source pane; notes
      written, replied to and resolved from the PDF, and the notes-free view with margin bubbles; change highlights and
      Compare (a latexdiff: file=<doc>-diff.pdf); the downloads; the page badge and space hints; the palette
-     (Cmd/Ctrl+K); who else has the paper open; the agent card; a pop-out PDF (mode=pdf); light and dark themes. In
-     shared mode, each person sees what their role allows (live.py /me). docs/viewer.md describes it all. Its style is
-     in viewer/viewer.css, and its script in viewer/: main.js, and the modules it imports, one for each part. -->
+     (Cmd/Ctrl+K); who else has the paper open; the agent card; a pop-out PDF (mode=pdf); the theme, Auto (the system's
+     light or dark appearance, the default), Light or Dark, with the PDF's colors inverted or not in each. In shared
+     mode, each person sees what their role allows (live.py /me). docs/viewer.md describes it all. Its style is in
+     viewer/viewer.css, and its script in viewer/: main.js, and the modules it imports, one for each part (theme.js,
+     the look, ahead of the rest). -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -38,6 +40,9 @@
 }
 </script>
 <link rel="stylesheet" href="viewer/viewer.css">
+<!-- The look (theme.js), set before the first paint where the browser holds the paint for it (blocking=render); in
+     another, viewer.css follows the system's light or dark appearance until it has run. -->
+<script type="module" src="viewer/theme.js" blocking="render"></script>
 </head>
 <body>
 <!-- The top bar: the document, the layout (the source, the PDF, or both side by side), the document's state and
@@ -85,15 +90,15 @@
   <button id="rebuild" class="icon-btn" title="Rebuild the PDF from scratch (e.g. after another build replaced it)" aria-label="Rebuild the PDF" hidden></button>
   <span id="pages"></span>
   <span id="status">loading&hellip;</span>
-  <button id="themeToggle" class="icon-btn" title="Dark theme" aria-label="Switch between the light and dark theme"></button>
+  <button id="themeToggle" class="icon-btn" title="Theme" aria-label="Theme"></button>
   <button id="more" class="icon-btn" title="More: appearance, compare with an earlier version, and what doesn't fit in the top bar" aria-label="More"></button>
 </header>
 <div id="moreMenu" class="popover-menu" hidden>
   <div id="moreFixed">
     <div class="menu-label">Appearance</div>
+    <div id="themePick" class="segmented" role="radiogroup" aria-label="Theme"></div>
     <div id="tintRow" role="group" aria-label="Surface tint"></div>
-    <button id="dark" title="The dark theme (the PDF keeps its colors unless you invert them)">Dark theme</button>
-    <button id="pdfInvert" title="Invert the PDF's colors, for reading it dark">Invert PDF colors</button>
+    <button id="pdfInvert" title="Invert the PDF's colors, for reading it dark" aria-pressed="false">Invert PDF colors</button>
     <div class="menu-sep"></div>
     <button id="compare" data-priority="11" title="The paper with the changes since an earlier commit marked (in a new tab)">Compare with an earlier version&hellip;</button>
     <button id="keysBtn" title="Keyboard shortcuts (?)">Keyboard shortcuts</button>

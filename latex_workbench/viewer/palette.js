@@ -10,7 +10,7 @@ import { cmView, ed, fetchFiles, showEditor, srcFiles } from "./editor.js";
 import { toggleFoldAll } from "./cm.js";
 import { outlineHeadings } from "./outline.js";
 import { showKeys } from "./toolbar.js";
-import { pdfInvert, setPdfInvert, setTheme, setTint, theme, TINTS } from "./theme.js";
+import { chooseTheme, pdfInvert, setPdfInvert, setTint, theme, themeChoice, THEMES, TINTS } from "./theme.js";
 import { icon } from "./icons.js";
 
 $("paletteBtn").querySelector("kbd").textContent = IS_MAC ? "⌘K" : "Ctrl K";
@@ -22,9 +22,10 @@ const editsHere = () => editorAllowed() && !isPopout; // (a pop-out window shows
 const commandSources = [];
 export const registerCommands = (list) => commandSources.push(list);
 registerCommands(() => [
-  { title: theme === "dark" ? "Light theme" : "Dark theme", sub: "Appearance", icon: theme === "dark" ? "sun" : "moon",
-    run: () => setTheme(theme === "dark" ? "light" : "dark") },
-  { title: pdfInvert ? "Show the PDF's own colors" : "Invert the PDF's colors", sub: "Appearance", icon: "sun", run: () => setPdfInvert(!pdfInvert) },
+  ...THEMES.map((t) => ({ title: t.id === "auto" ? "Auto theme: follow the system's light or dark appearance" : `${t.label} theme`,
+                         sub: t.id === themeChoice ? "Appearance (on)" : "Appearance", icon: t.icon, run: () => chooseTheme(t.id) })),
+  { title: pdfInvert ? `Show the PDF's own colors in the ${theme} theme` : `Invert the PDF's colors in the ${theme} theme`,
+    sub: "Appearance", icon: "sun", run: () => setPdfInvert(!pdfInvert) },
   ...TINTS.map((t) => ({ title: `${t.label} surfaces`, sub: "Appearance", icon: "sun", run: () => setTint(t.id) })),
   ...(editorAllowed() && !$("layoutSwitch").hidden ? [
     { title: "Source alone", sub: "Layout", icon: "edit", run: () => showEditor(true, { mode: "source" }) },

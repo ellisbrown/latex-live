@@ -1,8 +1,12 @@
-// The look: the light or dark theme, the tint of its surfaces (Graphite, Paper, Sage, Mist), and whether the PDF's
-// colors are inverted (for reading it dark, in either theme). Remembered across sessions, followed by every open
-// window of the viewer, and told to whatever draws in the theme's colors itself (onThemeChange: the source pane).
+// The look: the theme (Auto, which follows the system's light or dark appearance, or Light or Dark whatever the
+// system's), the tint of its surfaces (Graphite, Paper, Sage, Mist), and whether the PDF's colors are inverted (for
+// reading it dark), which each theme remembers for itself: on in the dark theme and off in the light one, until
+// changed. Remembered across sessions, followed by every open window of the viewer, and told to whatever draws in the
+// theme's colors itself (onThemeChange: the source pane). viewer.html loads this module ahead of the others and holds
+// the first paint until it has run (where the browser can: else viewer.css follows the system's appearance until then),
+// so it imports only storage.js.
 
-import { store, stored } from "./storage.js";
+import { PREFIX, store, stored } from "./storage.js";
 
 export const TINTS = [
   { id: "graphite", label: "Graphite", swatch: "#e5e5e8", darkSwatch: "#202024" },
@@ -10,31 +14,49 @@ export const TINTS = [
   { id: "sage", label: "Sage", swatch: "#e6ece4", darkSwatch: "#1c231e" },
   { id: "mist", label: "Mist", swatch: "#e5ebf2", darkSwatch: "#1a2029" },
 ];
+// The theme's choices, for the ⋯ menu, the top bar and the palette.
+export const THEMES = [
+  { id: "auto", label: "Auto", icon: "system", title: "Follow the system's light or dark appearance, as it changes" },
+  { id: "light", label: "Light", icon: "sun", title: "The light theme, whatever the system's appearance" },
+  { id: "dark", label: "Dark", icon: "moon", title: "The dark theme, whatever the system's appearance" },
+];
 
-export let theme, tint, pdfInvert;
-// The look as remembered. Before themes, "dark" both darkened the chrome and inverted the PDF: a browser that had
-// it on starts with both (and from then on, the two are apart).
+// themeChoice: "auto", "light" or "dark", as chosen; theme: the one shown, "light" or "dark" (for Auto, the system's);
+// pdfInvert: whether the PDF's colors are inverted in the theme shown.
+export let themeChoice, theme, tint, pdfInvert;
+let invertIn; // ({light, dark}: whether each theme inverts the PDF's colors)
+const systemDark = matchMedia("(prefers-color-scheme: dark)");
+export const systemTheme = () => (systemDark.matches ? "dark" : "light");
+const INVERT_KEYS = { light: "pdfInvertLight", dark: "pdfInvertDark" };
+
+// The look as remembered. Before themes, "dark" both darkened the chrome and inverted the PDF: a browser that had it
+// on starts with both. Before each theme had its own, one setting (pdfInvert) inverted the PDF in either theme: each
+// theme keeps it until it is changed there.
 function readLook() {
   const saved = stored("theme"), oldDark = !!stored("dark");
-  theme = saved === "dark" || saved === "light" ? saved : oldDark ? "dark" : "light";
+  themeChoice = THEMES.some((t) => t.id === saved) ? saved : oldDark ? "dark" : "auto";
   const savedTint = stored("tint");
   tint = TINTS.some((t) => t.id === savedTint) ? savedTint : "graphite";
-  const invert = stored("pdfInvert");
-  pdfInvert = invert === null ? oldDark : invert === "1";
+  const either = stored("pdfInvert") ?? (oldDark ? "1" : null);
+  const inverts = (t, otherwise) => (stored(INVERT_KEYS[t]) ?? either ?? otherwise) === "1";
+  invertIn = { light: inverts("light", "0"), dark: inverts("dark", "1") };
 }
 
 const listeners = new Set();
 export const onThemeChange = (fn) => listeners.add(fn);
 function applyLook() {
+  theme = themeChoice === "auto" ? systemTheme() : themeChoice;
+  pdfInvert = invertIn[theme];
   document.documentElement.dataset.theme = theme;
   document.documentElement.dataset.tint = tint;
   document.body.classList.toggle("pdf-invert", pdfInvert);
-  for (const fn of listeners) fn({ theme, tint, pdfInvert });
+  for (const fn of listeners) fn({ theme, themeChoice, tint, pdfInvert });
 }
 
-export function setTheme(next) {
-  theme = next === "dark" ? "dark" : "light";
-  store("theme", theme);
+export function chooseTheme(choice) {
+  if (!THEMES.some((t) => t.id === choice)) return;
+  themeChoice = choice;
+  store("theme", choice);
   applyLook();
 }
 export function setTint(next) {
@@ -43,18 +65,22 @@ export function setTint(next) {
   store("tint", tint);
   applyLook();
 }
+// Invert the PDF's colors, or not, in the theme shown (the other theme keeps its own setting).
 export function setPdfInvert(on) {
-  pdfInvert = !!on;
-  store("pdfInvert", pdfInvert ? "1" : "0");
+  invertIn[theme] = !!on;
+  store(INVERT_KEYS[theme], on ? "1" : "0");
   applyLook();
 }
 
 // (another window of the viewer, e.g. a pop-out, changed the look)
+const LOOK_KEYS = ["theme", "tint", "pdfInvert", ...Object.values(INVERT_KEYS)].map((name) => PREFIX + name);
 window.addEventListener("storage", (e) => {
-  if (!["latex-workbench:theme", "latex-workbench:tint", "latex-workbench:pdfInvert"].includes(e.key)) return;
+  if (!LOOK_KEYS.includes(e.key)) return;
   readLook();
   applyLook();
 });
+// (the system's appearance changed: Auto follows it, and the top bar's button says what it would do now)
+systemDark.addEventListener("change", applyLook);
 
 readLook();
 applyLook();

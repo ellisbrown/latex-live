@@ -130,22 +130,27 @@ export function activatable(node, run) {
   });
   return node;
 }
-// A strip of tabs (role=tablist, its tabs role=tab with aria-selected): one stop in the Tab order, the selected tab's
-// (rovingTabs, again whenever the selection or the tabs shown change), and the arrow keys, Home and End move the focus
-// along it. Enter or Space then opens the tab focused (a button's own click; activatable for another element).
+// A strip of tabs (role=tablist, its tabs role=tab with aria-selected) or of choices (role=radiogroup, its choices
+// role=radio with aria-checked): one stop in the Tab order, the selected one's (rovingTabs, again whenever the selection
+// or the ones shown change), and the arrow keys, Home and End move the focus along it. Enter or Space then opens the tab
+// focused (a button's own click; activatable for another element), and a choice is chosen as the focus reaches it, as
+// the browser's own radio buttons are.
+const STRIP = "[role=tab], [role=radio]";
+const isSelected = (t) => t.getAttribute(t.getAttribute("role") === "radio" ? "aria-checked" : "aria-selected") === "true";
 export function rovingTabs(list) {
-  const shown = [...list.querySelectorAll("[role=tab]")].filter((t) => !t.hidden);
-  const stop = shown.find((t) => t.getAttribute("aria-selected") === "true") || shown[0];
+  const shown = [...list.querySelectorAll(STRIP)].filter((t) => !t.hidden);
+  const stop = shown.find(isSelected) || shown[0];
   for (const t of shown) t.tabIndex = t === stop ? 0 : -1;
 }
 export function tabKeys(list) {
   list.addEventListener("keydown", (e) => {
-    const shown = [...list.querySelectorAll("[role=tab]")].filter((t) => !t.hidden), i = shown.indexOf(e.target);
+    const shown = [...list.querySelectorAll(STRIP)].filter((t) => !t.hidden), i = shown.indexOf(e.target);
     const to = i < 0 ? -1 : { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: shown.length - 1 }[e.key];
     if (to === undefined || i < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
     const next = shown[(to + shown.length) % shown.length];
     for (const t of shown) t.tabIndex = t === next ? 0 : -1;
     next.focus();
+    if (next.getAttribute("role") === "radio" && !isSelected(next)) next.click();
   });
 }
